@@ -17,9 +17,13 @@ public final class SettingsCardSurface {
   private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
   public void draw (Canvas canvas, View row, boolean first, boolean last, boolean foreground) {
+    drawRows(canvas, row, row, first, last, foreground);
+  }
+
+  public void drawRows (Canvas canvas, View row, View lastRow, boolean first, boolean last, boolean foreground) {
     if (Theme.isDark() || row.getAlpha() <= 0f) return;
     float radius = Screen.dp(GlassStyle.RADIUS_DP);
-    float top = row.getY(), bottom = top + row.getHeight();
+    float top = row.getY(), bottom = lastRow.getY() + lastRow.getHeight();
     bounds.set(row.getX(), top - (first ? 0 : radius), row.getX() + row.getWidth(), bottom + (last ? 0 : radius));
     int save = canvas.save();
     // Joined rows expose only the group's outer sides, never a shadow/border seam.

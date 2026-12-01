@@ -1284,8 +1284,14 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
   protected boolean usesGlassPageHeader () { return false; }
   protected boolean usesSettingsCards () { return false; }
 
+  protected boolean isHeaderBackgroundOccluded () { return false; }
+
+  protected final void invalidateGlassHeaderBackdrop () {
+    onGlassPageContentInvalidated();
+  }
+
   protected void onGlassPageContentInvalidated () {
-    if (glassPageHeader != null) glassPageHeader.invalidateBackdrop();
+    if (glassPageHeader != null && !isHeaderBackgroundOccluded()) glassPageHeader.invalidateBackdrop();
   }
 
   private org.thunderdog.challegram.widget.GlassPageHeader glassPageHeader;
@@ -1311,6 +1317,10 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
   public boolean drawHeaderBackground (Canvas c, HeaderView header, int width, int height, int color) {
     if (!usesGlassPageHeader() || !hasFloatingHeader()) return false;
     if (glassPageHeader == null) glassPageHeader = new org.thunderdog.challegram.widget.GlassPageHeader(getValue(), header);
+    if (isHeaderBackgroundOccluded() && !header.isGlassNavigationActive()) {
+      glassPageHeader.layout(width, height, header.getEffectiveTopOffset());
+      return true;
+    }
     glassPageHeader.draw(c, width, height, header.getEffectiveTopOffset());
     return true;
   }

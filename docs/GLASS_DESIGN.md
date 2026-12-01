@@ -194,18 +194,24 @@ This is the reference for new and existing floating UI. Shared implementation:
   navigation destination rather than a separate fixed-width sheet over the
   window. It shares the floating `HeaderView` (`ComplexHeaderView` with
   collapsed `26dp` liquid-glass pill and expanded avatar/photo hero card),
-  top header actions (Night Mode toggle and Settings), `FloatingPlayerGeometry`
-  top offset, and `SettingsCards` `26dp` rounded card groups (`8dp` side
-  margins, hairline card dividers). Opening from `MainController` (swipe-open
-  or menu tap) uses start-edge horizontal parallax (`usesStartEdgeNavigation()`)
-  while `BackHeaderButton` morphs between menu and back; swiping back toward
-  the start edge, tapping back, or predictive back dismisses it back to
-  `MainController`. Forward navigation from the drawer (`Settings`, `Saved
-  Messages`, `Contacts`, `Calls`, etc.) keeps `GlassNavigationTransition`
-  continuous and silently removes the reusable drawer from the stack
-  (`removeFromStackAfterForwardTransition()`, `preventDestroyOnPop()`), while
-  canceling a partial open swipe restores the stack before clearing header
-  preview state so the menu button returns cleanly to its menu state.
+  top `Settings` action (Night Mode lives in the drawer body card rather than
+  the top header bar), `FloatingPlayerGeometry` top offset, and `SettingsCards`
+  `26dp` rounded card groups (`8dp` side margins, hairline card dividers).
+  Expanding the accounts section animates smoothly as one unified card block
+  from `Accounts` through the account rows to `Add Account`, with aligned
+  `36dp` avatars / `64dp` text column and rotating disclosure chevron.
+  Opening from `MainController` (swipe-open or menu tap) uses start-edge
+  horizontal parallax (`usesStartEdgeNavigation()`) while `BackHeaderButton`
+  morphs between menu and back; swiping back toward the start edge, tapping
+  back, or predictive back dismisses it back to `MainController`. Forward
+  navigation between `DrawerController` and `SettingsController` (same
+  account/photo state) keeps the shared hero photo, gradients, title and
+  emoji status steady inside the glass header while cross-fading only the
+  subtitle and right header menu actions, and silently removes the reusable
+  drawer from the stack (`removeFromStackAfterForwardTransition()`,
+  `preventDestroyOnPop()`) without resetting account switches. Canceling a
+  partial open swipe restores the stack before clearing header preview state
+  so the menu button returns cleanly to its menu state.
 
 ## Required visual checks
 

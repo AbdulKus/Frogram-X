@@ -133,6 +133,12 @@ public class SettingsController extends ViewController<Void> implements
   }
 
   private boolean oneShot;
+  private boolean wasHeaderOccluded;
+
+  @Override
+  protected boolean isHeaderBackgroundOccluded () {
+    return headerCell != null && headerCell.isFloatingOpaqueCover();
+  }
 
   @Override
   public void onFocus () {
@@ -479,7 +485,16 @@ public class SettingsController extends ViewController<Void> implements
   @Override
   protected View onCreateView (Context context) {
     this.headerCell = new ComplexHeaderView(context, tdlib, this);
-    this.headerCell.setAvatarExpandListener((headerView1, expandFactor, byCollapse, allowanceFactor, collapseFactor) -> updateButtonsColor());
+    this.headerCell.setAvatarExpandListener((headerView1, expandFactor, byCollapse, allowanceFactor, collapseFactor) -> {
+      boolean occluded = isHeaderBackgroundOccluded();
+      if (wasHeaderOccluded != occluded) {
+        wasHeaderOccluded = occluded;
+        if (!occluded) {
+          invalidateGlassHeaderBackdrop();
+        }
+      }
+      updateButtonsColor();
+    });
     this.headerCell.setAllowEmptyClick();
     this.headerCell.initWithController(this, true);
     this.headerCell.setFloatingCard(true);
@@ -512,6 +527,7 @@ public class SettingsController extends ViewController<Void> implements
       c.show();
     });
     updateHeader();
+    wasHeaderOccluded = isHeaderBackgroundOccluded();
 
     initMyUser();
 

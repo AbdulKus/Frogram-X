@@ -278,6 +278,7 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
   private boolean forward;
   private float progress;
   private boolean prepared;
+  private boolean sharedAccountTransition;
   private GlassNavigationMotion.Geometry geometry;
   private ViewTreeObserver observer;
   private long lastBackdropUpdate;
@@ -305,7 +306,25 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
     observer = getViewTreeObserver();
     observer.addOnPreDrawListener(this);
     setVisibility(VISIBLE);
-    header.setGlassNavigationActive(true, keepsCompactChatIdentity(left, right));
+    boolean accountHeader = keepsSharedAccountHeader(left, right);
+    this.sharedAccountTransition = accountHeader;
+    header.setGlassNavigationActive(true, keepsCompactChatIdentity(left, right) || accountHeader, accountHeader);
+  }
+
+  private static boolean keepsSharedAccountHeader (ViewController<?> left, ViewController<?> right) {
+    boolean drawerAndSettings =
+      (left instanceof DrawerController && right instanceof org.thunderdog.challegram.ui.SettingsController) ||
+      (left instanceof org.thunderdog.challegram.ui.SettingsController && right instanceof DrawerController);
+    if (!drawerAndSettings || left.inTransformMode() || right.inTransformMode() ||
+        !left.hasFloatingHeader() || !right.hasFloatingHeader() ||
+        left.tdlibId() == org.thunderdog.challegram.telegram.TdlibAccount.NO_ID ||
+        left.tdlibId() != right.tdlibId()) {
+      return false;
+    }
+    View leftTitle = left.getCustomHeaderCell();
+    View rightTitle = right.getCustomHeaderCell();
+    return leftTitle instanceof ComplexHeaderView && rightTitle instanceof ComplexHeaderView &&
+      ((ComplexHeaderView) leftTitle).hasAvatarPhoto() == ((ComplexHeaderView) rightTitle).hasAvatarPhoto();
   }
 
   private static boolean keepsCompactChatIdentity (ViewController<?> chat, ViewController<?> profile) {
@@ -364,6 +383,9 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
     updateShell();
     header.setGlassNavigationBounds(shell, this);
     header.setGlassNavigationReveal(GlassNavigationMotion.outgoing(progress), geometry.incoming(progress));
+    if (sharedAccountTransition) {
+      header.setGlassNavigationAccountProgress(progress);
+    }
     from.hideViews();
     to.hideViews();
     return true;
@@ -457,8 +479,9 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
     if (to != null) to.restore();
     from = to = null;
     prepared = false;
+    sharedAccountTransition = false;
     geometry = null;
-    header.setGlassNavigationActive(false, false);
+    header.setGlassNavigationActive(false, false, false);
     setVisibility(INVISIBLE);
   }
 

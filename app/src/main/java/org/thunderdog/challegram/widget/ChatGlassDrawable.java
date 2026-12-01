@@ -434,6 +434,10 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     if (sameWindow) {
       host.getLocationInWindow(hostPosition);
       sourceView.getLocationInWindow(wallpaperPosition);
+      if (navigationFrozen && !isAncestor(sourceView, host)) {
+        wallpaperPosition[0] -= Math.round(sourceView.getTranslationX());
+        wallpaperPosition[1] -= Math.round(sourceView.getTranslationY());
+      }
     } else {
       host.getLocationOnScreen(hostPosition);
       sourceView.getLocationOnScreen(wallpaperPosition);
@@ -554,6 +558,15 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     if (!frames.update(pixels, width, height, false)) return false;
     sample.setPixels(frames.pixels(), 0, width, 0, 0, width, height);
     return true;
+  }
+
+  private static boolean isAncestor (View ancestor, View descendant) {
+    View current = descendant;
+    while (current != null) {
+      if (current == ancestor) return true;
+      current = current.getParent() instanceof View ? (View) current.getParent() : null;
+    }
+    return false;
   }
 
   public void release () {

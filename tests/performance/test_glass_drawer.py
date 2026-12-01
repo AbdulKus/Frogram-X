@@ -24,6 +24,28 @@ class GlassDrawerTest(unittest.TestCase):
             result = subprocess.run([shutil.which('java'), '-cp', directory, target.stem], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_account_switch_replaces_rebound_drawer(self):
+        activity = (JAVA / 'MainActivity.java').read_text()
+        switch = method(activity, 'public void onAccountSwitched (')
+        with tempfile.TemporaryDirectory(prefix='frogram-account-switch-') as directory:
+            target = Path(directory) / 'MainActivity.java'
+            target.write_text(ACCOUNT_FIXTURE.replace('SWITCH_METHOD', switch))
+            compiled = subprocess.run([shutil.which('javac'), str(target)], capture_output=True, text=True)
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            result = subprocess.run([shutil.which('java'), '-cp', directory, target.stem], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_reopening_drawer_rebinds_header_helpers_after_account_switch(self):
+        drawer = (JAVA / 'navigation/DrawerController.java').read_text()
+        prepare = method(drawer, 'public void prepareForOpen (')
+        with tempfile.TemporaryDirectory(prefix='frogram-drawer-rebind-') as directory:
+            target = Path(directory) / 'DrawerOpenTest.java'
+            target.write_text(REOPEN_FIXTURE.replace('PREPARE_METHOD', prepare))
+            compiled = subprocess.run([shutil.which('javac'), str(target)], capture_output=True, text=True)
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            result = subprocess.run([shutil.which('java'), '-cp', directory, target.stem], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_drawer_lifecycle_and_no_legacy_overlay_recursion(self):
         drawer_src = (JAVA / 'navigation/DrawerController.java').read_text()
         nav_src = (JAVA / 'navigation/NavigationController.java').read_text()
@@ -57,6 +79,62 @@ class GlassDrawerTest(unittest.TestCase):
 
         self.assertFalse((JAVA / 'navigation/DrawerHeaderView.java').exists())
         self.assertFalse((JAVA / 'navigation/DrawerContentView.java').exists())
+
+    def test_account_switching_header_continuity_and_performance(self):
+        drawer_src = (JAVA / 'navigation/DrawerController.java').read_text()
+        stack_src = (JAVA / 'navigation/NavigationStack.java').read_text()
+        main_activity_src = (JAVA / 'MainActivity.java').read_text()
+        main_ctrl_src = (JAVA / 'ui/MainController.java').read_text()
+        settings_ctrl_src = (JAVA / 'ui/SettingsController.java').read_text()
+        transition_src = (JAVA / 'navigation/GlassNavigationTransition.java').read_text()
+        complex_header_src = (JAVA / 'navigation/ComplexHeaderView.java').read_text()
+        header_src = (JAVA / 'navigation/HeaderView.java').read_text()
+        glass_src = (JAVA / 'widget/ChatGlassDrawable.java').read_text()
+        cards_src = (JAVA / 'widget/SettingsCards.java').read_text()
+        drawer_item_src = (JAVA / 'navigation/DrawerItemView.java').read_text()
+        setting_view_src = (JAVA / 'component/base/SettingView.java').read_text()
+
+        # Top drawer bar keeps only the Settings action (night mode toggle lives in the drawer card body).
+        drawer_menu = method(drawer_src, 'public void fillMenuItems (')
+        self.assertIn('R.id.menu_btn_settings', drawer_menu)
+        self.assertNotIn('R.id.btn_night', drawer_menu)
+        self.assertNotIn('R.id.btn_night', method(drawer_src, 'public void onMenuItemPressed ('))
+
+        # Switching accounts must not close back onto the previous MainController or destroy the cached DrawerController.
+        on_click = method(drawer_src, 'public void onClick (')
+        account_case = on_click.split('viewId == R.id.account) {')[1].split('} else if')[0]
+        self.assertNotIn('.close(', account_case)
+        self.assertIn('updateAccountSelection()', account_case)
+        self.assertIn('!c.preventDestroyOnPop()', method(stack_src, 'public void clear ('))
+        self.assertIn('!c.preventDestroyOnPop()', method(stack_src, 'public void reset ('))
+        self.assertIn('!current.removeFromStackAfterForwardTransition()', method(main_activity_src, 'public void onAccountSwitched ('))
+        self.assertIn('headerCell.tdlib() != target', method(drawer_src, 'public void prepareForOpen ('))
+
+        # Expandable accounts card aligns rows inside one card block and animates smoothly as an accordion.
+        self.assertIn('setCounterEndOffset', setting_view_src)
+        self.assertIn('setCardDivider', drawer_item_src)
+        self.assertIn('setAnimatingGroup', cards_src)
+        self.assertIn('AccountsExpandAnimator', drawer_src)
+        self.assertIn('accountsArrowModifier', drawer_src)
+        self.assertIn('accountsArrowAnimator', drawer_src)
+
+        # Drawer <-> Settings keeps the hero header steady while crossfading subtitle and right menu items.
+        shared_account = method(transition_src, 'private static boolean keepsSharedAccountHeader (')
+        self.assertIn('DrawerController', shared_account)
+        self.assertIn('SettingsController', shared_account)
+        self.assertIn('hasAvatarPhoto()', shared_account)
+        self.assertIn('setSubtitleTransition', complex_header_src)
+        self.assertIn('GlassNavigationMotion.outgoing(subtitleTransitionFactor)', complex_header_src)
+        self.assertIn('GlassNavigationMotion.incoming(subtitleTransitionFactor)', complex_header_src)
+        self.assertIn('setGlassNavigationAccountProgress', header_src)
+        self.assertIn('LAYER_TYPE_HARDWARE', method(header_src, 'void setGlassNavigationActive (boolean active, boolean keepIdentity, boolean sharedAccount)'))
+
+        # Avoid per-frame CPU backdrop blur while frozen in drawer navigation or occluded by an opaque expanded avatar.
+        prep_contents = method(glass_src, 'private boolean prepareBackdropContents (')
+        self.assertIn('navigationFrozen && !isAncestor(sourceView, host)', prep_contents)
+        self.assertIn('isFloatingOpaqueCover()', method(drawer_src, 'protected boolean isHeaderBackgroundOccluded ('))
+        self.assertIn('isFloatingOpaqueCover()', method(settings_ctrl_src, 'protected boolean isHeaderBackgroundOccluded ('))
+        self.assertIn('drawer.preload(', method(main_ctrl_src, 'public void onFocus ('))
 
 
 FIXTURE = '''public class DrawerNavRegression {
@@ -131,6 +209,111 @@ FIXTURE = '''public class DrawerNavRegression {
       nav.forceRtlAnimation = false;
       check(nav.needRtl() == rtl, "standard navigation direction broken for rtl=" + rtl);
     }
+  }
+}
+'''
+
+
+
+ACCOUNT_FIXTURE = r'''class MainActivity {
+  @interface AccountSwitchReason {}
+  static class TdApi { static class User {} }
+  static class TdlibManager {
+    static final int SWITCH_REASON_CHAT_OPEN=1, SWITCH_REASON_CHAT_FOCUS=2,
+      SWITCH_REASON_EXISTING_NUMBER=3, SWITCH_REASON_NAVIGATION=4,
+      SWITCH_REASON_UNAUTHORIZED=5, SWITCH_REASON_USER_CLICK=6;
+  }
+  static class Tdlib {
+    final int id; Tdlib(int id){this.id=id;} int id(){return id;}
+    Tdlib ui(){return this;} void checkDeadlocks(Runnable task){task.run();}
+    void post(CancellableRunnable task){if(!task.canceled)task.act();}
+  }
+  static class TdlibAccount {
+    final int id; final Tdlib tdlib;
+    TdlibAccount(int id){this.id=id;this.tdlib=new Tdlib(id);} Tdlib tdlib(){return tdlib;}
+  }
+  static class ViewController<T> {
+    final Tdlib tdlib; boolean reusable;
+    ViewController(Tdlib t){tdlib=t;} Tdlib tdlib(){return tdlib;}
+    boolean removeFromStackAfterForwardTransition(){return reusable;}
+  }
+  static class MainController extends ViewController<Void> {
+    MainController(MainActivity activity,Tdlib t){super(t);}
+  }
+  static abstract class CancellableRunnable {
+    boolean canceled; void cancel(){canceled=true;} public abstract void act();
+  }
+  static class Navigation {
+    ViewController<?> current; int replacements; boolean destroyed;
+    ViewController<?> getCurrentStackItem(){return current;}
+    boolean isDestroyed(){return destroyed;} boolean isEmpty(){return current==null;}
+    void setController(MainController c){current=c;replacements++;}
+    void setControllerAnimated(MainController c,boolean a,boolean b){setController(c);}
+  }
+  TdlibAccount account=new TdlibAccount(0);
+  CancellableRunnable lastAccountSwitchTask;
+  final Navigation navigation=new Navigation();
+  void updateCounter(){} void setTdlib(Tdlib tdlib){} void destroyMessageControllers(int id){}
+  SWITCH_METHOD
+  static void check(boolean value){if(!value)throw new AssertionError();}
+  public static void main(String[] args){
+    MainActivity activity=new MainActivity();
+    for(int id:new int[]{1,0,1,0}){
+      TdlibAccount next=new TdlibAccount(id);
+      // BaseActivity has already rebound the persistent drawer to next.tdlib.
+      ViewController<?> drawer=new ViewController<Void>(next.tdlib());drawer.reusable=true;
+      activity.navigation.current=drawer;
+      int count=activity.navigation.replacements;
+      activity.onAccountSwitched(next,null,TdlibManager.SWITCH_REASON_USER_CLICK,activity.account);
+      check(activity.navigation.replacements==count+1);
+      check(activity.navigation.current instanceof MainController);
+      check(activity.navigation.current.tdlib().id()==id&&activity.account.id==id);
+    }
+    TdlibAccount next=new TdlibAccount(2);
+    activity.navigation.current=new MainController(activity,next.tdlib());
+    int count=activity.navigation.replacements;
+    activity.onAccountSwitched(next,null,TdlibManager.SWITCH_REASON_NAVIGATION,activity.account);
+    check(activity.navigation.replacements==count);
+    activity.navigation.current=new ViewController<Void>(next.tdlib());
+    activity.onAccountSwitched(new TdlibAccount(3),null,TdlibManager.SWITCH_REASON_CHAT_FOCUS,activity.account);
+    check(activity.navigation.replacements==count);
+  }
+}
+'''
+
+
+REOPEN_FIXTURE = r'''class DrawerOpenTest {
+  @interface Nullable {}
+  static class Tdlib {}
+  static class Header {
+    final Tdlib owner;Header(Tdlib t){owner=t;}Tdlib tdlib(){return owner;}
+  }
+  static class Content {
+    boolean top=true;int resets;
+    boolean isAtTop(){return top;}void resetScrollToTop(){top=true;resets++;}
+  }
+  static class Context {
+    Tdlib owner;boolean hasTdlib(){return owner!=null;}Tdlib currentTdlib(){return owner;}
+  }
+  final Context context=new Context();
+  Tdlib tdlib,lastTdlib;
+  Header headerCell;Content contentView=new Content();int rebuilds,updates;
+  Context context(){return context;}
+  void rebuildHeaderCell(Context ctx,Tdlib owner){headerCell=new Header(owner);rebuilds++;}
+  void updateHeader(boolean force){updates++;}
+  void onCurrentTdlibChanged(Tdlib t){throw new AssertionError("Controller already rebound before reopening");}
+  void checkSettingsClickBait(){}void fetchSessions(boolean force){}void getValue(){}
+  boolean areMenuItemsUpToDate(){return true;}void rebuildMenuItems(){}void updateButtonsColor(){}
+  PREPARE_METHOD
+  static void check(boolean value){if(!value)throw new AssertionError();}
+  public static void main(String[] args){
+    DrawerOpenTest drawer=new DrawerOpenTest();Tdlib old=new Tdlib(),next=new Tdlib();
+    drawer.headerCell=new Header(old);drawer.tdlib=drawer.lastTdlib=drawer.context.owner=next;
+    drawer.prepareForOpen(next);
+    check(drawer.rebuilds==1&&drawer.headerCell.tdlib()==next&&drawer.contentView.resets==0);
+    drawer.prepareForOpen(null);check(drawer.rebuilds==1&&drawer.updates==1);
+    drawer.contentView.top=false;drawer.prepareForOpen(next);
+    check(drawer.rebuilds==1&&drawer.contentView.resets==1);
   }
 }
 '''

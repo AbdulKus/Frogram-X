@@ -112,7 +112,14 @@ public class ComplexRecyclerView extends CustomRecyclerView implements Runnable 
     flags &= ~FLAG_FORCE;
   }
 
+  public boolean isAtTop () {
+    return totalY == 0 && factorLocked && Math.abs(scrollFactor - getMaxFactor()) < 1e-4f;
+  }
+
   public void resetScrollToTop () {
+    if (isAtTop()) {
+      return;
+    }
     this.totalY = 0;
     this.factorLocked = true;
     this.scrollFactor = getMaxFactor();

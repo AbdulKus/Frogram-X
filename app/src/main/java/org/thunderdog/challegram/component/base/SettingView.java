@@ -614,7 +614,7 @@ public class SettingView extends FrameLayoutFix implements FactorAnimator.Target
     }
 
     if (counter != null) {
-      availWidth -= counter.getScaledWidth(Screen.dp(24f) + Screen.dp(8f));
+      availWidth -= counter.getScaledWidth(Screen.dp(24f) + Screen.dp(8f) + counterEndOffset);
     }
 
     availWidth -= emojiStatusHelper.getWidth(Screen.dp(6));
@@ -805,6 +805,17 @@ public class SettingView extends FrameLayoutFix implements FactorAnimator.Target
   }
 
   private Counter counter;
+  private int counterEndOffset;
+
+  public void setCounterEndOffset (int offset) {
+    if (this.counterEndOffset != offset) {
+      this.counterEndOffset = offset;
+      if (lastMeasuredWidth > 0 && lastMeasuredHeight > 0) {
+        buildLayout(lastMeasuredWidth, lastMeasuredHeight);
+      }
+      invalidate();
+    }
+  }
 
   public void setUnreadCounter (int unreadCount, boolean muted, boolean animated) {
     if (counter == null && unreadCount == 0)
@@ -993,7 +1004,7 @@ public class SettingView extends FrameLayoutFix implements FactorAnimator.Target
       }
     }
     if (counter != null)
-      counter.draw(c, rtl ? Screen.dp(24f) : width - Screen.dp(24f), getMeasuredHeight() / 2f, Lang.rtl() ? Gravity.LEFT : Gravity.RIGHT, 1f);
+      counter.draw(c, rtl ? Screen.dp(24f) + counterEndOffset : width - Screen.dp(24f) - counterEndOffset, getMeasuredHeight() / 2f, Lang.rtl() ? Gravity.LEFT : Gravity.RIGHT, 1f);
   }
 
   // touch delegate

@@ -138,7 +138,7 @@ public class DrawerItemView extends BaseView implements FactorAnimator.Target, A
 
   public void setText (String text) {
     if (this.text == null || !StringUtils.equalsOrBothEmpty(this.text, text)) {
-      this.textLeft = Screen.dp(72f);
+      this.textLeft = hasAvatar() ? Screen.dp(64f) : Screen.dp(72f);
       this.text = text;
       trimText(true);
       invalidate();
@@ -176,7 +176,7 @@ public class DrawerItemView extends BaseView implements FactorAnimator.Target, A
     }
   }
 
-  private static final float AVATAR_SIZE = 40f;
+  private static final float AVATAR_SIZE = 36f;
 
   public void addAvatar () {
     receiver = new AvatarReceiver(this);
@@ -187,8 +187,8 @@ public class DrawerItemView extends BaseView implements FactorAnimator.Target, A
   private void layoutReceiver () {
     if (receiver == null)
       return;
-    int left = Screen.dp(12f);
-    int top = Screen.dp(6f);
+    int left = Screen.dp(14f);
+    int top = Screen.dp(8f);
     int size = Screen.dp(AVATAR_SIZE);
     if (Lang.rtl()) {
       int viewWidth = getMeasuredWidth();
@@ -352,9 +352,12 @@ public class DrawerItemView extends BaseView implements FactorAnimator.Target, A
     }
 
     if (cardDivider) {
-      int sepInset = Screen.dp(42f);
-      if (viewWidth > sepInset * 2) {
-        c.drawRect(sepInset, 0, viewWidth - sepInset, Math.max(1, Screen.dp(.5f)), Paints.fillingPaint(ColorUtils.alphaColor(.10f, Theme.getColor(ColorId.glassText))));
+      int startInset = Screen.dp(64f);
+      int endInset = Screen.dp(20f);
+      int left = rtl ? endInset : startInset;
+      int right = viewWidth - (rtl ? startInset : endInset);
+      if (right > left) {
+        c.drawRect(left, 0, right, Math.max(1, Screen.dp(.5f)), Paints.fillingPaint(ColorUtils.alphaColor(.10f, Theme.getColor(ColorId.glassText))));
       }
     }
   }

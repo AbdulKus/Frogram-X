@@ -28,6 +28,19 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
   private final RectF bounds = new RectF();
   private final float[] radii = new float[8];
   private final SettingsCardSurface surface = new SettingsCardSurface();
+  private View animatingGroupHeader;
+  private float animatingGroupBottom;
+  private final RectF animatingGroupRect = new RectF();
+
+  public void setAnimatingGroup (View header, float bottom) {
+    this.animatingGroupHeader = header;
+    this.animatingGroupBottom = bottom;
+  }
+
+  public void clearAnimatingGroup () {
+    this.animatingGroupHeader = null;
+    this.animatingGroupBottom = 0f;
+  }
 
   private SettingsCards (SettingsAdapter adapter) { this.adapter = adapter; }
 
@@ -257,11 +270,54 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
     return true;
   }
 
+  private boolean isInSameGroup (int headerPosition, int position) {
+    if (headerPosition < 0 || position <= headerPosition) return position == headerPosition;
+    for (int i = headerPosition + 1; i <= position; i++) {
+      if (!partAt(i)) return false;
+    }
+    return true;
+  }
+
   private void drawSurfaces (Canvas canvas, RecyclerView parent, boolean foreground) {
-    for (int i = 0; i < parent.getChildCount(); i++) {
-      View row = parent.getChildAt(i);
-      int position = parent.getChildAdapterPosition(row);
-      if (partAt(position)) surface.draw(canvas, row, reactionTile(position) || !partAt(position - 1), reactionTile(position) || !partAt(position + 1), foreground);
+    int animatedHeader = -1;
+    if (animatingGroupHeader != null && animatingGroupHeader.getParent() == parent) {
+      animatedHeader = parent.getChildAdapterPosition(animatingGroupHeader);
+      if (animatedHeader >= 0) {
+        float left = animatingGroupHeader.getX();
+        float top = animatingGroupHeader.getY();
+        float right = left + animatingGroupHeader.getWidth();
+        float bottom = Math.max(top + animatingGroupHeader.getHeight(), animatingGroupBottom);
+        animatingGroupRect.set(left, top, right, bottom);
+        surface.drawGroup(canvas, animatingGroupRect, foreground);
+      }
+    }
+    View first = null, last = null;
+    int firstPosition = -1, lastPosition = -1;
+    for (int i = 0; i <= parent.getChildCount(); i++) {
+      View row = i < parent.getChildCount() ? parent.getChildAt(i) : null;
+      int position = row != null ? parent.getChildAdapterPosition(row) : -1;
+      boolean drawable = position >= 0 && partAt(position) &&
+        (animatedHeader < 0 || !isInSameGroup(animatedHeader, position));
+      // A joined group needs one shadow and contour, not a blurred full-width
+      // rounded rectangle for every row and separator. Keep independently moving,
+      // fading or tiled rows separate while RecyclerView runs other animations.
+      boolean joins = drawable && last != null && position == lastPosition + 1 &&
+        !reactionTile(lastPosition) && !reactionTile(position) &&
+        first.getAlpha() == row.getAlpha() && first.getX() == row.getX() &&
+        first.getWidth() == row.getWidth() && Math.abs(row.getY() - last.getY() - last.getHeight()) < .5f;
+      if (first != null && !joins) {
+        surface.drawRows(canvas, first, last, reactionTile(firstPosition) || !partAt(firstPosition - 1),
+          reactionTile(lastPosition) || !partAt(lastPosition + 1), foreground);
+        first = last = null;
+      }
+      if (drawable) {
+        if (first == null) {
+          first = row;
+          firstPosition = position;
+        }
+        last = row;
+        lastPosition = position;
+      }
     }
   }
   @Override public void onDraw (@NonNull Canvas canvas, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) { drawSurfaces(canvas, parent, false); }

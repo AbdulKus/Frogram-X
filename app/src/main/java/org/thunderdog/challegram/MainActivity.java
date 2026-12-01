@@ -322,7 +322,7 @@ public class MainActivity extends BaseActivity implements GlobalAccountListener,
     destroyMessageControllers(newAccount.id);
 
     final ViewController<?> current = navigation.getCurrentStackItem();
-    if (current != null && current.tdlib() != null && current.tdlib().id() == newAccount.id) {
+    if (current != null && !current.removeFromStackAfterForwardTransition() && current.tdlib() != null && current.tdlib().id() == newAccount.id) {
       /*if (current.isFocused()) {
         cleanupStack(current, newAccount.id);
       } else {

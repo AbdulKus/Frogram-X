@@ -271,7 +271,7 @@ public class NavigationStack {
   public void clear (NavigationController navigation) {
     if (!stack.isEmpty()) {
       for (ViewController<?> c : stack) {
-        if (!c.isDestroyed()) {
+        if (!c.preventDestroyOnPop() && !c.isDestroyed()) {
           c.attachNavigationController(navigation);
           c.destroy();
           c.detachNavigationController();
@@ -293,7 +293,7 @@ public class NavigationStack {
         ViewController<?> first = stack.get(0);
         int i = 0;
         for (ViewController<?> c : stack) {
-          if (i != 0 && !c.isDestroyed()) {
+          if (i != 0 && !c.preventDestroyOnPop() && !c.isDestroyed()) {
             c.attachNavigationController(navigation);
             c.destroy();
             c.detachNavigationController();

@@ -105,6 +105,7 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
   private ViewController<?> previewItem, baseItem;
   private boolean glassNavigationActive;
   private boolean keepGlassHeaderIdentity;
+  private boolean keepGlassAccountHeader;
   private float glassOutgoingAlpha = 1f, glassIncomingAlpha;
   private final java.util.IdentityHashMap<View, GlassContentSnapshot> glassNavigationSnapshots = new java.util.IdentityHashMap<>();
 
@@ -126,21 +127,52 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
     return location[1] + button.getHeight();
   }
 
+  boolean isGlassNavigationActive () {
+    return glassNavigationActive;
+  }
+
   void setGlassNavigationActive (boolean active, boolean keepIdentity) {
-    if (glassNavigationActive == active) return;
+    setGlassNavigationActive(active, keepIdentity, false);
+  }
+
+  void setGlassNavigationActive (boolean active, boolean keepIdentity, boolean sharedAccount) {
+    if (glassNavigationActive == active && keepGlassHeaderIdentity == (active && keepIdentity) && keepGlassAccountHeader == (active && sharedAccount)) return;
     glassNavigationActive = active;
     keepGlassHeaderIdentity = active && keepIdentity;
+    keepGlassAccountHeader = active && sharedAccount;
     glassNavigationSnapshots.clear();
     glassNavigationBounds.setEmpty();
     if (active) {
       glassOutgoingAlpha = 1f;
       glassIncomingAlpha = 0f;
+      if (keepGlassAccountHeader && title instanceof ComplexHeaderView && preview instanceof ComplexHeaderView && title != preview) {
+        ((ComplexHeaderView) title).setSubtitleTransition((ComplexHeaderView) preview, 0f);
+      }
+      if (!keepGlassHeaderIdentity) {
+        if (title instanceof ComplexHeaderView && title.isHardwareAccelerated()) {
+          title.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        }
+        if (preview instanceof ComplexHeaderView && preview.isHardwareAccelerated()) {
+          preview.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        }
+      }
       // drawChild presents cached foregrounds. Changing child alpha here would
       // still invalidate the original RenderNodes and their overlapping layers.
       if (title != null) title.setAlpha(1f);
-      if (preview != null) preview.setAlpha(1f);
+      if (preview != null) preview.setAlpha(!keepGlassHeaderIdentity && preview instanceof ComplexHeaderView ? 0f : 1f);
       if (menu != null) menu.setAlpha(1f);
       if (menuPreview != null) menuPreview.setAlpha(1f);
+    } else {
+      if (title instanceof ComplexHeaderView) {
+        ((ComplexHeaderView) title).clearSubtitleTransition();
+        if (title.getLayerType() != View.LAYER_TYPE_NONE) title.setLayerType(View.LAYER_TYPE_NONE, null);
+        title.setAlpha(1f);
+      }
+      if (preview instanceof ComplexHeaderView) {
+        ((ComplexHeaderView) preview).clearSubtitleTransition();
+        if (preview.getLayerType() != View.LAYER_TYPE_NONE) preview.setLayerType(View.LAYER_TYPE_NONE, null);
+        preview.setAlpha(1f);
+      }
     }
     if (active && shareHeader && title != preview) {
       shareHeader = false;
@@ -150,11 +182,31 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
     invalidate();
   }
 
+  void setGlassNavigationAccountProgress (float progress) {
+    if (!glassNavigationActive || !keepGlassAccountHeader) return;
+    if (title instanceof ComplexHeaderView) {
+      ComplexHeaderView target = preview instanceof ComplexHeaderView && preview != title ? (ComplexHeaderView) preview : null;
+      ((ComplexHeaderView) title).setSubtitleTransition(target, progress);
+      if (useHeightSwitch) {
+        float scaled = baseHeightFactor + (previewHeightFactor - baseHeightFactor) * org.thunderdog.challegram.util.GlassNavigationMotion.geometry(progress);
+        ((ComplexHeaderView) title).setScaleFactor(scaled, baseHeightFactor, previewHeightFactor, false);
+      }
+    }
+  }
+
   void setGlassNavigationReveal (float outgoingAlpha, float incomingAlpha) {
     if (!glassNavigationActive || !previewOpened) return;
     if (glassOutgoingAlpha == outgoingAlpha && glassIncomingAlpha == incomingAlpha) return;
     glassOutgoingAlpha = outgoingAlpha;
     glassIncomingAlpha = incomingAlpha;
+    if (!keepGlassHeaderIdentity) {
+      if (title instanceof ComplexHeaderView && preview != title) {
+        title.setAlpha(outgoingAlpha);
+      }
+      if (preview instanceof ComplexHeaderView && preview != title) {
+        preview.setAlpha(incomingAlpha);
+      }
+    }
     // These alphas are baked into our foreground bitmaps, not child RenderNodes.
     invalidate();
   }
@@ -174,11 +226,9 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
         useMenuSwitch ? glassOutgoingAlpha : Math.max(glassOutgoingAlpha, glassIncomingAlpha);
       if (visibility <= 0f) return true;
       if (child instanceof ComplexHeaderView) {
-        // Expanded avatars are live content. A cached foreground can retain a
-        // transient empty avatar/text state when an interactive back reverses.
-        // Keep their hardware display list, clipped by the morphing shell.
-        int save = canvas.saveLayerAlpha(child.getLeft(), child.getTop(),
-          child.getRight(), child.getBottom(), Math.round(255f * visibility * visibility));
+        // Expanded avatars use a temporary hardware layer on the view itself
+        // so alpha fades without allocating a per-frame saveLayerAlpha FBO.
+        int save = canvas.save();
         clipGlassNavigationForeground(canvas, child);
         boolean drawn = super.drawChild(canvas, child, drawingTime);
         canvas.restoreToCount(save);
@@ -1702,7 +1752,7 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
         ((StretchyHeaderView) preview).setScaleFactor(glassNavigationActive ? previewHeightFactor : heightFactor, baseHeightFactor, previewHeightFactor, false);
       }
 
-      if (title instanceof StretchyHeaderView) {
+      if (title instanceof StretchyHeaderView && !(glassNavigationActive && keepGlassAccountHeader)) {
         ((StretchyHeaderView) title).setScaleFactor(glassNavigationActive ? baseHeightFactor : heightFactor, previewHeightFactor, baseHeightFactor, false);
       }
 

@@ -781,8 +781,42 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
   private int floatingPhotoTop = -1;
   private final android.graphics.Path floatingCardClip = new android.graphics.Path();
   private final android.graphics.Path floatingPhotoClip = new android.graphics.Path();
+  private @Nullable ComplexHeaderView subtitleTransitionTarget;
+  private float subtitleTransitionFactor;
+
   public boolean hasAvatarPhoto () {
     return receiver.hasRequestedPhoto();
+  }
+
+  public boolean isFloatingOpaqueCover () {
+    return floatingCard && getAvatarExpandFactor() >= 0.999f && hasAvatarPhoto() && !receiver.needPlaceholder();
+  }
+
+  public void setSubtitleTransition (@Nullable ComplexHeaderView target, float factor) {
+    float clamped = MathUtils.clamp(factor);
+    if (this.subtitleTransitionTarget != target || this.subtitleTransitionFactor != clamped) {
+      this.subtitleTransitionTarget = target;
+      this.subtitleTransitionFactor = clamped;
+      invalidate();
+    }
+  }
+
+  public void clearSubtitleTransition () {
+    setSubtitleTransition(null, 0f);
+  }
+
+  private void drawSubtitleLayer (Canvas c, int x, int y, float alpha, float expandFactor) {
+    if (alpha <= 0f || trimmedSubtitle == null) {
+      return;
+    }
+    if (trimmedSubtitleExpanded != null && expandFactor > 0f) {
+      if (expandFactor < 1f) {
+        trimmedSubtitle.draw(c, x, y, null, alpha * (1f - expandFactor));
+      }
+      trimmedSubtitleExpanded.draw(c, x, y, null, alpha * expandFactor);
+    } else {
+      trimmedSubtitle.draw(c, x, y, null, alpha);
+    }
   }
 
   public void setFloatingCard (boolean enabled) { floatingCard = enabled; invalidate(); }
@@ -1068,15 +1102,13 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
         emojiStatusClickRect.inset(-Screen.dp(8), -Screen.dp(8));
       }
 
-      if (trimmedSubtitle != null) {
-        if (trimmedSubtitleExpanded != null && avatarExpandFactor > 0f) {
-          if (avatarExpandFactor < 1f) {
-            trimmedSubtitle.draw(c, (int) baseTextLeft, (int) baseSubtitleTop + dy, null, textAlpha * (1f - avatarExpandFactor));
-          }
-          trimmedSubtitleExpanded.draw(c, (int) baseTextLeft, (int) baseSubtitleTop + dy, null, textAlpha * avatarExpandFactor);
-        } else {
-          trimmedSubtitle.draw(c, (int) baseTextLeft, (int) baseSubtitleTop + dy, null, textAlpha);
-        }
+      if (subtitleTransitionTarget != null) {
+        float outAlpha = textAlpha * org.thunderdog.challegram.util.GlassNavigationMotion.outgoing(subtitleTransitionFactor);
+        float inAlpha = textAlpha * org.thunderdog.challegram.util.GlassNavigationMotion.incoming(subtitleTransitionFactor);
+        drawSubtitleLayer(c, (int) baseTextLeft, (int) baseSubtitleTop + dy, outAlpha, avatarExpandFactor);
+        subtitleTransitionTarget.drawSubtitleLayer(c, (int) baseTextLeft, (int) baseSubtitleTop + dy, inAlpha, avatarExpandFactor);
+      } else {
+        drawSubtitleLayer(c, (int) baseTextLeft, (int) baseSubtitleTop + dy, textAlpha, avatarExpandFactor);
       }
 
       if (showArrow) {

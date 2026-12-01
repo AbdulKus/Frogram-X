@@ -1586,6 +1586,8 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
     }
   }
 
+  private boolean drawerPreloaded;
+
   @Override
   public void onFocus () {
     super.onFocus();
@@ -1596,6 +1598,17 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
       UI.TEST_MODE = UI.TEST_MODE_NONE;
     }
     showAnnoyingAlertsForCompliance();
+    if (!drawerPreloaded) {
+      drawerPreloaded = true;
+      UI.post(() -> {
+        if (!isDestroyed()) {
+          org.thunderdog.challegram.navigation.DrawerController drawer = UI.getDrawer(context());
+          if (drawer != null) {
+            drawer.preload(tdlib);
+          }
+        }
+      }, 350L);
+    }
   }
 
   private void showAnnoyingAlertsForCompliance () {

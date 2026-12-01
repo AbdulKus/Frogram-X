@@ -21,8 +21,10 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
@@ -35,6 +37,7 @@ import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.SimpleItemAnimator;
 
 import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.BaseActivity;
@@ -60,11 +63,19 @@ import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.theme.ThemeDelegate;
 import org.thunderdog.challegram.theme.ThemeManager;
+import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Intents;
 import org.thunderdog.challegram.tool.Paints;
+import org.thunderdog.challegram.tool.PorterDuffPaint;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.tool.Views;
+import org.thunderdog.challegram.util.DrawModifier;
+import org.thunderdog.challegram.widget.SettingsCards;
+
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 import org.thunderdog.challegram.ui.CallListController;
 import org.thunderdog.challegram.ui.ChatsController;
 import org.thunderdog.challegram.ui.FeatureToggles;
@@ -130,6 +141,68 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   private @Nullable Runnable pendingCloseRunnable;
   private BaseActivity.ClickBait settingsClickBait;
   private Tdlib.SessionsInfo sessionsInfo; // TODO move to BaseActivity
+  private long lastSessionsFetchMs;
+
+  private boolean menuItemsDirty = true;
+  private int lastMenuTdlibId = TdlibAccount.NO_ID;
+  private int lastVisibleAccountsCount = -1;
+  private boolean lastShowingAccounts;
+  private boolean lastProxyAvailable;
+  private boolean lastFoldersEnabled;
+  private boolean lastHasDevSection;
+  private int lastHeaderTdlibId = TdlibAccount.NO_ID;
+  private long lastHeaderUserId;
+  private String lastHeaderTitle;
+  private String lastHeaderSubtitle;
+  private long lastHeaderEmojiId;
+  private boolean wasHeaderOccluded;
+  private float lastButtonsExpandFactor = -1f;
+
+  private float accountsArrowFactor;
+  private Drawable accountsArrowDrawable;
+  private final BoolAnimator accountsArrowAnimator = new BoolAnimator(0, (id, factor, fraction, callee) -> {
+    this.accountsArrowFactor = factor;
+    if (adapter != null && contentView != null) {
+      int pos = adapter.indexOfViewById(R.id.btn_accounts);
+      RecyclerView.ViewHolder holder = pos >= 0 ? contentView.findViewHolderForAdapterPosition(pos) : null;
+      if (holder != null) {
+        holder.itemView.invalidate();
+      }
+    }
+  }, AnimatorUtils.DECELERATE_INTERPOLATOR, 220L);
+  private final DrawModifier accountsArrowModifier = new DrawModifier() {
+    @Override
+    public int getWidth () {
+      return Screen.dp(32f);
+    }
+
+    @Override
+    public void afterDraw (View view, Canvas c) {
+      if (accountsArrowDrawable == null) {
+        accountsArrowDrawable = Drawables.get(view.getResources(), R.drawable.baseline_keyboard_arrow_down_24);
+      }
+      if (accountsArrowDrawable == null) {
+        return;
+      }
+      int w = view.getMeasuredWidth();
+      int h = view.getMeasuredHeight();
+      int dw = accountsArrowDrawable.getMinimumWidth();
+      int dh = accountsArrowDrawable.getMinimumHeight();
+      float cx = Lang.rtl() ? Screen.dp(20f) + dw / 2f : w - Screen.dp(20f) - dw / 2f;
+      float cy = h / 2f;
+      c.save();
+      c.rotate(MathUtils.fromTo(0f, 180f, accountsArrowFactor), cx, cy);
+      Drawables.draw(c, accountsArrowDrawable, cx - dw / 2f, cy - dh / 2f, PorterDuffPaint.get(ColorId.glassIcon));
+      c.restore();
+    }
+  };
+
+  private final Set<View> accountsBlockAnimatingViews = Collections.newSetFromMap(new IdentityHashMap<>());
+  private final Path accountsBlockClipPath = new Path();
+  private boolean accountsExpandAnimating;
+  private View accountsClipHeaderView;
+  private float accountsExpandGroupBottom;
+  private @Nullable ValueAnimator accountsExpandAnimator;
 
   public DrawerController (Context context) {
     super(context, null);
@@ -143,6 +216,11 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   @Override
   protected boolean usesSettingsCards () {
     return true;
+  }
+
+  @Override
+  protected boolean isHeaderBackgroundOccluded () {
+    return headerCell != null && headerCell.isFloatingOpaqueCover();
   }
 
   @Override
@@ -242,23 +320,20 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   @Override
   public void fillMenuItems (int id, HeaderView header, LinearLayout menu) {
     if (id == R.id.menu_drawer) {
-      header.addButton(menu, R.id.btn_night, Theme.isDark() ? R.drawable.baseline_brightness_5_24 : R.drawable.baseline_brightness_2_24, getHeaderIconColorId(), this, Screen.dp(49f)).setContentDescription(Lang.getString(R.string.NightMode));
       header.addButton(menu, R.id.menu_btn_settings, R.drawable.baseline_settings_24, getHeaderIconColorId(), this, Screen.dp(49f)).setContentDescription(Lang.getString(R.string.Settings));
     }
   }
 
   @Override
   public void onMenuItemPressed (int id, View view) {
-    if (id == R.id.btn_night) {
-      ThemeManager.instance().toggleNightMode();
-    } else if (id == R.id.menu_btn_settings) {
+    if (id == R.id.menu_btn_settings) {
       openSettings();
     }
   }
 
   @Override
   public boolean canSlideBackFrom (NavigationController navigationController, float x, float y) {
-    return !isDraggingAccount && !isInForceTouchMode();
+    return !accountsExpandAnimating && !isDraggingAccount && !isInForceTouchMode();
   }
 
   private BaseActivity.ClickBait getSettingsClickBait () {
@@ -297,21 +372,54 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       lastTdlib = null;
     }
     this.sessionsInfo = null;
+    this.lastSessionsFetchMs = 0L;
+    this.menuItemsDirty = true;
+    this.lastHeaderTdlibId = TdlibAccount.NO_ID;
+    this.lastButtonsExpandFactor = -1f;
     if (effective != null) {
       this.lastTdlib = effective;
       effective.settings().addNotificationProblemAvailabilityChangeListener(this);
       effective.listeners().addOptionsListener(this);
       effective.listeners().subscribeToSessionUpdates(this);
-      fetchSessions();
+      fetchSessions(false);
     }
     if (headerCell != null) {
       if (prev != effective && effective != null && contentView != null && !isVisible() && !isAnimating()) {
         rebuildHeaderCell(context(), effective);
       } else {
-        updateHeader();
+        updateHeader(true);
       }
     }
     checkSettingsClickBait();
+  }
+
+  public void preload (@Nullable Tdlib activeTdlib) {
+    if (isDestroyed() || contentView != null || activeTdlib == null) {
+      return;
+    }
+    if (activeTdlib != this.tdlib || lastTdlib != activeTdlib) {
+      onCurrentTdlibChanged(activeTdlib);
+    }
+    getValue();
+  }
+
+  private boolean areMenuItemsUpToDate () {
+    if (menuItemsDirty || adapter == null) {
+      return false;
+    }
+    Tdlib active = effectiveTdlib();
+    int tdlibId = active != null ? active.id() : TdlibAccount.NO_ID;
+    int accountsCount = TdlibManager.instance().getVisibleAccountsCount();
+    boolean accountsOpen = Settings.instance().isAccountListOpened();
+    boolean hasProxy = Settings.instance().getAvailableProxyCount() > 0;
+    boolean folders = Settings.instance().chatFoldersEnabled();
+    boolean devSection = Test.NEED_CLICK || BuildConfig.EXPERIMENTAL || Settings.instance().inDeveloperMode();
+    return tdlibId == lastMenuTdlibId
+      && accountsCount == lastVisibleAccountsCount
+      && accountsOpen == lastShowingAccounts
+      && hasProxy == lastProxyAvailable
+      && folders == lastFoldersEnabled
+      && devSection == lastHasDevSection;
   }
 
   public void prepareForOpen (@Nullable Tdlib activeTdlib) {
@@ -320,40 +428,54 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     if (target != this.tdlib || lastTdlib != target) {
       onCurrentTdlibChanged(target);
     } else {
-      updateHeader();
+      // A switch can rebind the controller while its old header is still on
+      // screen. Recreate that header here, before navigation attaches it again:
+      // its status and emoji helpers own the Tdlib passed to the constructor.
+      if (headerCell != null && target != null && headerCell.tdlib() != target) {
+        rebuildHeaderCell(context(), target);
+      } else {
+        updateHeader(false);
+      }
       checkSettingsClickBait();
+      fetchSessions(false);
     }
     getValue();
-    if (!createdNow) {
+    if (!createdNow && !areMenuItemsUpToDate()) {
       rebuildMenuItems();
     }
-    if (contentView != null) {
+    if (contentView != null && !contentView.isAtTop()) {
       contentView.resetScrollToTop();
     }
     updateButtonsColor();
   }
 
-  private void fetchSessions () {
+  private void fetchSessions (boolean force) {
     Tdlib tdlib = lastTdlib;
-    if (tdlib != null) {
-      tdlib.getSessions(true, sessionsInfo -> {
-        if (sessionsInfo != null && this.sessionsInfo != sessionsInfo) {
-          runOnUiThreadOptional(() -> {
-            if (this.lastTdlib == tdlib) {
-              this.sessionsInfo = sessionsInfo;
-              checkSettingsClickBait();
-            }
-          });
-        }
-      });
+    if (tdlib == null) {
+      return;
     }
+    long now = SystemClock.uptimeMillis();
+    if (!force && lastSessionsFetchMs != 0L && now - lastSessionsFetchMs < 60_000L) {
+      return;
+    }
+    lastSessionsFetchMs = now;
+    tdlib.getSessions(true, sessionsInfo -> {
+      if (sessionsInfo != null && this.sessionsInfo != sessionsInfo) {
+        runOnUiThreadOptional(() -> {
+          if (this.lastTdlib == tdlib) {
+            this.sessionsInfo = sessionsInfo;
+            checkSettingsClickBait();
+          }
+        });
+      }
+    });
   }
 
   @Override
   public void onSessionListChanged (Tdlib tdlib, boolean isWeakGuess) {
     runOnUiThreadOptional(() -> {
       if (lastTdlib == tdlib) {
-        fetchSessions();
+        fetchSessions(true);
       }
     });
   }
@@ -375,12 +497,12 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
 
   @Override
   public void onMyUserUpdated (TdApi.User myUser) {
-    runOnUiThreadOptional(this::updateHeader);
+    runOnUiThreadOptional(() -> updateHeader(true));
   }
 
   @Override
   public void onConnectionDisplayStatusChanged () {
-    runOnUiThreadOptional(this::updateHeader);
+    runOnUiThreadOptional(() -> updateHeader(false));
   }
 
   public void checkSettingsClickBait () {
@@ -419,13 +541,22 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
 
   private void createHeaderCell (Context ctx, Tdlib activeTdlib) {
     ComplexHeaderView cell = new ComplexHeaderView(ctx, activeTdlib, this);
-    cell.setAvatarExpandListener((headerView1, expandFactor, byCollapse, allowanceFactor, collapseFactor) -> updateButtonsColor());
+    cell.setAvatarExpandListener((headerView1, expandFactor, byCollapse, allowanceFactor, collapseFactor) -> {
+      boolean occluded = isHeaderBackgroundOccluded();
+      if (wasHeaderOccluded != occluded) {
+        wasHeaderOccluded = occluded;
+        if (!occluded) {
+          invalidateGlassHeaderBackdrop();
+        }
+      }
+      updateButtonsColor();
+    });
     cell.setAllowEmptyClick();
     cell.initWithController(this, true);
     cell.setFloatingCard(true);
     cell.setGlassTextColors(true);
     cell.setContentInsetY(getHeaderControlsInset());
-    cell.setInnerMargins(Screen.dp(56f), Screen.dp(98f));
+    cell.setInnerMargins(Screen.dp(56f), Screen.dp(56f));
     cell.setPhotoOpenCallback(this);
     cell.setOnEmojiStatusClickListener(v -> {
       Tdlib currentTdlib = effectiveTdlib();
@@ -460,7 +591,8 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       c.show();
     });
     this.headerCell = cell;
-    updateHeader();
+    this.lastHeaderTdlibId = TdlibAccount.NO_ID;
+    updateHeader(true);
   }
 
   private void rebuildHeaderCell (Context ctx, Tdlib activeTdlib) {
@@ -491,16 +623,32 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     return null;
   }
 
-  private void updateHeader () {
+  private void updateHeader (boolean force) {
     Tdlib activeTdlib = effectiveTdlib();
     if (headerCell == null || activeTdlib == null) {
       return;
     }
     TdApi.User user = activeTdlib.myUser();
-    headerCell.getAvatarReceiver().requestUser(activeTdlib, activeTdlib.myUserId(), AvatarReceiver.Options.FULL_SIZE);
-    headerCell.setText(user != null ? TD.getUserName(user) : Lang.getString(R.string.LoadingUser), getHeaderSubtext(activeTdlib, user));
-    headerCell.setEmojiStatus(user);
-    headerCell.invalidate();
+    int tdlibId = activeTdlib.id();
+    long userId = activeTdlib.myUserId();
+    if (force || tdlibId != lastHeaderTdlibId || userId != lastHeaderUserId) {
+      headerCell.getAvatarReceiver().requestUser(activeTdlib, userId, AvatarReceiver.Options.FULL_SIZE);
+      lastHeaderTdlibId = tdlibId;
+      lastHeaderUserId = userId;
+    }
+    String titleText = user != null ? TD.getUserName(user) : Lang.getString(R.string.LoadingUser);
+    String subtitleText = getHeaderSubtext(activeTdlib, user);
+    if (force || !StringUtils.equalsOrBothEmpty(titleText, lastHeaderTitle) || !StringUtils.equalsOrBothEmpty(subtitleText, lastHeaderSubtitle)) {
+      headerCell.setText(titleText, subtitleText);
+      lastHeaderTitle = titleText;
+      lastHeaderSubtitle = subtitleText;
+    }
+    long emojiId = user != null ? Td.customEmojiId(user.emojiStatus) : 0L;
+    if (force || emojiId != lastHeaderEmojiId) {
+      headerCell.setEmojiStatus(user);
+      lastHeaderEmojiId = emojiId;
+    }
+    wasHeaderOccluded = isHeaderBackgroundOccluded();
     if (isFocused()) {
       updateButtonsColor();
     }
@@ -531,8 +679,11 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   private void updateButtonsColor () {
     if (headerView != null) {
       float expandFactor = headerCell != null ? headerCell.getAvatarExpandFactor() : 0f;
-      headerView.getBackButton().setColor(ColorUtils.fromToArgb(Theme.getColor(ColorId.glassIcon), Color.WHITE, expandFactor));
-      headerView.updateButtonsTransform(getMenuId(), this, getTransformFactor());
+      if (lastButtonsExpandFactor != expandFactor) {
+        lastButtonsExpandFactor = expandFactor;
+        headerView.getBackButton().setColor(ColorUtils.fromToArgb(Theme.getColor(ColorId.glassIcon), Color.WHITE, expandFactor));
+        headerView.updateButtonsTransform(getMenuId(), this, getTransformFactor());
+      }
     }
   }
 
@@ -589,14 +740,14 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
 
     ArrayList<TdlibAccount> visibleAccounts = TdlibManager.instance().getVisibleAccounts();
     this.showingAccounts = Settings.instance().isAccountListOpened();
+    this.accountsArrowFactor = showingAccounts ? 1f : 0f;
+    this.accountsArrowAnimator.setValue(showingAccounts, false);
 
     items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
     if (visibleAccounts.size() > 1) {
       items.add(new ListItem(ListItem.TYPE_VALUED_SETTING_COMPACT, R.id.btn_accounts, R.drawable.templarian_baseline_account_switch_24, R.string.DrawerAccounts));
       if (showingAccounts) {
-        fillAccountItems(items, visibleAccounts);
-        items.add(new ListItem(ListItem.TYPE_SEPARATOR));
-        items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_addAccount, R.drawable.baseline_add_24, R.string.AddAccount));
+        appendAccountExpandItems(items, visibleAccounts);
       }
     } else {
       items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_addAccount, R.drawable.baseline_person_add_24, R.string.AddAccount));
@@ -607,7 +758,8 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_savedMessages, R.drawable.baseline_bookmark_24, R.string.SavedMessages));
     items.add(new ListItem(ListItem.TYPE_SEPARATOR));
     items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_contacts, R.drawable.baseline_perm_contact_calendar_24, R.string.Contacts));
-    if (Settings.instance().chatFoldersEnabled()) {
+    boolean foldersEnabled = Settings.instance().chatFoldersEnabled();
+    if (foldersEnabled) {
       items.add(new ListItem(ListItem.TYPE_SEPARATOR));
       items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_calls, R.drawable.baseline_call_24, R.string.Calls));
     }
@@ -658,13 +810,41 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     if (active != null) {
       items.add(new ListItem(ListItem.TYPE_BUILD_NO, R.id.btn_build, 0, Lang.getAppBuildAndVersion(active), false));
     }
+
+    this.menuItemsDirty = false;
+    this.lastMenuTdlibId = active != null ? active.id() : TdlibAccount.NO_ID;
+    this.lastVisibleAccountsCount = visibleAccounts.size();
+    this.lastShowingAccounts = showingAccounts;
+    this.lastProxyAvailable = proxyAvailable;
+    this.lastFoldersEnabled = foldersEnabled;
+    this.lastHasDevSection = hasDevSection;
     return items;
+  }
+
+  private void appendAccountExpandItems (List<ListItem> items, ArrayList<TdlibAccount> visibleAccounts) {
+    items.add(new ListItem(ListItem.TYPE_SEPARATOR));
+    fillAccountItems(items, visibleAccounts);
+    items.add(new ListItem(ListItem.TYPE_SEPARATOR));
+    items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_addAccount, R.drawable.baseline_add_24, R.string.AddAccount));
   }
 
   private void rebuildMenuItems () {
     if (adapter == null) {
+      this.menuItemsDirty = true;
       return;
     }
+    if (accountsExpandAnimator != null) {
+      accountsExpandAnimator.cancel();
+      accountsExpandAnimator = null;
+    }
+    if (contentView != null) {
+      contentView.setItemAnimator(null);
+      if (contentView.getSettingsCards() != null) {
+        contentView.getSettingsCards().clearAnimatingGroup();
+      }
+    }
+    accountsExpandAnimating = false;
+    accountsBlockAnimatingViews.clear();
     adapter.setItems(buildMenuItems(), true);
   }
 
@@ -677,10 +857,10 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
         continue;
       }
       others++;
-      if (names.length() > 0) {
-        names.append(", ");
-      }
       if (others <= 3) {
+        if (names.length() > 0) {
+          names.append(", ");
+        }
         names.append(account.getName());
       }
     }
@@ -746,7 +926,30 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     }
     createHeaderCell(context, activeTdlib);
 
-    this.contentView = new ComplexRecyclerView(context, this);
+    this.contentView = new ComplexRecyclerView(context, this) {
+      @Override
+      public boolean drawChild (Canvas canvas, View child, long time) {
+        if (accountsExpandAnimating && accountsClipHeaderView != null && accountsBlockAnimatingViews.contains(child)) {
+          float clipTop = accountsClipHeaderView.getY() + accountsClipHeaderView.getHeight();
+          float side = Screen.dp(GlassStyle.SIDE_DP);
+          float right = getWidth() - side;
+          float bottom = Math.max(clipTop, accountsExpandGroupBottom);
+          if (bottom <= clipTop || right <= side) {
+            return true;
+          }
+          float radius = Math.min(Screen.dp(GlassStyle.RADIUS_DP), Math.max(1f, (bottom - accountsClipHeaderView.getY()) / 2f));
+          accountsBlockClipPath.reset();
+          accountsBlockClipPath.addRoundRect(side, accountsClipHeaderView.getY(), right, bottom, radius, radius, Path.Direction.CW);
+          int save = canvas.save();
+          canvas.clipRect(side, clipTop, right, bottom);
+          canvas.clipPath(accountsBlockClipPath);
+          boolean res = super.drawChild(canvas, child, time);
+          canvas.restoreToCount(save);
+          return res;
+        }
+        return super.drawChild(canvas, child, time);
+      }
+    };
     Views.applyBottomInset(contentView, extraBottomInset);
     this.contentView.setHasFixedSize(true);
     this.contentView.setHeaderView(headerCell, this);
@@ -783,6 +986,9 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       public void setValuedSetting (ListItem item, SettingView view, boolean isUpdate) {
         final int itemId = item.getId();
         boolean animateUpdate = isUpdate && isVisible();
+        // SettingView holders are shared by Accounts and the other menu rows.
+        view.setDrawModifier(itemId == R.id.btn_accounts ? accountsArrowModifier : null);
+        view.setCounterEndOffset(0);
         if (itemId == R.id.btn_settings) {
           if (settingsClickBait != null) {
             view.setUnreadCounter(settingsClickBait.isError ? Tdlib.CHAT_FAILED : 1, !settingsClickBait.isError, animateUpdate);
@@ -812,8 +1018,10 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
           if (!showingAccounts) {
             boolean[] muted = new boolean[1];
             int count = getOtherAccountsUnreadCount(visibleAccounts, muted);
+            view.setCounterEndOffset(count > 0 ? Screen.dp(26f) : 0);
             view.setUnreadCounter(count, muted[0], animateUpdate);
           } else {
+            view.setCounterEndOffset(0);
             view.setUnreadCounter(0, false, animateUpdate);
           }
         } else {
@@ -1116,14 +1324,9 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   @Override
   public void onThemeChanged (ThemeDelegate oldTheme, ThemeDelegate newTheme) {
     updateNightModeItem(isVisible());
-    if (headerView != null) {
-      View nightBtn = headerView.findViewById(R.id.btn_night);
-      if (nightBtn instanceof HeaderButton) {
-        ((HeaderButton) nightBtn).setImageResource(Theme.isDark() ? R.drawable.baseline_brightness_5_24 : R.drawable.baseline_brightness_2_24);
-      }
-      if (isFocused()) {
-        updateButtonsColor();
-      }
+    if (headerView != null && isFocused()) {
+      lastButtonsExpandFactor = -1f;
+      updateButtonsColor();
     }
   }
 
@@ -1143,7 +1346,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
         if (adapter != null) {
           adapter.notifyAllStringsChanged();
         }
-        updateHeader();
+        updateHeader(true);
         break;
       case Lang.EVENT_STRING_CHANGED:
         if (adapter != null) {
@@ -1265,7 +1468,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   @Override
   public void onAccountProfileChanged (TdlibAccount account, TdApi.User profile, boolean isCurrent, boolean isLoaded) {
     if (isCurrent) {
-      updateHeader();
+      updateHeader(true);
     }
     if (adapter == null) {
       return;
@@ -1283,7 +1486,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   @Override
   public void onAccountProfilePhotoChanged (TdlibAccount account, boolean big, boolean isCurrent) {
     if (isCurrent) {
-      updateHeader();
+      updateHeader(true);
     }
     if (!big && showingAccounts && adapter != null) {
       int i = adapter.indexOfViewByData(account);
@@ -1296,7 +1499,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   @Override
   public void onAccountProfileEmojiStatusChanged (TdlibAccount account, boolean isCurrent) {
     if (isCurrent) {
-      updateHeader();
+      updateHeader(true);
     }
     if (showingAccounts && adapter != null) {
       int i = adapter.indexOfViewByData(account);
@@ -1352,13 +1555,367 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     }
   }
 
+  private void updateAccountSelection () {
+    if (adapter == null) {
+      return;
+    }
+    if (showingAccounts) {
+      List<ListItem> items = adapter.getItems();
+      for (int i = 0; i < items.size(); i++) {
+        if (items.get(i).getId() == R.id.account) {
+          adapter.updateValuedSettingByPosition(i);
+        }
+      }
+    } else {
+      adapter.updateValuedSettingById(R.id.btn_accounts);
+    }
+  }
+
   public void setShowAccounts (boolean showAccounts) {
     if (this.showingAccounts == showAccounts) {
       return;
     }
+    if (adapter == null || contentView == null || contentView.getLayoutManager() == null) {
+      this.showingAccounts = showAccounts;
+      this.lastShowingAccounts = showAccounts;
+      Settings.instance().setAccountListOpened(showAccounts);
+      accountsArrowAnimator.setValue(showAccounts, false);
+      rebuildMenuItems();
+      return;
+    }
+    int accountsIndex = adapter.indexOfViewById(R.id.btn_accounts);
+    View headerRowView = accountsIndex != -1 ? contentView.getLayoutManager().findViewByPosition(accountsIndex) : null;
+    if (accountsIndex == -1 || headerRowView == null || !contentView.isAttachedToWindow()) {
+      this.showingAccounts = showAccounts;
+      this.lastShowingAccounts = showAccounts;
+      Settings.instance().setAccountListOpened(showAccounts);
+      accountsArrowAnimator.setValue(showAccounts, false);
+      rebuildMenuItems();
+      return;
+    }
+    if (accountsExpandAnimator != null) {
+      accountsExpandAnimator.cancel();
+      accountsExpandAnimator = null;
+    }
+    if (contentView.getItemAnimator() != null) {
+      contentView.getItemAnimator().endAnimations();
+    }
+
     this.showingAccounts = showAccounts;
+    this.lastShowingAccounts = showAccounts;
     Settings.instance().setAccountListOpened(showAccounts);
-    rebuildMenuItems();
+    accountsArrowAnimator.setValue(showAccounts, true);
+
+    List<ListItem> allItems = adapter.getItems();
+    if (showAccounts) {
+      ArrayList<TdlibAccount> visibleAccounts = TdlibManager.instance().getVisibleAccounts();
+      ArrayList<ListItem> expandable = new ArrayList<>();
+      appendAccountExpandItems(expandable, visibleAccounts);
+      contentView.setItemAnimator(new AccountsExpandAnimator(true, headerRowView, 0f));
+      allItems.addAll(accountsIndex + 1, expandable);
+      adapter.notifyItemRangeInserted(accountsIndex + 1, expandable.size());
+      adapter.updateValuedSettingByPosition(accountsIndex);
+    } else {
+      int endIndex = accountsIndex + 1;
+      float measuredHeight = 0f;
+      while (endIndex < allItems.size() && allItems.get(endIndex).getViewType() != ListItem.TYPE_SHADOW_BOTTOM) {
+        View child = contentView.getLayoutManager().findViewByPosition(endIndex);
+        if (child != null && child.getHeight() > 0) {
+          measuredHeight += child.getHeight();
+        } else {
+          int type = allItems.get(endIndex).getViewType();
+          if (type == ListItem.TYPE_DRAWER_ITEM_WITH_AVATAR) {
+            measuredHeight += Screen.dp(52f);
+          } else if (type == ListItem.TYPE_SEPARATOR || type == ListItem.TYPE_SEPARATOR_FULL) {
+            measuredHeight += Math.max(1, Screen.dp(.5f));
+          } else {
+            int fixed = SettingsCards.fixedHeight(type);
+            measuredHeight += fixed > 0 ? fixed : Screen.dp(56f);
+          }
+        }
+        endIndex++;
+      }
+      int removeCount = endIndex - (accountsIndex + 1);
+      if (removeCount > 0) {
+        contentView.setItemAnimator(new AccountsExpandAnimator(false, headerRowView, measuredHeight));
+        adapter.removeRange(accountsIndex + 1, removeCount);
+        adapter.updateValuedSettingByPosition(accountsIndex);
+      } else {
+        rebuildMenuItems();
+      }
+    }
+  }
+
+  private final class AccountsExpandAnimator extends SimpleItemAnimator {
+    private final boolean expanding;
+    private final View headerViewItem;
+    private final float presetHeight;
+    private final ArrayList<RecyclerView.ViewHolder> pendingAdditions = new ArrayList<>();
+    private final ArrayList<RecyclerView.ViewHolder> pendingRemovals = new ArrayList<>();
+    private final ArrayList<MoveEntry> pendingMoves = new ArrayList<>();
+    private final ArrayList<RecyclerView.ViewHolder> activeAdditions = new ArrayList<>();
+    private final ArrayList<RecyclerView.ViewHolder> activeRemovals = new ArrayList<>();
+    private final ArrayList<MoveEntry> activeMoves = new ArrayList<>();
+
+    private final class MoveEntry {
+      final RecyclerView.ViewHolder holder;
+      final int deltaY;
+      MoveEntry (RecyclerView.ViewHolder holder, int deltaY) {
+        this.holder = holder;
+        this.deltaY = deltaY;
+      }
+    }
+
+    AccountsExpandAnimator (boolean expanding, View headerViewItem, float presetHeight) {
+      this.expanding = expanding;
+      this.headerViewItem = headerViewItem;
+      this.presetHeight = presetHeight;
+      setSupportsChangeAnimations(false);
+    }
+
+    @Override
+    public boolean animateRemove (RecyclerView.ViewHolder holder) {
+      resetAnimation(holder);
+      holder.itemView.setAlpha(1f);
+      pendingRemovals.add(holder);
+      return true;
+    }
+
+    @Override
+    public boolean animateAdd (RecyclerView.ViewHolder holder) {
+      resetAnimation(holder);
+      holder.itemView.setAlpha(1f);
+      pendingAdditions.add(holder);
+      return true;
+    }
+
+    @Override
+    public boolean animateMove (RecyclerView.ViewHolder holder, int fromX, int fromY, int toX, int toY) {
+      int deltaY = fromY - toY + (int) holder.itemView.getTranslationY();
+      if (deltaY == 0 && fromX == toX) {
+        dispatchMoveFinished(holder);
+        return false;
+      }
+      resetAnimation(holder);
+      pendingMoves.add(new MoveEntry(holder, deltaY));
+      return true;
+    }
+
+    @Override
+    public boolean animateChange (RecyclerView.ViewHolder oldHolder, RecyclerView.ViewHolder newHolder, int fromLeft, int fromTop, int toLeft, int toTop) {
+      if (oldHolder != null) {
+        dispatchChangeFinished(oldHolder, true);
+      }
+      if (newHolder != null && newHolder != oldHolder) {
+        dispatchChangeFinished(newHolder, false);
+      }
+      return false;
+    }
+
+    @Override
+    public void runPendingAnimations () {
+      if (pendingAdditions.isEmpty() && pendingRemovals.isEmpty() && pendingMoves.isEmpty()) {
+        return;
+      }
+      float expandHeight = presetHeight;
+      if (expanding && !pendingAdditions.isEmpty()) {
+        float headerBottom = headerViewItem.getTop() + headerViewItem.getHeight();
+        float maxBottom = headerBottom;
+        for (RecyclerView.ViewHolder holder : pendingAdditions) {
+          maxBottom = Math.max(maxBottom, holder.itemView.getBottom());
+        }
+        expandHeight = Math.max(0f, maxBottom - headerBottom);
+      } else if (!expanding && expandHeight <= 0f && !pendingMoves.isEmpty()) {
+        expandHeight = Math.abs(pendingMoves.get(0).deltaY);
+      }
+
+      activeAdditions.addAll(pendingAdditions);
+      activeRemovals.addAll(pendingRemovals);
+      activeMoves.addAll(pendingMoves);
+      pendingAdditions.clear();
+      pendingRemovals.clear();
+      pendingMoves.clear();
+
+      accountsBlockAnimatingViews.clear();
+      for (RecyclerView.ViewHolder holder : activeAdditions) {
+        holder.itemView.setAlpha(1f);
+        holder.itemView.setTranslationY(-expandHeight);
+        accountsBlockAnimatingViews.add(holder.itemView);
+      }
+      for (RecyclerView.ViewHolder holder : activeRemovals) {
+        holder.itemView.setAlpha(1f);
+        holder.itemView.setTranslationY(0f);
+        accountsBlockAnimatingViews.add(holder.itemView);
+      }
+      for (MoveEntry move : activeMoves) {
+        move.holder.itemView.setTranslationY(move.deltaY);
+      }
+
+      float startBottom = headerViewItem.getY() + headerViewItem.getHeight() + (expanding ? 0f : expandHeight);
+      accountsExpandAnimating = true;
+      accountsClipHeaderView = headerViewItem;
+      accountsExpandGroupBottom = startBottom;
+      if (contentView != null && contentView.getSettingsCards() != null) {
+        contentView.getSettingsCards().setAnimatingGroup(headerViewItem, startBottom);
+        contentView.invalidate();
+      }
+
+      ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+      animator.setDuration(220L);
+      animator.setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR);
+      final float finalExpandHeight = expandHeight;
+      animator.addUpdateListener(animation -> {
+        float f = animation.getAnimatedFraction();
+        float remaining = 1f - f;
+        for (RecyclerView.ViewHolder holder : activeAdditions) {
+          holder.itemView.setTranslationY(-finalExpandHeight * remaining);
+        }
+        for (RecyclerView.ViewHolder holder : activeRemovals) {
+          holder.itemView.setTranslationY(-finalExpandHeight * f);
+        }
+        for (MoveEntry move : activeMoves) {
+          move.holder.itemView.setTranslationY(move.deltaY * remaining);
+        }
+        float headerBottom = headerViewItem.getY() + headerViewItem.getHeight();
+        accountsExpandGroupBottom = headerBottom + finalExpandHeight * (expanding ? f : remaining);
+        if (contentView != null) {
+          if (contentView.getSettingsCards() != null) {
+            contentView.getSettingsCards().setAnimatingGroup(headerViewItem, accountsExpandGroupBottom);
+          }
+          contentView.invalidate();
+        }
+      });
+      animator.addListener(new AnimatorListenerAdapter() {
+        private boolean canceled;
+
+        @Override
+        public void onAnimationCancel (Animator animation) {
+          canceled = true;
+        }
+
+        @Override
+        public void onAnimationEnd (Animator animation) {
+          if (accountsExpandAnimator == animation) {
+            accountsExpandAnimator = null;
+          }
+          finishActiveAnimations();
+          if (!canceled && contentView != null && contentView.getItemAnimator() == AccountsExpandAnimator.this) {
+            contentView.setItemAnimator(null);
+          }
+        }
+      });
+      accountsExpandAnimator = animator;
+      animator.start();
+    }
+
+    private void resetAnimation (RecyclerView.ViewHolder holder) {
+      holder.itemView.animate().cancel();
+      holder.itemView.setTranslationY(0f);
+      holder.itemView.setAlpha(1f);
+    }
+
+    private void finishActiveAnimations () {
+      for (RecyclerView.ViewHolder holder : activeAdditions) {
+        holder.itemView.setTranslationY(0f);
+        dispatchAddFinished(holder);
+      }
+      activeAdditions.clear();
+      for (RecyclerView.ViewHolder holder : activeRemovals) {
+        holder.itemView.setTranslationY(0f);
+        dispatchRemoveFinished(holder);
+      }
+      activeRemovals.clear();
+      for (MoveEntry move : activeMoves) {
+        move.holder.itemView.setTranslationY(0f);
+        dispatchMoveFinished(move.holder);
+      }
+      activeMoves.clear();
+      accountsExpandAnimating = false;
+      accountsClipHeaderView = null;
+      accountsBlockAnimatingViews.clear();
+      if (contentView != null) {
+        if (contentView.getSettingsCards() != null) {
+          contentView.getSettingsCards().clearAnimatingGroup();
+        }
+        contentView.invalidate();
+      }
+      if (!isRunning()) {
+        dispatchAnimationsFinished();
+      }
+    }
+
+    @Override
+    public void endAnimation (@NonNull RecyclerView.ViewHolder item) {
+      item.itemView.animate().cancel();
+      if (pendingAdditions.remove(item)) {
+        item.itemView.setTranslationY(0f);
+        dispatchAddFinished(item);
+      }
+      if (pendingRemovals.remove(item)) {
+        item.itemView.setTranslationY(0f);
+        dispatchRemoveFinished(item);
+      }
+      for (int i = pendingMoves.size() - 1; i >= 0; i--) {
+        MoveEntry entry = pendingMoves.get(i);
+        if (entry.holder == item) {
+          item.itemView.setTranslationY(0f);
+          dispatchMoveFinished(item);
+          pendingMoves.remove(i);
+        }
+      }
+      if (activeAdditions.remove(item)) {
+        item.itemView.setTranslationY(0f);
+        dispatchAddFinished(item);
+      }
+      if (activeRemovals.remove(item)) {
+        item.itemView.setTranslationY(0f);
+        dispatchRemoveFinished(item);
+      }
+      for (int i = activeMoves.size() - 1; i >= 0; i--) {
+        MoveEntry entry = activeMoves.get(i);
+        if (entry.holder == item) {
+          item.itemView.setTranslationY(0f);
+          dispatchMoveFinished(item);
+          activeMoves.remove(i);
+        }
+      }
+      accountsBlockAnimatingViews.remove(item.itemView);
+      if (!isRunning()) {
+        finishActiveAnimations();
+      }
+    }
+
+    @Override
+    public boolean isRunning () {
+      return !pendingAdditions.isEmpty() || !pendingRemovals.isEmpty() || !pendingMoves.isEmpty()
+        || !activeAdditions.isEmpty() || !activeRemovals.isEmpty() || !activeMoves.isEmpty()
+        || (accountsExpandAnimator != null && accountsExpandAnimator.isRunning());
+    }
+
+    @Override
+    public void endAnimations () {
+      if (accountsExpandAnimator != null) {
+        ValueAnimator animator = accountsExpandAnimator;
+        accountsExpandAnimator = null;
+        animator.cancel();
+      }
+      for (RecyclerView.ViewHolder holder : pendingAdditions) {
+        holder.itemView.setTranslationY(0f);
+        dispatchAddFinished(holder);
+      }
+      pendingAdditions.clear();
+      for (RecyclerView.ViewHolder holder : pendingRemovals) {
+        holder.itemView.setTranslationY(0f);
+        dispatchRemoveFinished(holder);
+      }
+      pendingRemovals.clear();
+      for (MoveEntry entry : pendingMoves) {
+        entry.holder.itemView.setTranslationY(0f);
+        dispatchMoveFinished(entry.holder);
+      }
+      pendingMoves.clear();
+      finishActiveAnimations();
+    }
   }
 
   public void onHiddenAccountAccessChanged () {
@@ -1424,7 +1981,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       if (account.context().preferredAccountId() != account.id && (lastPreferTime == 0 || now - lastPreferTime >= 720)) {
         lastPreferTime = now;
         account.context().changePreferredAccountId(account.id, TdlibManager.SWITCH_REASON_USER_CLICK);
-        close(0f, null);
+        updateAccountSelection();
       }
     } else if (viewId == R.id.btn_contacts) {
       openContacts();
@@ -1591,7 +2148,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       contentView.setFactorLocked(false);
     }
     checkSettingsClickBait();
-    updateHeader();
+    updateHeader(false);
     updateButtonsColor();
   }
 
