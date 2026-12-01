@@ -1719,7 +1719,7 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
 
     if (!glassNavigationActive) switch (translationMode) {
       case MODE_HORIZONTAL: {
-        if (forceRtlAnimation || Lang.rtl()) {
+        if (forceRtlAnimation != Lang.rtl()) {
           if (translateForward) {
             title.setTranslationX(currentX * raptor);
             preview.setTranslationX(-currentX * (1f - raptor));
@@ -2896,26 +2896,37 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
     this.previewOpened = false;
     previewItem = null;
     baseItem = null;
+    menuPreviewUsed = false;
     if (shareHeader) {
       title.setVisibility(View.VISIBLE);
     }
     title.setAlpha(1f);
     title.setTranslationX(0f);
+    title.setTranslationY(0f);
     removeView(preview);
     removeView(menuPreview);
+    menu.setAlpha(1f);
+    menu.setTranslationX(0f);
+    menu.setTranslationY(0f);
     ViewController<?> current = stack.getCurrent();
     if (current != null) {
-      if (current.getBackButton() == BackHeaderButton.TYPE_NONE) {
+      int backType = getBackButton(current, true);
+      if (backType == BackHeaderButton.TYPE_NONE) {
         backButton.setVisibility(View.GONE);
       } else {
-        backButton.setButtonFactor(current.getBackButton());
+        backButton.setVisibility(View.VISIBLE);
+        backButton.setIsReverse(false);
+        backButton.setButtonFactor(backType);
+        backButton.setGlassBackground(current.hasFloatingHeader());
+        backButton.setColor(getBackButtonColor(current, true));
         backButton.invalidate();
       }
       int menuId = getMenuId(current, true);
-      if (menuId == 0) {
-        menu.setVisibility(View.GONE);
-      }
+      menu.setVisibility(menuId == 0 ? View.GONE : View.VISIBLE);
       filling.setColor(getHeaderColor(current, true));
+      filling.setPlayerAllowance(useDropPlayer(current) ? 1f : 0f);
+      filling.setShadowAlpha(useDropShadow(current) ? 1f : 0f);
+      updateControlInsets(current, null, 0f);
     }
     height = fromHeight;
     filling.layout((int) height, getHeightFactor());

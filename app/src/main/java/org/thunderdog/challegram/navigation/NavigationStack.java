@@ -147,7 +147,7 @@ public class NavigationStack {
 
   public ViewController<?> destroy (int index) {
     ViewController<?> c = remove(index);
-    if (c != null) {
+    if (c != null && !c.preventDestroyOnPop() && !c.isDestroyed()) {
       c.destroy();
     }
     return c;
@@ -162,7 +162,9 @@ public class NavigationStack {
       }
     }
     if (found) {
-      c.destroy();
+      if (!c.preventDestroyOnPop() && !c.isDestroyed()) {
+        c.destroy();
+      }
       return true;
     }
     return false;

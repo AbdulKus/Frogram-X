@@ -603,10 +603,6 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
 
   final void hideContextualPopups () {
     UI.getContext(context).hideContextualPopups(true);
-    DrawerController c = UI.getDrawer(context);
-    if (c != null) {
-      c.close(0f, null);
-    }
   }
 
   private void clearStackLock () {
@@ -727,6 +723,10 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
       } else if (direction == TRANSLATION_HORIZONTAL && predictiveGestureMode == PredictiveGesture.BACK_FROM_RIGHT_EDGE) {
         forceRtl = !Settings.instance().getNewSetting(Settings.SETTING_FLAG_FORCE_DEFAULT_ANIMATION_FOR_RIGHT_SWIPE_EDGE);
       }
+    }
+
+    if (direction == TRANSLATION_HORIZONTAL && right != null && right.usesStartEdgeNavigation()) {
+      forceRtl = true;
     }
 
     if (forceRtlAnimation != forceRtl) {
@@ -1037,6 +1037,9 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
         } else {
           headerView.applyPreview(getStack().getCurrent());
           processor.setNextAsCurrent();
+          if (left != null && left.removeFromStackAfterForwardTransition() && getStack().getPrevious() == left) {
+            processor.removeSilently(left);
+          }
         }
         completeNextLayout();
         if (Views.HARDWARE_LAYER_ENABLED) {
@@ -1202,7 +1205,7 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
   private boolean forceRtlAnimation;
 
   private boolean needRtl () {
-    return forceRtlAnimation || Lang.rtl();
+    return forceRtlAnimation != Lang.rtl();
   }
 
   private boolean shadowIsRtl;
@@ -1369,6 +1372,8 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
   private static final int FINISH_NAVIGATION = 1;
   private static final int FINISH_PREVIEW = 2;
   private static final int FINISH_PREVIEW_FORCE = 3;
+  private static final int FINISH_DRAWER_OPEN = 4;
+  private static final int FINISH_DRAWER_OPEN_CANCEL = 5;
 
   private void finishTransaction (int mode) {
     glassTransition.finish();
@@ -1405,8 +1410,19 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
         processor.removePrevious(current);
         break;
       }
+      case FINISH_DRAWER_OPEN: {
+        headerView.applyPreview(getStack().getCurrent());
+        processor.setNextAsCurrent();
+        break;
+      }
+      case FINISH_DRAWER_OPEN_CANCEL: {
+        processor.cancelDrawerOpen();
+        headerView.clearPreview();
+        break;
+      }
     }
 
+    previewingForwardDrawer = false;
     layoutIfRequested();
 
     currentLeft = null;
@@ -1416,6 +1432,123 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
     rightWrap = null;
 
     updateHackyViews();
+  }
+
+  private boolean previewingForwardDrawer;
+
+  public boolean isPreviewingForwardDrawer () {
+    return previewingForwardDrawer;
+  }
+
+  public boolean openDrawer () {
+    if (isAnimating || getStack().isLocked()) {
+      return false;
+    }
+    ViewController<?> current = getStack().getCurrent();
+    DrawerController drawer = UI.getDrawer(context);
+    if (current == null || drawer == null || current == drawer || !current.useDrawer() || current.isDestroyed()) {
+      return false;
+    }
+    drawer.prepareForOpen(current.tdlib());
+    return navigateTo(drawer);
+  }
+
+  boolean openDrawerPreview (float y) {
+    if (isAnimating || getStack().isLocked()) {
+      return false;
+    }
+    ViewController<?> current = getStack().getCurrent();
+    DrawerController drawer = UI.getDrawer(context);
+    if (current == null || drawer == null || current == drawer || !current.useDrawer() || current.isDestroyed()) {
+      return false;
+    }
+    drawer.prepareForOpen(current.tdlib());
+    setIsAnimating(true);
+    previewingForwardDrawer = true;
+    int direction = Settings.instance().needReduceMotion() ? TRANSLATION_FADE : TRANSLATION_HORIZONTAL;
+    if (direction == TRANSLATION_HORIZONTAL && rootView.getMeasuredWidth() > 0 && rootView.getMeasuredHeight() > 0) {
+      View drawerView = drawer.getValue();
+      if (drawerView.getMeasuredWidth() != rootView.getMeasuredWidth() || drawerView.getMeasuredHeight() != rootView.getMeasuredHeight()) {
+        drawerView.measure(
+          View.MeasureSpec.makeMeasureSpec(rootView.getMeasuredWidth(), View.MeasureSpec.EXACTLY),
+          View.MeasureSpec.makeMeasureSpec(rootView.getMeasuredHeight(), View.MeasureSpec.EXACTLY)
+        );
+        drawerView.layout(0, 0, rootView.getMeasuredWidth(), rootView.getMeasuredHeight());
+      }
+    }
+    processor.prepareDrawerOpen(drawer);
+    prepareFactorAnimation(current, drawer, true, direction, PredictiveGesture.NONE);
+    return true;
+  }
+
+  void setDrawerOpenFactor (float openFactor) {
+    if (isAnimating && previewingForwardDrawer) {
+      setFactor(1f - MathUtils.clamp(openFactor));
+    }
+  }
+
+  void finishDrawerOpenPreview (float velocity) {
+    if (!isAnimating || !previewingForwardDrawer) {
+      return;
+    }
+    if (translationFactor == 0f || translationMode == TRANSLATION_NONE) {
+      setFactor(0f);
+      finishTransaction(FINISH_DRAWER_OPEN);
+      return;
+    }
+    final float startFactor = getFactor();
+    final float glassStart = glassTransition.getProgress();
+    ValueAnimator animator = AnimatorUtils.simpleValueAnimator();
+    animator.addUpdateListener(animation -> {
+      setFactor(startFactor * (1f - AnimatorUtils.getFraction(animation)));
+      setGlassAnimationProgress(animation, glassStart, 1f);
+    });
+    animator.setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR);
+    animator.addListener(new AnimatorListenerAdapter() {
+      @Override
+      public void onAnimationEnd (Animator animation) {
+        setFactor(0f);
+        finishTransaction(FINISH_DRAWER_OPEN);
+      }
+    });
+    animator.setDuration(calculateDropDuration(currentWidth * startFactor, velocity, MAXIMUM_DROP_DURATION, MINIMUM_DROP_DURATION));
+    animator.start();
+  }
+
+  void cancelDrawerOpenPreview (float velocity) {
+    if (!isAnimating || !previewingForwardDrawer) {
+      return;
+    }
+    if (translationFactor == 1f || translationMode == TRANSLATION_NONE) {
+      setFactor(1f);
+      finishTransaction(FINISH_DRAWER_OPEN_CANCEL);
+      return;
+    }
+    final float startFactor = getFactor();
+    final float diffFactor = 1f - startFactor;
+    final float glassStart = glassTransition.getProgress();
+    ValueAnimator animator = AnimatorUtils.simpleValueAnimator();
+    animator.addUpdateListener(animation -> {
+      setFactor(startFactor + diffFactor * AnimatorUtils.getFraction(animation));
+      setGlassAnimationProgress(animation, glassStart, 0f);
+    });
+    animator.setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR);
+    animator.addListener(new AnimatorListenerAdapter() {
+      @Override
+      public void onAnimationEnd (Animator animation) {
+        setFactor(1f);
+        finishTransaction(FINISH_DRAWER_OPEN_CANCEL);
+      }
+    });
+    animator.setDuration(calculateDropDuration(currentWidth * diffFactor, velocity, MAXIMUM_DROP_DURATION, MINIMUM_DROP_DURATION));
+    animator.start();
+  }
+
+  void forceCancelDrawerOpenPreview () {
+    if (isAnimating && previewingForwardDrawer) {
+      setFactor(1f);
+      finishTransaction(FINISH_DRAWER_OPEN_CANCEL);
+    }
   }
 
   void applyPreview (float velocity) {

@@ -190,6 +190,23 @@ This is the reference for new and existing floating UI. Shared implementation:
   wrap and deletion, the surface grows or shrinks from the top and its bottom
   stays aligned with the input. Reply and keyboard offsets share that geometry.
 
+- The navigation drawer (`DrawerController`) is a full-screen start-edge
+  navigation destination rather than a separate fixed-width sheet over the
+  window. It shares the floating `HeaderView` (`ComplexHeaderView` with
+  collapsed `26dp` liquid-glass pill and expanded avatar/photo hero card),
+  top header actions (Night Mode toggle and Settings), `FloatingPlayerGeometry`
+  top offset, and `SettingsCards` `26dp` rounded card groups (`8dp` side
+  margins, hairline card dividers). Opening from `MainController` (swipe-open
+  or menu tap) uses start-edge horizontal parallax (`usesStartEdgeNavigation()`)
+  while `BackHeaderButton` morphs between menu and back; swiping back toward
+  the start edge, tapping back, or predictive back dismisses it back to
+  `MainController`. Forward navigation from the drawer (`Settings`, `Saved
+  Messages`, `Contacts`, `Calls`, etc.) keeps `GlassNavigationTransition`
+  continuous and silently removes the reusable drawer from the stack
+  (`removeFromStackAfterForwardTransition()`, `preventDestroyOnPop()`), while
+  canceling a partial open swipe restores the stack before clearing header
+  preview state so the menu button returns cleanly to its menu state.
+
 ## Required visual checks
 
 Check light, neutral black and Night Blue themes, short and long/RTL labels, icons

@@ -118,7 +118,7 @@ public class NavigationGestureController implements GestureDetector.OnGestureLis
     if (c == null || c.isIntercepted())
       return false;
 
-    listenSlidingBack = ((drawer != null && drawer.isVisible()) || (!isScrolling && canSlideBack(c, startX, startY)));
+    listenSlidingBack = !isScrolling && canSlideBack(c, startX, startY);
     slidingVertical = listenSlidingBack && c.usePopupMode();
 
     return listenSlidingBack;
@@ -152,8 +152,9 @@ public class NavigationGestureController implements GestureDetector.OnGestureLis
     if (slidingBack) {
       navigation.forceClosePreview();
       navigation.setIsAnimating(false);
-    } else if (slidingDrawer && drawer != null) {
-      drawer.forceDrop();
+    } else if (slidingDrawer) {
+      navigation.forceCancelDrawerOpenPreview();
+      navigation.setIsAnimating(false);
     }
     clear(true);
   }
@@ -164,23 +165,16 @@ public class NavigationGestureController implements GestureDetector.OnGestureLis
       return abortUp = false;
     }
 
-    if (listenSlidingBack && drawer != null && drawer.isVisible()) {
-      boolean ok;
-      if (Lang.rtl()) {
-        ok = event.getX() < navigation.getValue().getMeasuredWidth() - drawer.getWidth() + drawer.getShadowWidth();
-      } else {
-        ok = event.getX() >= drawer.getWidth();
-      }
-      if (ok) {
-        drawer.close(0f, null);
-      }
-    } else if (slidingBack) {
+    if (slidingBack) {
       boolean close;
+      ViewController<?> current = navigation.getCurrentStackItem();
+      boolean startEdge = !slidingVertical && current != null && current.usesStartEdgeNavigation();
 
       if (slidingVertical) {
         close = lastScrollY < (float) navigation.getValue().getMeasuredHeight() * Size.NAVIGATION_DROP_FACTOR;
       } else {
-        close = lastScrollX < (float) navigation.getValue().getMeasuredWidth() * Size.NAVIGATION_DROP_FACTOR;
+        float dragDistance = startEdge ? (Lang.rtl() ? lastScrollX : -lastScrollX) : lastScrollX;
+        close = dragDistance < (float) navigation.getValue().getMeasuredWidth() * Size.NAVIGATION_DROP_FACTOR;
       }
 
       if (close) {
@@ -188,8 +182,13 @@ public class NavigationGestureController implements GestureDetector.OnGestureLis
       } else {
         navigation.applyPreview(0f);
       }
-    } else if (drawer != null && slidingDrawer) {
-      drawer.drop();
+    } else if (slidingDrawer) {
+      float openDistance = Lang.rtl() ? -lastScrollX : lastScrollX;
+      if (openDistance < (float) navigation.getValue().getMeasuredWidth() * Size.NAVIGATION_DROP_FACTOR) {
+        navigation.cancelDrawerOpenPreview(0f);
+      } else {
+        navigation.finishDrawerOpenPreview(0f);
+      }
     }
 
     clear(true);
@@ -205,16 +204,26 @@ public class NavigationGestureController implements GestureDetector.OnGestureLis
       abortUp = true;
 
       if (slidingBack) {
-        if ((velocity < 0 && (!Lang.rtl() || slidingVertical)) || (velocity >= 0 && Lang.rtl() && !slidingVertical)) {
-          navigation.closePreview(abs);
+        ViewController<?> current = navigation.getCurrentStackItem();
+        boolean startEdge = !slidingVertical && current != null && current.usesStartEdgeNavigation();
+        if (startEdge) {
+          if ((velocity < 0 && !Lang.rtl()) || (velocity >= 0 && Lang.rtl())) {
+            navigation.applyPreview(abs);
+          } else {
+            navigation.closePreview(abs);
+          }
         } else {
-          navigation.applyPreview(abs);
+          if ((velocity < 0 && (!Lang.rtl() || slidingVertical)) || (velocity >= 0 && Lang.rtl() && !slidingVertical)) {
+            navigation.closePreview(abs);
+          } else {
+            navigation.applyPreview(abs);
+          }
         }
-      } else if (slidingDrawer && drawer != null) {
+      } else if (slidingDrawer) {
         if ((velocityX < 0 && !Lang.rtl()) || (velocityX >= 0 && Lang.rtl())) {
-          drawer.close(abs, null);
+          navigation.cancelDrawerOpenPreview(abs);
         } else {
-          drawer.open(abs);
+          navigation.finishDrawerOpenPreview(abs);
         }
       }
 
@@ -236,79 +245,64 @@ public class NavigationGestureController implements GestureDetector.OnGestureLis
 
     if (slidingBack) {
       navigation.translatePreview(slidingVertical ? lastScrollY : lastScrollX);
-      return slidingBack;
-    } else if (slidingDrawer && drawer != null) {
-      if (drawer.isVisible()) {
-        lastScrollX = (int) (event.getX(0) - startX);
-      }
-      drawer.translate(lastScrollX);
-      return false;
+      return true;
+    } else if (slidingDrawer) {
+      int width = Math.max(1, navigation.getValue().getMeasuredWidth());
+      float openDistance = Lang.rtl() ? -lastScrollX : lastScrollX;
+      navigation.setDrawerOpenFactor(openDistance / (float) width);
+      return true;
     }
 
     if (listenSlidingBack) {
       float diffX = event.getX(0) - startX;
       float diffY = event.getY(0) - startY;
+      ViewController<?> current = navigation.getCurrentStackItem();
+      boolean reverseBack = !slidingVertical && current != null && current.usesStartEdgeNavigation();
 
-      if (drawer != null && drawer.isVisible() && (Math.abs(diffX) >= Screen.getTouchSlop() /*|| Math.abs(diffY) > Size.TOUCH_SLOP_Y*/)) {
-        startX += diffX;
+      boolean approve;
 
-        if (!canSlideBack()) {
-          listenSlidingBack = false;
-          return false;
-        } listenSlidingBack = false;
-
-        if (!drawer.prepare()) {
-          listenSlidingBack = false;
-          return false;
-        }
-
-        slidingDrawer = true;
+      if (slidingVertical) {
+        approve = diffY >= Screen.getTouchSlopBig() && Math.abs(diffX) <= Screen.getTouchSlopY();
+      } else if (Lang.rtl() != reverseBack) {
+        approve = diffX <= -Screen.getTouchSlopBig() && Math.abs(diffY) <= Screen.getTouchSlopY();
       } else {
-        boolean approve;
+        approve = diffX >= Screen.getTouchSlopBig() && Math.abs(diffY) <= Screen.getTouchSlopY();
+      }
 
-        if (slidingVertical) {
-          approve = diffY >= Screen.getTouchSlopBig() && Math.abs(diffX) <= Screen.getTouchSlopY();
-        } else if (Lang.rtl()) {
-          approve = diffX <= -Screen.getTouchSlopBig() && Math.abs(diffY) <= Screen.getTouchSlopY();
-        } else {
-          approve = diffX >= Screen.getTouchSlopBig() && Math.abs(diffY) <= Screen.getTouchSlopY();
-        }
+      if (!approve) {
+        return false;
+      }
 
-        if (!approve) {
-          return false;
-        }
+      if (!canSlideBack()) {
+        listenSlidingBack = false;
+        return false;
+      }
 
-        if (!canSlideBack()) {
+      startX += diffX;
+      startY += diffY;
+
+      listenSlidingBack = false;
+      slidingBack = navigation.getStackSize() > 1;
+
+      setInputBlocked(true);
+
+      if (slidingBack) {
+        if (!navigation.openPreview(event.getY())) {
+          slidingBack = false;
           listenSlidingBack = false;
           return false;
         }
-
-        startX += diffX;
-        startY += diffY;
-
-        listenSlidingBack = false;
-        slidingBack = navigation.getStackSize() > 1;
-
-        setInputBlocked(true);
-
-        if (slidingBack) {
-          if (!navigation.openPreview(event.getY())) {
-            slidingBack = false;
-            listenSlidingBack = false;
-            return false;
-          }
-        } else {
-          if (drawer == null || !drawer.prepare()) {
-            listenSlidingBack = false;
-            return false;
-          }
-          slidingDrawer = true;
+      } else {
+        if (!navigation.openDrawerPreview(event.getY())) {
+          listenSlidingBack = false;
+          return false;
         }
-
-        onDrag(event);
-
-        return true;
+        slidingDrawer = true;
       }
+
+      onDrag(event);
+
+      return true;
     }
 
     return false;

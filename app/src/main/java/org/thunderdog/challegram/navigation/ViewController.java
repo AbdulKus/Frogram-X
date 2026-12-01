@@ -182,7 +182,11 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
   private static final int FLAG_PREVENT_KEYBOARD_HIDE       = 1 << 29;
 
   protected final @NonNull BaseActivity context;
-  protected final Tdlib tdlib;
+  protected Tdlib tdlib;
+
+  protected final void setTdlib (Tdlib tdlib) {
+    this.tdlib = tdlib;
+  }
 
   private int flags;
   private CharSequence name;
@@ -1560,6 +1564,18 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
   }
 
   protected boolean useDrawer () {
+    return false;
+  }
+
+  public boolean usesStartEdgeNavigation () {
+    return false;
+  }
+
+  public boolean preventDestroyOnPop () {
+    return false;
+  }
+
+  public boolean removeFromStackAfterForwardTransition () {
     return false;
   }
 

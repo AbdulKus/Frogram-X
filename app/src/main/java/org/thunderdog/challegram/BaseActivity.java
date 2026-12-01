@@ -506,7 +506,6 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
 
     if (needDrawer()) {
       drawer = new DrawerController(this);
-      drawer.getValue();
     }
 
     navigation = new NavigationController(this);
@@ -535,9 +534,6 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
     contentView.addView(focusView);
     contentView.addView(navigation.getValue());
     contentView.addView(recordAudioVideoController.prepareViews());
-    if (drawer != null) {
-      contentView.addView(drawer.getValue());
-    }
 
     rootView.addView(contentView);
 
@@ -1254,6 +1250,9 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
       navigation.getStack().removeChangeListener(navigationStackChangeListener);
       navigation.destroy();
     }
+    if (drawer != null && !drawer.isDestroyed()) {
+      drawer.destroy();
+    }
     Lang.removeLanguageListener(this);
     if (statusBar != null) {
       statusBar.performDestroy();
@@ -1439,7 +1438,7 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
           target = navigation;
           break;
         case BackPressMode.CLOSE_NAVIGATION_DRAWER:
-          target = drawer;
+          target = navigation;
           break;
         case BackPressMode.CUSTOM_ACTION_PERFORMED:
         case BackPressMode.SYSTEM_ACTION_REQUIRED:
@@ -1853,12 +1852,7 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
     }
     overlayView.setVisibility(View.VISIBLE);
     Views.setLayerTypeOptionally(overlayView, View.LAYER_TYPE_HARDWARE);
-    int i = drawer != null ? contentView.indexOfChild(drawer.getValue()) : -1;
-    if (i == -1) {
-      contentView.addView(overlayView);
-    } else {
-      contentView.addView(overlayView, i);
-    }
+    contentView.addView(overlayView);
   }
 
   public void removeOverlayView () {

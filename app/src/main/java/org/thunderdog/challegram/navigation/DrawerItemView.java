@@ -42,6 +42,7 @@ import org.thunderdog.challegram.util.text.TextColorSetOverride;
 import org.thunderdog.challegram.util.text.TextColorSets;
 import org.thunderdog.challegram.widget.AttachDelegate;
 import org.thunderdog.challegram.widget.BaseView;
+import org.thunderdog.challegram.widget.ProfileCardBackground;
 import org.thunderdog.challegram.widget.SimplestCheckBox;
 
 import me.vkryl.android.AnimatorUtils;
@@ -64,6 +65,14 @@ public class DrawerItemView extends BaseView implements FactorAnimator.Target, A
   private AvatarReceiver receiver;
   private final EmojiStatusHelper emojiStatusHelper;
   private Counter counter;
+  private boolean cardDivider;
+
+  public void setCardDivider (boolean cardDivider) {
+    if (this.cardDivider != cardDivider) {
+      this.cardDivider = cardDivider;
+      invalidate();
+    }
+  }
 
   public DrawerItemView (Context context, Tdlib tdlib) {
     super(context, tdlib);
@@ -334,12 +343,19 @@ public class DrawerItemView extends BaseView implements FactorAnimator.Target, A
         int r = Screen.dp(11f);
         rectF.set(x - r, y - r, x + r, y + r);
 
-        c.drawArc(rectF, rtl ? 225f + 170f * (1f - checkFactor) : 135f, 170f * checkFactor, false, Paints.getOuterCheckPaint(Theme.fillingColor()));
+        c.drawArc(rectF, rtl ? 225f + 170f * (1f - checkFactor) : 135f, 170f * checkFactor, false, Paints.getOuterCheckPaint(ProfileCardBackground.fillingColor()));
       }
 
     }
     if (counter != null) {
       counter.draw(c, rtl ? Screen.dp(24f) : viewWidth - Screen.dp(24f), getMeasuredHeight() / 2f, Lang.rtl() ? Gravity.LEFT : Gravity.RIGHT, 1f, this, ColorId.badgeFailedText);
+    }
+
+    if (cardDivider) {
+      int sepInset = Screen.dp(42f);
+      if (viewWidth > sepInset * 2) {
+        c.drawRect(sepInset, 0, viewWidth - sepInset, Math.max(1, Screen.dp(.5f)), Paints.fillingPaint(ColorUtils.alphaColor(.10f, Theme.getColor(ColorId.glassText))));
+      }
     }
   }
 }

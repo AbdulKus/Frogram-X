@@ -181,6 +181,50 @@ public class NavigationProcessor extends Handler {
     }
   }
 
+  public void prepareDrawerOpen (ViewController<?> drawer) {
+    if (checkUiThread()) {
+      if (navigation.isEmpty()) {
+        throw new IllegalStateException();
+      }
+      navigation.hideContextualPopups();
+      if (PREVENTIVE_INSETS_APPLY) {
+        navigation.applyBottomInset(drawer);
+      }
+      drawer.getValue();
+      stack.push(drawer, true);
+    }
+  }
+
+  public void cancelDrawerOpen () {
+    if (checkUiThread()) {
+      ViewController<?> next = stack.removeLast();
+      if (next != null) {
+        navigation.removeChildWrapper(next);
+        next.getValue().setTranslationX(0f);
+        next.getValue().setAlpha(1f);
+      }
+
+      if (NavigationController.DROP_SHADOW_ENABLED) {
+        navigation.setShadowsVisibility(View.GONE);
+      }
+
+      clearAnimationDelayed();
+
+      ViewController<?> current = stack.getCurrent();
+      if (current != null) {
+        current.getValue().setTranslationX(0f);
+        current.getValue().setAlpha(1f);
+        current.onFocus();
+      }
+    }
+  }
+
+  public void removeSilently (@NonNull ViewController<?> controller) {
+    if (checkUiThread()) {
+      stack.destroy(controller);
+    }
+  }
+
   private static final boolean PREVENTIVE_INSETS_APPLY = false;
 
   public void removePrevious (@NonNull ViewController<?> controller) {
@@ -248,7 +292,7 @@ public class NavigationProcessor extends Handler {
           navigation.setShadowsVisibility(View.GONE);
         }
 
-        if (next != null) {
+        if (next != null && !next.preventDestroyOnPop()) {
           next.attachNavigationController(navigation);
           next.destroy();
           next.detachNavigationController();

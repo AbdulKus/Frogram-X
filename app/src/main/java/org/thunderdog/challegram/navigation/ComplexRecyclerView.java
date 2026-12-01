@@ -112,6 +112,18 @@ public class ComplexRecyclerView extends CustomRecyclerView implements Runnable 
     flags &= ~FLAG_FORCE;
   }
 
+  public void resetScrollToTop () {
+    this.totalY = 0;
+    this.factorLocked = true;
+    this.scrollFactor = getMaxFactor();
+    if (getLayoutManager() instanceof androidx.recyclerview.widget.LinearLayoutManager) {
+      ((androidx.recyclerview.widget.LinearLayoutManager) getLayoutManager()).scrollToPositionWithOffset(0, 0);
+    }
+    if (headerView != null) {
+      headerView.setScaleFactor(scrollFactor, scrollFactor, scrollFactor, false);
+    }
+  }
+
   @Override
   public void run () {
     updateScrollFactor(true);

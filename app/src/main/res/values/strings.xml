@@ -5904,5 +5904,6 @@
 
   <string name="RichMessage">Rich post</string>
   <string name="OpenRichMessage">Open formatted post</string>
+  <string name="DrawerAccounts">Accounts</string>
 
 </resources>

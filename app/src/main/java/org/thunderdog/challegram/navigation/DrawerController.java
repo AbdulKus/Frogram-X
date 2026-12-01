@@ -70,6 +70,7 @@ import org.thunderdog.challegram.ui.ChatsController;
 import org.thunderdog.challegram.ui.FeatureToggles;
 import org.thunderdog.challegram.ui.ListItem;
 import org.thunderdog.challegram.ui.PeopleController;
+import org.thunderdog.challegram.ui.SettingHolder;
 import org.thunderdog.challegram.ui.SettingsAdapter;
 import org.thunderdog.challegram.ui.SettingsController;
 import org.thunderdog.challegram.unsorted.Passcode;
@@ -94,24 +95,74 @@ import me.vkryl.core.StringUtils;
 import me.vkryl.core.collection.IntList;
 import me.vkryl.core.lambda.CancellableRunnable;
 import tgx.td.ChatId;
+import tgx.td.Td;
 
-public class DrawerController extends ViewController<Void> implements View.OnClickListener, Settings.ProxyChangeListener, GlobalAccountListener, GlobalCountersListener, BaseView.CustomControllerProvider, BaseView.ActionListProvider, View.OnLongClickListener, TdlibSettingsManager.NotificationProblemListener, TdlibOptionListener, SessionListener, GlobalTokenStateListener, SystemBackEventListener {
-  private int currentWidth, shadowWidth;
+import android.graphics.Color;
+import android.widget.LinearLayout;
 
-  private boolean isVisible;
-  private boolean isAnimating;
+import org.thunderdog.challegram.component.base.SettingView;
+import org.thunderdog.challegram.data.TD;
+import org.thunderdog.challegram.loader.AvatarReceiver;
+import org.thunderdog.challegram.mediaview.MediaViewController;
+import org.thunderdog.challegram.telegram.ConnectionListener;
+import org.thunderdog.challegram.telegram.ConnectionState;
+import org.thunderdog.challegram.telegram.TdlibCache;
+import org.thunderdog.challegram.tool.Strings;
+import org.thunderdog.challegram.ui.EmojiStatusSelectorEmojiPage;
+import org.thunderdog.challegram.ui.SettingsProxyController;
+import org.thunderdog.challegram.unsorted.Size;
+import org.thunderdog.challegram.util.FloatingPlayerGeometry;
+import org.thunderdog.challegram.widget.GlassStyle;
 
-  private FrameLayoutFix contentView;
-  private DrawerHeaderView headerView;
+public class DrawerController extends ViewController<Void> implements View.OnClickListener, ComplexHeaderView.Callback, Menu, Settings.ProxyChangeListener, GlobalAccountListener, GlobalCountersListener, BaseView.CustomControllerProvider, BaseView.ActionListProvider, View.OnLongClickListener, TdlibSettingsManager.NotificationProblemListener, TdlibOptionListener, SessionListener, GlobalTokenStateListener, TdlibCache.MyUserDataChangeListener, ConnectionListener {
+  private ComplexHeaderView headerCell;
+  private ComplexRecyclerView contentView;
   private SettingsAdapter adapter;
+  private RecyclerView recyclerView;
+  private ItemTouchHelper touchHelper;
+
+  private final ListItem proxyItem = new ListItem(ListItem.TYPE_VALUED_SETTING_COMPACT_WITH_TOGGLER, R.id.btn_proxy, R.drawable.baseline_security_24, R.string.Proxy);
+
+  private boolean showingAccounts;
+  private boolean proxyAvailable;
+  private int playerInset;
+  private boolean isDraggingAccount;
+  private @Nullable Runnable pendingCloseRunnable;
+  private BaseActivity.ClickBait settingsClickBait;
+  private Tdlib.SessionsInfo sessionsInfo; // TODO move to BaseActivity
 
   public DrawerController (Context context) {
     super(context, null);
   }
 
   @Override
+  protected boolean usesGlassPageHeader () {
+    return true;
+  }
+
+  @Override
+  protected boolean usesSettingsCards () {
+    return true;
+  }
+
+  @Override
+  public boolean usesStartEdgeNavigation () {
+    return true;
+  }
+
+  @Override
+  public boolean preventDestroyOnPop () {
+    return true;
+  }
+
+  @Override
+  public boolean removeFromStackAfterForwardTransition () {
+    return true;
+  }
+
+  @Override
   public boolean needsTempUpdates () {
-    return factor > 0f;
+    return isVisible() || isAnimating();
   }
 
   @Override
@@ -119,14 +170,96 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     return R.id.controller_drawer;
   }
 
-  private RecyclerView recyclerView;
-  private ItemTouchHelper touchHelper;
+  @Override
+  protected int getBackButton () {
+    return BackHeaderButton.TYPE_BACK;
+  }
 
-  private final ListItem proxyItem = new ListItem(ListItem.TYPE_DRAWER_ITEM_WITH_RADIO_SEPARATED, R.id.btn_proxy, R.drawable.baseline_security_24, R.string.Proxy);
+  @Override
+  protected int getFloatingButtonId () {
+    return 0;
+  }
 
-  private boolean proxyAvailable;
-  private BaseActivity.ClickBait settingsClickBait;
-  private Tdlib.SessionsInfo sessionsInfo; // TODO move to BaseActivity
+  @Override
+  protected int getHeaderIconColorId () {
+    return headerCell != null && headerCell.getAvatarExpandFactor() == 1f ? ColorId.white : ColorId.glassIcon;
+  }
+
+  @Override
+  protected int getHeaderHeight () {
+    return hasHeaderPhoto()
+      ? (int) (Size.getHeaderPortraitSize() + Size.getHeaderSizeDifference(true) * (contentView != null ? contentView.getScrollFactor() : 1f))
+      : Size.getHeaderPortraitSize();
+  }
+
+  @Override
+  protected int getMaximumHeaderHeight () {
+    return hasHeaderPhoto() ? Size.getHeaderBigPortraitSize(true) : Size.getHeaderPortraitSize();
+  }
+
+  private boolean hasHeaderPhoto () {
+    return headerCell != null && headerCell.hasAvatarPhoto();
+  }
+
+  private int headerSpacerHeight () {
+    return Screen.dp(GlassStyle.PAGE_CLEARANCE_DP)
+      + getMaximumHeaderHeight() - Size.getHeaderPortraitSize() + playerInset;
+  }
+
+  @Override
+  protected boolean applyPlayerOffset (float factor, float top) {
+    int next = FloatingPlayerGeometry.inset(top, HeaderView.getPlayerSize(), Screen.dp(GlassStyle.PLAYER_OFFSET_DP));
+    if (playerInset == next) {
+      return false;
+    }
+    playerInset = next;
+    if (contentView != null && adapter != null && adapter.getItemCount() > 0 && adapter.getItemViewType(0) == ListItem.TYPE_EMPTY_OFFSET) {
+      View first = contentView.getLayoutManager() != null ? contentView.getLayoutManager().findViewByPosition(0) : null;
+      if (first != null && first.getLayoutParams() != null) {
+        int expected = headerSpacerHeight();
+        if (first.getLayoutParams().height != expected) {
+          first.getLayoutParams().height = expected;
+          first.requestLayout();
+        }
+      } else {
+        adapter.notifyItemChanged(0);
+      }
+    }
+    onGlassPageContentInvalidated();
+    return true;
+  }
+
+  @Override
+  public View getCustomHeaderCell () {
+    return headerCell;
+  }
+
+  @Override
+  protected int getMenuId () {
+    return R.id.menu_drawer;
+  }
+
+  @Override
+  public void fillMenuItems (int id, HeaderView header, LinearLayout menu) {
+    if (id == R.id.menu_drawer) {
+      header.addButton(menu, R.id.btn_night, Theme.isDark() ? R.drawable.baseline_brightness_5_24 : R.drawable.baseline_brightness_2_24, getHeaderIconColorId(), this, Screen.dp(49f)).setContentDescription(Lang.getString(R.string.NightMode));
+      header.addButton(menu, R.id.menu_btn_settings, R.drawable.baseline_settings_24, getHeaderIconColorId(), this, Screen.dp(49f)).setContentDescription(Lang.getString(R.string.Settings));
+    }
+  }
+
+  @Override
+  public void onMenuItemPressed (int id, View view) {
+    if (id == R.id.btn_night) {
+      ThemeManager.instance().toggleNightMode();
+    } else if (id == R.id.menu_btn_settings) {
+      openSettings();
+    }
+  }
+
+  @Override
+  public boolean canSlideBackFrom (NavigationController navigationController, float x, float y) {
+    return !isDraggingAccount && !isInForceTouchMode();
+  }
 
   private BaseActivity.ClickBait getSettingsClickBait () {
     BaseActivity.ClickBait clickBait = context.getSettingsClickBait();
@@ -144,18 +277,60 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   private Tdlib lastTdlib;
 
   public void onCurrentTdlibChanged (Tdlib tdlib) {
+    Tdlib effective = tdlib != null ? tdlib : TdlibManager.instance().current();
+    Tdlib prev = this.tdlib;
+    setTdlib(effective);
+    if (prev != effective) {
+      if (prev != null) {
+        prev.cache().removeMyUserListener(this);
+        prev.listeners().unsubscribeFromConnectivityUpdates(this);
+      }
+      if (effective != null) {
+        effective.cache().addMyUserListener(this);
+        effective.listeners().subscribeToConnectivityUpdates(this);
+      }
+    }
     if (lastTdlib != null) {
       lastTdlib.settings().removeNotificationProblemAvailabilityChangeListener(this);
       lastTdlib.listeners().removeOptionListener(this);
       lastTdlib.listeners().unsubscribeFromSessionUpdates(this);
+      lastTdlib = null;
     }
-    this.lastTdlib = tdlib;
     this.sessionsInfo = null;
-    tdlib.settings().addNotificationProblemAvailabilityChangeListener(this);
-    tdlib.listeners().addOptionsListener(this);
-    tdlib.listeners().subscribeToSessionUpdates(this);
+    if (effective != null) {
+      this.lastTdlib = effective;
+      effective.settings().addNotificationProblemAvailabilityChangeListener(this);
+      effective.listeners().addOptionsListener(this);
+      effective.listeners().subscribeToSessionUpdates(this);
+      fetchSessions();
+    }
+    if (headerCell != null) {
+      if (prev != effective && effective != null && contentView != null && !isVisible() && !isAnimating()) {
+        rebuildHeaderCell(context(), effective);
+      } else {
+        updateHeader();
+      }
+    }
     checkSettingsClickBait();
-    fetchSessions();
+  }
+
+  public void prepareForOpen (@Nullable Tdlib activeTdlib) {
+    boolean createdNow = contentView == null;
+    Tdlib target = activeTdlib != null ? activeTdlib : (context.hasTdlib() ? context.currentTdlib() : null);
+    if (target != this.tdlib || lastTdlib != target) {
+      onCurrentTdlibChanged(target);
+    } else {
+      updateHeader();
+      checkSettingsClickBait();
+    }
+    getValue();
+    if (!createdNow) {
+      rebuildMenuItems();
+    }
+    if (contentView != null) {
+      contentView.resetScrollToTop();
+    }
+    updateButtonsColor();
   }
 
   private void fetchSessions () {
@@ -198,6 +373,16 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     checkSettingsClickBait();
   }
 
+  @Override
+  public void onMyUserUpdated (TdApi.User myUser) {
+    runOnUiThreadOptional(this::updateHeader);
+  }
+
+  @Override
+  public void onConnectionDisplayStatusChanged () {
+    runOnUiThreadOptional(this::updateHeader);
+  }
+
   public void checkSettingsClickBait () {
     if (!UI.inUiThread()) {
       runOnUiThreadOptional(this::checkSettingsClickBait);
@@ -209,7 +394,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       if (adapter != null) {
         int i = adapter.indexOfViewById(R.id.btn_settings);
         if (i != -1) {
-          adapter.notifyItemChanged(i);
+          adapter.updateValuedSettingByPosition(i);
         }
       }
     }
@@ -227,103 +412,425 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   }
 
   @Override
-  public void dispatchSystemInsets (View parentView, ViewGroup.MarginLayoutParams originalParams, Rect legacyInsets, Rect insets, Rect insetsWithoutIme, Rect systemInsets, Rect systemInsetsWithoutIme, boolean fitsSystemWindows) {
-    super.dispatchSystemInsets(parentView, originalParams, legacyInsets, insets, insetsWithoutIme, systemInsets, systemInsetsWithoutIme, fitsSystemWindows);
-    originalParams.bottomMargin = 0;
-    originalParams.leftMargin = 0;
-    recyclerView.setPadding(systemInsets.left, 0, 0, systemInsets.bottom);
-    recyclerView.setClipToPadding(systemInsets.left == 0 && systemInsets.bottom == 0);
-    headerView.setPadding(systemInsets.left, 0, 0, 0);
+  protected void onBottomInsetChanged (int extraBottomInset, int extraBottomInsetWithoutIme, boolean isImeInset) {
+    super.onBottomInsetChanged(extraBottomInset, extraBottomInsetWithoutIme, isImeInset);
+    Views.applyBottomInset(contentView, extraBottomInset);
   }
 
-  private int currentWidth () {
-    return currentWidth + systemInsets.left;
+  private void createHeaderCell (Context ctx, Tdlib activeTdlib) {
+    ComplexHeaderView cell = new ComplexHeaderView(ctx, activeTdlib, this);
+    cell.setAvatarExpandListener((headerView1, expandFactor, byCollapse, allowanceFactor, collapseFactor) -> updateButtonsColor());
+    cell.setAllowEmptyClick();
+    cell.initWithController(this, true);
+    cell.setFloatingCard(true);
+    cell.setGlassTextColors(true);
+    cell.setContentInsetY(getHeaderControlsInset());
+    cell.setInnerMargins(Screen.dp(56f), Screen.dp(98f));
+    cell.setPhotoOpenCallback(this);
+    cell.setOnEmojiStatusClickListener(v -> {
+      Tdlib currentTdlib = effectiveTdlib();
+      if (currentTdlib == null) {
+        return;
+      }
+      EmojiStatusSelectorEmojiPage.Wrapper c = new EmojiStatusSelectorEmojiPage.Wrapper(ctx, currentTdlib, DrawerController.this, new EmojiStatusSelectorEmojiPage.AnimationsEmojiStatusSetDelegate() {
+        @Override
+        public void onAnimationStart () {
+          if (headerCell != null) {
+            headerCell.setIgnoreDrawEmojiStatus(true);
+          }
+        }
+
+        @Override
+        public void onAnimationEnd () {
+          if (headerCell != null) {
+            headerCell.setIgnoreDrawEmojiStatus(false);
+          }
+        }
+
+        @Override
+        public int getDestX () {
+          return headerCell != null ? headerCell.getEmojiStatusLastDrawX() + Screen.dp(12) : 0;
+        }
+
+        @Override
+        public int getDestY () {
+          return headerCell != null ? headerCell.getEmojiStatusLastDrawY() + Screen.dp(12) : 0;
+        }
+      });
+      c.show();
+    });
+    this.headerCell = cell;
+    updateHeader();
+  }
+
+  private void rebuildHeaderCell (Context ctx, Tdlib activeTdlib) {
+    ComplexHeaderView old = this.headerCell;
+    createHeaderCell(ctx, activeTdlib);
+    if (contentView != null) {
+      contentView.setHeaderView(headerCell, this);
+    }
+    if (headerView != null && isVisible()) {
+      headerView.resetColors(this, null);
+    }
+    if (old != null) {
+      old.performDestroy();
+    }
+  }
+
+  private Tdlib effectiveTdlib () {
+    if (this.tdlib != null) {
+      return this.tdlib;
+    }
+    if (context.hasTdlib()) {
+      Tdlib t = context.currentTdlib();
+      if (t != null) {
+        setTdlib(t);
+      }
+      return t;
+    }
+    return null;
+  }
+
+  private void updateHeader () {
+    Tdlib activeTdlib = effectiveTdlib();
+    if (headerCell == null || activeTdlib == null) {
+      return;
+    }
+    TdApi.User user = activeTdlib.myUser();
+    headerCell.getAvatarReceiver().requestUser(activeTdlib, activeTdlib.myUserId(), AvatarReceiver.Options.FULL_SIZE);
+    headerCell.setText(user != null ? TD.getUserName(user) : Lang.getString(R.string.LoadingUser), getHeaderSubtext(activeTdlib, user));
+    headerCell.setEmojiStatus(user);
+    headerCell.invalidate();
+    if (isFocused()) {
+      updateButtonsColor();
+    }
+  }
+
+  private String getHeaderSubtext (Tdlib activeTdlib, @Nullable TdApi.User user) {
+    if (!activeTdlib.isConnected()) {
+      return Lang.lowercase(activeTdlib.connectionStateText());
+    }
+    if (user == null) {
+      return Lang.lowercase(Lang.getString(R.string.status_Online));
+    }
+    String phone = !StringUtils.isEmpty(user.phoneNumber) ? Strings.formatPhone(user.phoneNumber) : null;
+    if (phone != null && Settings.instance().needHidePhoneNumber()) {
+      phone = Strings.replaceNumbers(phone);
+    }
+    String username = Td.primaryUsername(user);
+    if (!StringUtils.isEmpty(username) && !StringUtils.isEmpty(phone)) {
+      return "@" + username + " · " + phone;
+    } else if (!StringUtils.isEmpty(username)) {
+      return "@" + username;
+    } else if (!StringUtils.isEmpty(phone)) {
+      return phone;
+    }
+    return Lang.lowercase(Lang.getString(R.string.status_Online));
+  }
+
+  private void updateButtonsColor () {
+    if (headerView != null) {
+      float expandFactor = headerCell != null ? headerCell.getAvatarExpandFactor() : 0f;
+      headerView.getBackButton().setColor(ColorUtils.fromToArgb(Theme.getColor(ColorId.glassIcon), Color.WHITE, expandFactor));
+      headerView.updateButtonsTransform(getMenuId(), this, getTransformFactor());
+    }
+  }
+
+  @Override
+  protected void applyHeaderMenuTransform (LinearLayout menu, float factor) {
+    super.applyHeaderMenuTransform(menu, factor);
+    float expandFactor = headerCell != null ? headerCell.getAvatarExpandFactor() : 0f;
+    for (int i = 0; i < menu.getChildCount(); i++) {
+      View v = menu.getChildAt(i);
+      if (v instanceof HeaderButton) {
+        ((HeaderButton) v).setThemeColorId(ColorId.glassIcon, ColorId.white, expandFactor);
+      }
+    }
+  }
+
+  @Override
+  public void performComplexPhotoOpen () {
+    Tdlib activeTdlib = effectiveTdlib();
+    TdApi.User user = activeTdlib != null ? activeTdlib.myUser() : null;
+    if (user != null && user.profilePhoto != null && !TD.isFileEmpty(user.profilePhoto.small) && headerCell != null) {
+      MediaViewController.openFromProfile(this, user, headerCell);
+    } else {
+      openSettings();
+    }
+  }
+
+  private String getCurrentThemeLabel () {
+    int themeId = ThemeManager.instance().currentThemeId();
+    if (!ThemeManager.isCustomTheme(themeId)) {
+      return Lang.getString(ThemeManager.getBuiltinThemeName(themeId));
+    }
+    return Lang.getString(R.string.ThemeCustom);
+  }
+
+  private String getProxyStatusText () {
+    int proxyId = Settings.instance().getEffectiveProxyId();
+    if (proxyId == Settings.PROXY_ID_NONE) {
+      return Lang.getString(R.string.ProxyDisabled);
+    }
+    String name = Settings.instance().getProxyName(proxyId);
+    Tdlib t = effectiveTdlib();
+    if (t != null && t.connectionState() == ConnectionState.CONNECTING_TO_PROXY) {
+      return Lang.getString(R.string.ProxyChecking);
+    }
+    if (!StringUtils.isEmpty(name)) {
+      return name;
+    }
+    return Lang.getString(R.string.Connected);
+  }
+
+  private ArrayList<ListItem> buildMenuItems () {
+    ArrayList<ListItem> items = new ArrayList<>();
+    items.add(new ListItem(ListItem.TYPE_EMPTY_OFFSET));
+
+    ArrayList<TdlibAccount> visibleAccounts = TdlibManager.instance().getVisibleAccounts();
+    this.showingAccounts = Settings.instance().isAccountListOpened();
+
+    items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
+    if (visibleAccounts.size() > 1) {
+      items.add(new ListItem(ListItem.TYPE_VALUED_SETTING_COMPACT, R.id.btn_accounts, R.drawable.templarian_baseline_account_switch_24, R.string.DrawerAccounts));
+      if (showingAccounts) {
+        fillAccountItems(items, visibleAccounts);
+        items.add(new ListItem(ListItem.TYPE_SEPARATOR));
+        items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_addAccount, R.drawable.baseline_add_24, R.string.AddAccount));
+      }
+    } else {
+      items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_addAccount, R.drawable.baseline_person_add_24, R.string.AddAccount));
+    }
+    items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
+
+    items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
+    items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_savedMessages, R.drawable.baseline_bookmark_24, R.string.SavedMessages));
+    items.add(new ListItem(ListItem.TYPE_SEPARATOR));
+    items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_contacts, R.drawable.baseline_perm_contact_calendar_24, R.string.Contacts));
+    if (Settings.instance().chatFoldersEnabled()) {
+      items.add(new ListItem(ListItem.TYPE_SEPARATOR));
+      items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_calls, R.drawable.baseline_call_24, R.string.Calls));
+    }
+    items.add(new ListItem(ListItem.TYPE_SEPARATOR));
+    this.settingsClickBait = getSettingsClickBait();
+    items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_settings, R.drawable.baseline_settings_24, R.string.Settings));
+    items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
+
+    items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
+    items.add(new ListItem(ListItem.TYPE_VALUED_SETTING_COMPACT_WITH_TOGGLER, R.id.btn_night, Theme.isDark() ? R.drawable.baseline_brightness_2_24 : R.drawable.baseline_brightness_5_24, R.string.NightMode, R.id.btn_night, Theme.isDark()));
+    this.proxyAvailable = Settings.instance().getAvailableProxyCount() > 0;
+    if (proxyAvailable) {
+      items.add(new ListItem(ListItem.TYPE_SEPARATOR));
+      proxyItem.setSelected(Settings.instance().getEffectiveProxyId() != Settings.PROXY_ID_NONE);
+      items.add(proxyItem);
+    }
+    items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
+
+    items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
+    items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_invite, R.drawable.baseline_person_add_24, R.string.InviteFriends));
+    items.add(new ListItem(ListItem.TYPE_SEPARATOR));
+    items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_help, R.drawable.baseline_help_24, R.string.Help));
+    items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
+
+    boolean hasDevSection = Test.NEED_CLICK || BuildConfig.EXPERIMENTAL || Settings.instance().inDeveloperMode();
+    if (hasDevSection) {
+      boolean addedFirst = false;
+      items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
+      if (Test.NEED_CLICK) {
+        items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_reportBug, R.drawable.baseline_bug_report_24, Test.CLICK_NAME, false));
+        addedFirst = true;
+      }
+      if (BuildConfig.EXPERIMENTAL) {
+        if (addedFirst) items.add(new ListItem(ListItem.TYPE_SEPARATOR));
+        items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_featureToggles, R.drawable.outline_toggle_on_24, "Feature Toggles", false));
+        addedFirst = true;
+      }
+      if (Settings.instance().inDeveloperMode()) {
+        if (addedFirst) items.add(new ListItem(ListItem.TYPE_SEPARATOR));
+        items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_tdlib_clearLogs, R.drawable.baseline_bug_report_24, "Clear TDLib logs", false));
+        items.add(new ListItem(ListItem.TYPE_SEPARATOR));
+        items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_tdlib_shareLogs, R.drawable.baseline_bug_report_24, "Send TDLib log", false));
+      }
+      items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
+    }
+
+    Tdlib active = effectiveTdlib();
+    if (active != null) {
+      items.add(new ListItem(ListItem.TYPE_BUILD_NO, R.id.btn_build, 0, Lang.getAppBuildAndVersion(active), false));
+    }
+    return items;
+  }
+
+  private void rebuildMenuItems () {
+    if (adapter == null) {
+      return;
+    }
+    adapter.setItems(buildMenuItems(), true);
+  }
+
+  private String getOtherAccountsSummary (ArrayList<TdlibAccount> visibleAccounts) {
+    int preferredId = TdlibManager.instance().preferredAccountId();
+    StringBuilder names = new StringBuilder();
+    int others = 0;
+    for (TdlibAccount account : visibleAccounts) {
+      if (account.id == preferredId) {
+        continue;
+      }
+      others++;
+      if (names.length() > 0) {
+        names.append(", ");
+      }
+      if (others <= 3) {
+        names.append(account.getName());
+      }
+    }
+    if (others > 3) {
+      names.append(" +").append(others - 3);
+    }
+    return names.toString();
+  }
+
+  private int getOtherAccountsUnreadCount (ArrayList<TdlibAccount> visibleAccounts, boolean[] outAllMuted) {
+    int preferredId = TdlibManager.instance().preferredAccountId();
+    int count = 0;
+    boolean hasUnmuted = false;
+    for (TdlibAccount account : visibleAccounts) {
+      if (account.id == preferredId) {
+        continue;
+      }
+      TdlibBadgeCounter badge = account.getUnreadBadge();
+      if (badge.getCount() > 0) {
+        count += badge.getCount();
+        if (!badge.isMuted()) {
+          hasUnmuted = true;
+        }
+      }
+    }
+    if (outAllMuted != null && outAllMuted.length > 0) {
+      outAllMuted[0] = count > 0 && !hasUnmuted;
+    }
+    return count;
+  }
+
+  private void updateNightModeItem (boolean animated) {
+    if (adapter == null) {
+      return;
+    }
+    int index = adapter.indexOfViewById(R.id.btn_night);
+    if (index != -1) {
+      ListItem item = adapter.getItems().get(index);
+      item.setSelected(Theme.isDark());
+      item.setIconRes(Theme.isDark() ? R.drawable.baseline_brightness_2_24 : R.drawable.baseline_brightness_5_24);
+      adapter.updateValuedSettingByPosition(index);
+    }
+  }
+
+  private void updateProxyItem (boolean animated) {
+    if (adapter == null) {
+      return;
+    }
+    int index = adapter.indexOfViewById(R.id.btn_proxy);
+    if (index != -1) {
+      ListItem item = adapter.getItems().get(index);
+      item.setSelected(Settings.instance().getEffectiveProxyId() != Settings.PROXY_ID_NONE);
+      adapter.updateValuedSettingByPosition(index);
+    }
   }
 
   @Override
   protected View onCreateView (Context context) {
-    shadowWidth = Screen.dp(7f);
+    Tdlib activeTdlib = effectiveTdlib();
+    if (activeTdlib != null) {
+      activeTdlib.cache().addMyUserListener(this);
+      activeTdlib.listeners().subscribeToConnectivityUpdates(this);
+    }
+    createHeaderCell(context, activeTdlib);
 
-    currentWidth = Math.min(Screen.smallestSide() - Screen.dp(56f), Screen.dp(300f)) + shadowWidth;
+    this.contentView = new ComplexRecyclerView(context, this);
+    Views.applyBottomInset(contentView, extraBottomInset);
+    this.contentView.setHasFixedSize(true);
+    this.contentView.setHeaderView(headerCell, this);
+    this.contentView.setItemAnimator(null);
+    ViewSupport.setThemedBackground(contentView, ColorId.background, this);
+    this.contentView.setLayoutManager(new GlassLayoutManager(context, contentView));
+    this.contentView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-    int currentWidth = currentWidth();
-    contentView = new DrawerContentView(context) {
+    this.adapter = new SettingsAdapter(this) {
       @Override
-      protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-        updateTranslation();
+      public void onBindViewHolder (SettingHolder holder, int position) {
+        super.onBindViewHolder(holder, position);
+        if (getItemViewType(position) == ListItem.TYPE_EMPTY_OFFSET) {
+          holder.itemView.getLayoutParams().height = headerSpacerHeight();
+        }
       }
-    };
-    contentView.setVisibility(View.GONE);
-    contentView.setTranslationX(-currentWidth);
-    contentView.setLayoutParams(FrameLayoutFix.newParams(currentWidth, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.LEFT));
-    UI.setFullscreenIfNeeded(contentView);
 
-    ShadowView shadowView = new ShadowView(context);
-    shadowView.setSimpleRightShadow(false);
-    shadowView.setLayoutParams(FrameLayoutFix.newParams(shadowWidth, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT));
-    addThemeInvalidateListener(shadowView);
-    contentView.addView(shadowView);
+      @Override
+      public void modifySettingView (int viewType, SettingView settingView) {
+        if (viewType == ListItem.TYPE_VALUED_SETTING_COMPACT_WITH_TOGGLER && settingView.getToggler() != null) {
+          settingView.getToggler().setOnClickListener(v -> {
+            Object tag = settingView.getTag();
+            if (tag instanceof ListItem && ((ListItem) tag).getId() == R.id.btn_proxy) {
+              boolean newValue = Settings.instance().toggleProxySetting(Settings.PROXY_FLAG_ENABLED);
+              setProxyEnabled(newValue);
+            } else {
+              DrawerController.this.onClick(settingView);
+            }
+          });
+        }
+      }
 
-    headerView = new DrawerHeaderView(context, this);
+      @Override
+      public void setValuedSetting (ListItem item, SettingView view, boolean isUpdate) {
+        final int itemId = item.getId();
+        boolean animateUpdate = isUpdate && isVisible();
+        if (itemId == R.id.btn_settings) {
+          if (settingsClickBait != null) {
+            view.setUnreadCounter(settingsClickBait.isError ? Tdlib.CHAT_FAILED : 1, !settingsClickBait.isError, animateUpdate);
+          } else {
+            view.setUnreadCounter(0, false, animateUpdate);
+          }
+        } else if (itemId == R.id.btn_night) {
+          boolean isDark = Theme.isDark();
+          item.setSelected(isDark);
+          view.setIcon(isDark ? R.drawable.baseline_brightness_2_24 : R.drawable.baseline_brightness_5_24);
+          view.setData(getCurrentThemeLabel());
+          if (view.getToggler() != null) {
+            view.getToggler().setRadioEnabled(isDark, animateUpdate);
+          }
+          view.setUnreadCounter(0, false, false);
+        } else if (itemId == R.id.btn_proxy) {
+          boolean enabled = Settings.instance().getEffectiveProxyId() != Settings.PROXY_ID_NONE;
+          item.setSelected(enabled);
+          view.setData(getProxyStatusText());
+          if (view.getToggler() != null) {
+            view.getToggler().setRadioEnabled(enabled, animateUpdate);
+          }
+          view.setUnreadCounter(0, false, false);
+        } else if (itemId == R.id.btn_accounts) {
+          ArrayList<TdlibAccount> visibleAccounts = TdlibManager.instance().getVisibleAccounts();
+          view.setData(getOtherAccountsSummary(visibleAccounts));
+          if (!showingAccounts) {
+            boolean[] muted = new boolean[1];
+            int count = getOtherAccountsUnreadCount(visibleAccounts, muted);
+            view.setUnreadCounter(count, muted[0], animateUpdate);
+          } else {
+            view.setUnreadCounter(0, false, animateUpdate);
+          }
+        } else {
+          view.setUnreadCounter(0, false, false);
+        }
+      }
 
-    addThemeInvalidateListener(headerView);
-    headerView.setLayoutParams(FrameLayoutFix.newParams(currentWidth - shadowWidth, Screen.dp(148f) + HeaderView.getTopOffset(), Gravity.TOP));
-    contentView.addView(headerView);
-
-    FrameLayoutFix.LayoutParams params = FrameLayoutFix.newParams(currentWidth - shadowWidth, ViewGroup.LayoutParams.MATCH_PARENT);
-    params.setMargins(0, Screen.dp(148f) + HeaderView.getTopOffset(), 0, 0);
-
-    ArrayList<ListItem> items = new ArrayList<>();
-    items.add(new ListItem(ListItem.TYPE_DRAWER_EMPTY));
-
-    if ((showingAccounts = Settings.instance().isAccountListOpened())) {
-      fillAccountItems(items);
-      headerView.getExpanderView().setExpanded(true, false);
-    }
-
-    items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_contacts, R.drawable.baseline_perm_contact_calendar_24, R.string.Contacts));
-    if (Settings.instance().chatFoldersEnabled()) {
-      items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_calls, R.drawable.baseline_call_24, R.string.Calls));
-    }
-    items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_savedMessages, R.drawable.baseline_bookmark_24, R.string.SavedMessages));
-    this.settingsClickBait = getSettingsClickBait();
-    items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_settings, R.drawable.baseline_settings_24, R.string.Settings));
-    items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_invite, R.drawable.baseline_person_add_24, R.string.InviteFriends));
-
-    this.proxyAvailable = Settings.instance().getAvailableProxyCount() > 0;
-    if (proxyAvailable) {
-      proxyItem.setSelected(Settings.instance().getEffectiveProxyId() != Settings.PROXY_ID_NONE);
-      items.add(proxyItem);
-    }
-    items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_help, R.drawable.baseline_help_24, R.string.Help));
-    items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
-    items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM_WITH_RADIO, R.id.btn_night, R.drawable.baseline_brightness_2_24, R.string.NightMode, R.id.btn_night, Theme.isDark()));
-    if (Test.NEED_CLICK) {
-      items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
-      items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_reportBug, R.drawable.baseline_bug_report_24, Test.CLICK_NAME, false));
-    }
-    if (BuildConfig.EXPERIMENTAL) {
-      items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
-      items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_featureToggles, R.drawable.outline_toggle_on_24, "Feature Toggles", false));
-    }
-    if (Settings.instance().inDeveloperMode()) {
-      items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
-      items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_tdlib_clearLogs, R.drawable.baseline_bug_report_24, "Clear TDLib logs", false));
-      items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_tdlib_shareLogs, R.drawable.baseline_bug_report_24, "Send TDLib log", false));
-      /*if (BuildConfig.DEBUG) {
-        items.add(new SettingItem(SettingItem.TYPE_DRAWER_ITEM, R.id.btn_submitCrash, R.drawable.baseline_bug_report_24, "Crash app", false));
-      }*/
-    }
-
-    adapter = new SettingsAdapter(this) {
       @Override
       protected void setDrawerItem (ListItem item, DrawerItemView view, TimerView timerView, boolean isUpdate) {
-        isUpdate = isUpdate && factor > 0f;
+        isUpdate = isUpdate && isVisible();
         final int itemId = item.getId();
         if (itemId == R.id.account) {
           TdlibAccount account = (TdlibAccount) item.getData();
           TdlibBadgeCounter badge = account.getUnreadBadge();
+          int pos = indexOfView(item);
+          boolean prevIsAccount = pos > 0 && getItemViewType(pos - 1) == ListItem.TYPE_DRAWER_ITEM_WITH_AVATAR;
+          view.setCardDivider(prevIsAccount);
           view.setChecked(account.id == account.context().preferredAccountId(), isUpdate);
           view.setUnreadCount(badge.getCount(), badge.isMuted(), isUpdate);
           view.setAvatar(account);
@@ -331,37 +838,17 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
           view.setText(Lang.getDebugString(account.getName(), account.isDebug()));
           view.setCustomControllerProvider(DrawerController.this);
           view.setPreviewActionListProvider(DrawerController.this);
-        } else if (itemId == R.id.btn_settings && settingsClickBait != null) {
-          view.setClickBait(settingsClickBait.isError, settingsClickBait.iconRes, isUpdate);
         } else {
+          view.setCardDivider(false);
           view.setClickBait(false, 0, isUpdate);
         }
       }
     };
     adapter.setOnLongClickListener(this);
-    adapter.setItems(items, true);
+    adapter.setItems(buildMenuItems(), true);
 
-    recyclerView = new RecyclerView(context);
-    Views.applyBottomInset(recyclerView, systemInsets.bottom);
-    recyclerView.addItemDecoration(new RecyclerView.ItemDecoration() {
-      @Override
-      public void getItemOffsets (@NonNull Rect outRect, @NonNull View view, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
-        RecyclerView.ViewHolder holder = parent.getChildViewHolder(view);
-        if (holder != null && holder.getItemViewType() == ListItem.TYPE_SEPARATOR_FULL) {
-          outRect.top = outRect.bottom = Screen.dp(8f);
-        } else {
-          outRect.top = outRect.bottom = 0;
-        }
-      }
-    });
-    recyclerView.setItemAnimator(null);
-    recyclerView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
-    ViewSupport.setThemedBackground(recyclerView, ColorId.filling, this);
-    addThemeFillingColorListener(recyclerView);
-    recyclerView.setLayoutManager(new LinearLayoutManager(context, RecyclerView.VERTICAL, false));
-    recyclerView.setAdapter(adapter);
-    recyclerView.setLayoutParams(params);
-    contentView.addView(recyclerView);
+    recyclerView = contentView;
+    contentView.setAdapter(adapter);
 
     touchHelper = new ItemTouchHelper(new ItemTouchHelper.Callback() {
       @Override
@@ -371,10 +858,11 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
         }
         int position = viewHolder.getBindingAdapterPosition();
         int accountsNum = TdlibManager.instance().getVisibleAccountsCount();
-        if (accountsNum <= 1) {
+        int firstIndex = indexOfFirstAccountItem();
+        if (accountsNum <= 1 || firstIndex == -1) {
           return 0;
         }
-        if (position != -1 && position >= 1 && position < 1 + accountsNum) {
+        if (position >= firstIndex && position < firstIndex + accountsNum) {
           int dragFlags = ItemTouchHelper.UP | ItemTouchHelper.DOWN;
           return makeMovementFlags(dragFlags, 0);
         }
@@ -406,9 +894,13 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
         int toPosition = target.getBindingAdapterPosition();
 
         int accountsNum = TdlibManager.instance().getVisibleAccountsCount();
+        int firstIndex = indexOfFirstAccountItem();
+        if (firstIndex == -1) {
+          return false;
+        }
 
-        if (fromPosition >= 1 && fromPosition < 1 + accountsNum && toPosition >= 1 && toPosition < 1 + accountsNum) {
-          TdlibManager.instance().moveVisibleAccount(fromPosition - 1, toPosition - 1);
+        if (fromPosition >= firstIndex && fromPosition < firstIndex + accountsNum && toPosition >= firstIndex && toPosition < firstIndex + accountsNum) {
+          TdlibManager.instance().moveVisibleAccount(fromPosition - firstIndex, toPosition - firstIndex);
           if (dragFrom == -1) {
             dragFrom = fromPosition;
           }
@@ -420,14 +912,18 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       }
 
       @Override
-      public void clearView(RecyclerView recyclerView, RecyclerView.ViewHolder viewHolder) {
+      public void clearView (@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
         super.clearView(recyclerView, viewHolder);
+        isDraggingAccount = false;
         if (dragFrom != -1 && dragTo != -1 && dragFrom != dragTo) {
           TdlibManager.instance().saveAccountOrders();
         }
-        ((DrawerItemView) viewHolder.itemView).setIsDragging(false);
+        if (viewHolder.itemView instanceof DrawerItemView) {
+          ((DrawerItemView) viewHolder.itemView).setIsDragging(false);
+        }
         animator.setValue(false, true);
         dragFrom = dragTo = -1;
+        refreshAccountCardDividers();
       }
 
       @Override
@@ -437,8 +933,11 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       public void onSelectedChanged (RecyclerView.ViewHolder viewHolder, int actionState) {
         super.onSelectedChanged(viewHolder, actionState);
         if (actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
+          isDraggingAccount = true;
           prepareShadows();
-          ((DrawerItemView) viewHolder.itemView).setIsDragging(true);
+          if (viewHolder != null && viewHolder.itemView instanceof DrawerItemView) {
+            ((DrawerItemView) viewHolder.itemView).setIsDragging(true);
+          }
           animator.setValue(true, true);
         }
       }
@@ -464,7 +963,9 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
         @Override
         public void onFactorChanged (int id, float factor, float fraction, FactorAnimator callee) {
           dragFactor = factor;
-          recyclerView.invalidate();
+          if (contentView != null) {
+            contentView.invalidate();
+          }
         }
 
         @Override
@@ -496,12 +997,9 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
         left += dX;
         right += dX;
 
-        // c.drawRect(left, top, right, bottom, Paints.fillingPaint(U.alphaColor(dragFactor, 0xffff0000)));
-
         final float maxAlpha = Theme.getShadowDepth();
         float lineFactor = Theme.getSeparatorReplacement();
         float shadowFactor = 1f - lineFactor;
-
 
         if (shadowFactor != 0f) {
           final int alpha = (int) (255f * maxAlpha * shadowFactor * dragFactor);
@@ -526,7 +1024,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
         }
       }
     });
-    touchHelper.attachToRecyclerView(recyclerView);
+    touchHelper.attachToRecyclerView(contentView);
 
     Settings.instance().addProxyListener(this);
     TdlibManager.instance().global().addAccountListener(this);
@@ -536,67 +1034,104 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     return contentView;
   }
 
-  /*private static SettingItem newWalletItem () {
-    return new SettingItem(SettingItem.TYPE_DRAWER_ITEM, R.id.btn_wallet, R.drawable.baseline_account_balance_wallet_24, R.string.Wallet);
-  }*/
-
-  @Override
-  public void destroy () {
-    super.destroy();
-    Settings.instance().removeProxyListener(this);
-    TdlibManager.instance().global().removeAccountListener(this);
-    TdlibManager.instance().global().removeCountersListener(this);
-    TdlibManager.instance().global().removeTokenStateListener(this);
+  private int indexOfFirstAccountItem () {
+    return adapter != null ? adapter.indexOfViewById(R.id.account) : -1;
   }
 
-  @Override
-  public void onUnreadCountersChanged (Tdlib tdlib, @NonNull TdApi.ChatList chatList, int count, boolean isMuted) {
-    if (showingAccounts) {
-      int i = adapter.indexOfViewByData(tdlib.account());
-      if (i != -1) {
+  private void refreshAccountCardDividers () {
+    if (adapter == null || contentView == null) {
+      return;
+    }
+    List<ListItem> items = adapter.getItems();
+    for (int i = 0; i < items.size(); i++) {
+      if (items.get(i).getId() == R.id.account) {
         adapter.updateValuedSettingByPosition(i);
       }
     }
   }
 
   @Override
+  public void destroy () {
+    if (isDestroyed()) {
+      return;
+    }
+    super.destroy();
+    if (this.tdlib != null) {
+      this.tdlib.cache().removeMyUserListener(this);
+      this.tdlib.listeners().unsubscribeFromConnectivityUpdates(this);
+    }
+    if (lastTdlib != null) {
+      lastTdlib.settings().removeNotificationProblemAvailabilityChangeListener(this);
+      lastTdlib.listeners().removeOptionListener(this);
+      lastTdlib.listeners().unsubscribeFromSessionUpdates(this);
+      lastTdlib = null;
+    }
+    Settings.instance().removeProxyListener(this);
+    TdlibManager.instance().global().removeAccountListener(this);
+    TdlibManager.instance().global().removeCountersListener(this);
+    TdlibManager.instance().global().removeTokenStateListener(this);
+    if (headerCell != null) {
+      headerCell.performDestroy();
+    }
+  }
+
+  @Override
+  public void onUnreadCountersChanged (Tdlib tdlib, @NonNull TdApi.ChatList chatList, int count, boolean isMuted) {
+    if (adapter == null) {
+      return;
+    }
+    if (showingAccounts) {
+      int i = adapter.indexOfViewByData(tdlib.account());
+      if (i != -1) {
+        adapter.updateValuedSettingByPosition(i);
+      }
+    } else {
+      adapter.updateValuedSettingById(R.id.btn_accounts);
+    }
+  }
+
+  @Override
   public void onTotalUnreadCounterChanged (@NonNull TdApi.ChatList chatList, boolean isReset) {
-    if (isReset && showingAccounts) {
+    if (isReset) {
       updateAllAccounts();
     }
   }
 
   private void updateAllAccounts () {
-    List<ListItem> items = adapter.getItems();
-    int i = 0;
-    while (++i < items.size() && items.get(i).getId() == R.id.account) {
-      adapter.updateValuedSettingByPosition(i);
+    if (adapter == null) {
+      return;
+    }
+    if (showingAccounts) {
+      List<ListItem> items = adapter.getItems();
+      for (int i = 0; i < items.size(); i++) {
+        if (items.get(i).getId() == R.id.account) {
+          adapter.updateValuedSettingByPosition(i);
+        }
+      }
+    } else {
+      adapter.updateValuedSettingById(R.id.btn_accounts);
     }
   }
 
   @Override
   public void onThemeChanged (ThemeDelegate oldTheme, ThemeDelegate newTheme) {
-    int newItem = adapter.indexOfViewById(R.id.btn_night);
-    if (newItem != -1) {
-      ListItem item = adapter.getItems().get(newItem);
-      adapter.setToggled(item, newTheme.isDark());
+    updateNightModeItem(isVisible());
+    if (headerView != null) {
+      View nightBtn = headerView.findViewById(R.id.btn_night);
+      if (nightBtn instanceof HeaderButton) {
+        ((HeaderButton) nightBtn).setImageResource(Theme.isDark() ? R.drawable.baseline_brightness_5_24 : R.drawable.baseline_brightness_2_24);
+      }
+      if (isFocused()) {
+        updateButtonsColor();
+      }
     }
   }
 
   @Override
   protected void handleLanguageDirectionChange () {
     super.handleLanguageDirectionChange();
-    updateTranslation();
-    if (headerView != null) {
-      headerView.invalidate();
-    }
-  }
-
-  private void updateTranslation () {
-    float factor = this.factor;
-    if (factor != 0f) {
-      this.factor = 0f;
-      setFactor(factor);
+    if (headerCell != null) {
+      headerCell.checkRtl();
     }
   }
 
@@ -605,13 +1140,17 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     switch (event) {
       case Lang.EVENT_PACK_CHANGED:
       case Lang.EVENT_DIRECTION_CHANGED:
-        adapter.notifyAllStringsChanged();
+        if (adapter != null) {
+          adapter.notifyAllStringsChanged();
+        }
+        updateHeader();
         break;
       case Lang.EVENT_STRING_CHANGED:
-        adapter.notifyStringChanged(arg1);
+        if (adapter != null) {
+          adapter.notifyStringChanged(arg1);
+        }
         break;
       case Lang.EVENT_DATE_FORMAT_CHANGED:
-        // nothing to update
         break;
     }
   }
@@ -674,7 +1213,10 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   private boolean creatingStorageChat;
 
   private void openSavedMessages () {
-    final Tdlib tdlib = context.currentTdlib();
+    final Tdlib tdlib = effectiveTdlib();
+    if (tdlib == null) {
+      return;
+    }
     final long userId = tdlib.myUserId();
     if (userId == 0) {
       return;
@@ -694,7 +1236,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
           final long chatId = remoteChat.id;
           tdlib.ui().post(() -> {
             creatingStorageChat = false;
-            if (factor == 1f) {
+            if (isVisible() && !isDestroyed()) {
               openChat(tdlib, chatId);
             }
           });
@@ -707,88 +1249,107 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
 
   @Override
   public void onAccountSwitched (TdlibAccount newAccount, TdApi.User profile, int reason, TdlibAccount oldAccount) {
-    if (oldAccount != null) {
-      adapter.updateValuedSettingByData(oldAccount);
+    if (adapter != null) {
+      if (showingAccounts) {
+        if (oldAccount != null) {
+          adapter.updateValuedSettingByData(oldAccount);
+        }
+        adapter.updateValuedSettingByData(newAccount);
+      } else {
+        adapter.updateValuedSettingById(R.id.btn_accounts);
+      }
     }
-    adapter.updateValuedSettingByData(newAccount);
     checkSettingsClickBait();
   }
 
   @Override
   public void onAccountProfileChanged (TdlibAccount account, TdApi.User profile, boolean isCurrent, boolean isLoaded) {
+    if (isCurrent) {
+      updateHeader();
+    }
+    if (adapter == null) {
+      return;
+    }
     if (showingAccounts) {
       int i = adapter.indexOfViewByData(account);
-      if (i != -1)
+      if (i != -1) {
         adapter.updateValuedSettingByPosition(i);
+      }
+    } else {
+      adapter.updateValuedSettingById(R.id.btn_accounts);
     }
   }
 
   @Override
   public void onAccountProfilePhotoChanged (TdlibAccount account, boolean big, boolean isCurrent) {
-    if (!big && showingAccounts) {
+    if (isCurrent) {
+      updateHeader();
+    }
+    if (!big && showingAccounts && adapter != null) {
       int i = adapter.indexOfViewByData(account);
-      if (i != -1)
+      if (i != -1) {
         adapter.updateValuedSettingByPosition(i);
+      }
     }
   }
 
   @Override
   public void onAccountProfileEmojiStatusChanged (TdlibAccount account, boolean isCurrent) {
-    if (showingAccounts) {
+    if (isCurrent) {
+      updateHeader();
+    }
+    if (showingAccounts && adapter != null) {
       int i = adapter.indexOfViewByData(account);
-      if (i != -1)
+      if (i != -1) {
         adapter.updateValuedSettingByPosition(i);
+      }
     }
   }
 
   @Override
   public void onActiveAccountRemoved (TdlibAccount account, int position) {
-    if (showingAccounts) {
-      List<ListItem> items = adapter.getItems();
-      for (int i = 1; i < items.size(); i++) {
-        if (items.get(i).getData() == account) {
-          adapter.removeItem(i);
-          break;
-        }
-      }
-    }
+    rebuildMenuItems();
   }
 
   @Override
   public void onActiveAccountAdded (TdlibAccount account, int position) {
-    if (showingAccounts && Passcode.instance().isAccountVisible(account.id)) {
-      int visiblePosition = TdlibManager.instance().getVisibleAccounts().indexOf(account);
-      adapter.addItem(1 + Math.max(0, visiblePosition), new ListItem(ListItem.TYPE_DRAWER_ITEM_WITH_AVATAR, R.id.account).setLongId(account.id).setData(account));
+    if (Passcode.instance().isAccountVisible(account.id)) {
+      rebuildMenuItems();
     }
   }
 
   @Override
   public void onActiveAccountMoved (TdlibAccount account, int fromPosition, int toPosition) {
-    if (showingAccounts && Passcode.instance().isAccountVisible(account.id)) {
-      int currentPosition = -1;
-      List<ListItem> items = adapter.getItems();
-      for (int i = 1; i < items.size(); i++) {
-        if (items.get(i).getData() == account) {
-          currentPosition = i;
-          break;
-        }
+    if (adapter == null || !Passcode.instance().isAccountVisible(account.id)) {
+      return;
+    }
+    if (!showingAccounts) {
+      adapter.updateValuedSettingById(R.id.btn_accounts);
+      return;
+    }
+    int firstIndex = indexOfFirstAccountItem();
+    if (firstIndex == -1) {
+      return;
+    }
+    int currentPosition = -1;
+    List<ListItem> items = adapter.getItems();
+    for (int i = firstIndex; i < items.size() && items.get(i).getId() == R.id.account; i++) {
+      if (items.get(i).getData() == account) {
+        currentPosition = i;
+        break;
       }
-      int visiblePosition = TdlibManager.instance().getVisibleAccounts().indexOf(account);
-      if (currentPosition != -1 && visiblePosition != -1) {
-        adapter.moveItem(currentPosition, 1 + visiblePosition);
-      }
+    }
+    int visiblePosition = TdlibManager.instance().getVisibleAccounts().indexOf(account);
+    if (currentPosition != -1 && visiblePosition != -1) {
+      adapter.moveItem(currentPosition, firstIndex + visiblePosition);
+      refreshAccountCardDividers();
     }
   }
 
-  private boolean showingAccounts;
-
-  private void fillAccountItems (List<ListItem> items) {
-    ArrayList<TdlibAccount> accounts = TdlibManager.instance().getVisibleAccounts();
+  private void fillAccountItems (List<ListItem> items, ArrayList<TdlibAccount> accounts) {
     for (TdlibAccount account : accounts) {
       items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM_WITH_AVATAR, R.id.account).setLongId(account.id).setData(account));
     }
-    items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_addAccount, R.drawable.baseline_add_24, R.string.AddAccount));
-    items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
   }
 
   public void setShowAccounts (boolean showAccounts) {
@@ -797,45 +1358,39 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     }
     this.showingAccounts = showAccounts;
     Settings.instance().setAccountListOpened(showAccounts);
-    if (showAccounts) {
-      List<ListItem> items = new ArrayList<>();
-      fillAccountItems(items);
-      adapter.getItems().addAll(1, items);
-      adapter.notifyItemRangeInserted(1, items.size());
-    } else {
-      int count = adapter.indexOfViewById(R.id.btn_contacts) - 1;
-      adapter.removeRange(1, count);
-    }
+    rebuildMenuItems();
   }
 
   public void onHiddenAccountAccessChanged () {
-    if (!showingAccounts) {
-      return;
-    }
-    int count = adapter.indexOfViewById(R.id.btn_contacts) - 1;
-    if (count > 0) {
-      adapter.removeRange(1, count);
-    }
-    List<ListItem> items = new ArrayList<>();
-    fillAccountItems(items);
-    adapter.getItems().addAll(1, items);
-    adapter.notifyItemRangeInserted(1, items.size());
+    rebuildMenuItems();
   }
 
   // Other
 
   private CancellableRunnable supportOpen;
-
-  private boolean needAnimationDelay;
-
   private long lastPreferTime;
 
   @Override
   public boolean onLongClick (View v) {
     if (!(v instanceof BaseView)) {
+      if (v.getId() == R.id.btn_addAccount) {
+        Tdlib t = effectiveTdlib();
+        if (t != null) {
+          t.getTesterLevel(level -> {
+            if (Config.ALLOW_DEBUG_DC || level >= Tdlib.TesterLevel.MIN_LEVEL_FOR_DEBUG_DC) {
+              t.ui().addAccount(context, true, true);
+            }
+          });
+        }
+      } else if (v.getId() == R.id.btn_proxy) {
+        Tdlib t = effectiveTdlib();
+        if (t != null) {
+          t.ui().openProxySettings(this, false);
+        }
+      }
       return false;
     }
-    RecyclerView.ViewHolder holder = recyclerView.getChildViewHolder(v);
+    RecyclerView.ViewHolder holder = contentView != null ? contentView.getChildViewHolder(v) : null;
     if (holder == null) {
       return false;
     }
@@ -845,17 +1400,9 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     }
     final int itemId = item.getId();
     if (itemId != R.id.account) {
-      if (itemId == R.id.btn_addAccount) {
-        context.currentTdlib().getTesterLevel(level -> {
-          if (Config.ALLOW_DEBUG_DC || level >= Tdlib.TesterLevel.MIN_LEVEL_FOR_DEBUG_DC) {
-            context.currentTdlib().ui().addAccount(context, true, true);
-          }
-        });
-      }
       return false;
     }
     if (needsForceTouch((BaseView) v, 0, 0)) {
-      // TODO swipe-up from gesture
       return false;
     }
     touchHelper.startDrag(holder);
@@ -868,21 +1415,19 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     if (viewId == R.id.btn_tdlib_clearLogs) {
       TdlibUi.clearLogs(true, size -> TdlibUi.clearLogs(false, size2 -> UI.showToast("Logs Cleared", Toast.LENGTH_SHORT)));
     } else if (viewId == R.id.btn_tdlib_shareLogs) {
-      TdlibUi.sendTdlibLogs(context.navigation().getCurrentStackItem(), false, false);
-    } else if (viewId == R.id.btn_wallet) {/*context.currentTdlib().withTon(ton -> {
-          // ton.send(new TonApi.WalletInit(new TonApi.InputKey(, )));
-        });*/
+      TdlibUi.sendTdlibLogs(this, false, false);
+    } else if (viewId == R.id.btn_accounts) {
+      setShowAccounts(!showingAccounts);
     } else if (viewId == R.id.account) {
       TdlibAccount account = (TdlibAccount) ((ListItem) v.getTag()).getData();
       long now = SystemClock.uptimeMillis();
       if (account.context().preferredAccountId() != account.id && (lastPreferTime == 0 || now - lastPreferTime >= 720)) {
         lastPreferTime = now;
-        needAnimationDelay = true;
         account.context().changePreferredAccountId(account.id, TdlibManager.SWITCH_REASON_USER_CLICK);
+        close(0f, null);
       }
     } else if (viewId == R.id.btn_contacts) {
       openContacts();
-      // openEmptyChat();
     } else if (viewId == R.id.btn_calls) {
       openCallList();
     } else if (viewId == R.id.btn_reportBug) {
@@ -892,51 +1437,40 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     } else if (viewId == R.id.btn_savedMessages) {
       openSavedMessages();
     } else if (viewId == R.id.btn_addAccount) {
-      context.currentTdlib().ui().addAccount(context, true, false);
-      /*case R.id.btn_logout: {
-        logoutOnClose = true;
-        close(0f);
-        break;
-      }*/
+      Tdlib t = effectiveTdlib();
+      if (t != null) {
+        t.ui().addAccount(context, true, false);
+      }
     } else if (viewId == R.id.btn_settings) {
       openSettings();
     } else if (viewId == R.id.btn_proxy) {
-      if (v instanceof TogglerView) {
-        boolean value = Settings.instance().toggleProxySetting(Settings.PROXY_FLAG_ENABLED);
-        setProxyEnabled(value);
-      } else {
-        context.currentTdlib().ui().openProxySettings(context.navigation().getCurrentStackItem(), false);
+      Tdlib t = effectiveTdlib();
+      if (t != null) {
+        t.ui().openProxySettings(this, false);
       }
     } else if (viewId == R.id.btn_help) {
-      cancelSupportOpen();
-      supportOpen = context.currentTdlib().ui().openSupport(context.navigation().getCurrentStackItem());
+      Tdlib t = effectiveTdlib();
+      if (t != null) {
+        cancelSupportOpen();
+        supportOpen = t.ui().openSupport(this);
+      }
     } else if (viewId == R.id.btn_invite) {
-      context.currentTdlib().cache().getInviteText(text -> {
-        if (isVisible() && !isDestroyed()) {
-          shareText(text.text);
-        }
-      });
+      Tdlib t = effectiveTdlib();
+      if (t != null) {
+        t.cache().getInviteText(text -> {
+          if (isVisible() && !isDestroyed() && text != null) {
+            Intents.shareText(text.text);
+          }
+        });
+      }
     } else if (viewId == R.id.btn_night) {
       ThemeManager.instance().toggleNightMode();
-    } else if (viewId == R.id.btn_bubble) {
-      context().currentTdlib().settings().toggleChatStyle();
     } else if (viewId == R.id.btn_featureToggles) {
-      UI.navigateTo(new FeatureToggles.Controller(context, context.currentTdlib()));
+      Tdlib t = effectiveTdlib();
+      if (t != null) {
+        navigateTo(new FeatureToggles.Controller(context, t));
+      }
     }
-  }
-
-  private String shareTextOnClose;
-
-  private void shareText (String text) {
-    if (factor != 0f) {
-      shareTextOnClose = text;
-      close(0f, null);
-      return;
-    }
-
-    shareTextOnClose = null;
-
-    Intents.shareText(text);
   }
 
   private void cancelSupportOpen () {
@@ -947,13 +1481,10 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   }
 
   private void openChat (final Tdlib tdlib, final long chatId) {
-    if (chatId == 0)
+    if (chatId == 0) {
       return;
-    ignoreClose = true;
-    tdlib.ui().openChat(context.navigation().getCurrentStackItem(), chatId, new TdlibUi.ChatOpenParameters().after(arg1 -> {
-      ignoreClose = false;
-      close(0f, null);
-    }));
+    }
+    tdlib.ui().openChat(this, chatId, null);
   }
 
   @Override
@@ -962,8 +1493,9 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       return;
     }
     boolean newValue = proxyId != Settings.PROXY_ID_NONE;
-    if (proxyItem.isSelected() != newValue) {
-      setProxyEnabled(newValue);
+    proxyItem.setSelected(newValue);
+    if (proxyAvailable && adapter != null) {
+      adapter.updateValuedSettingById(proxyItem.getId());
     }
   }
 
@@ -971,13 +1503,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   public void onProxyAvailabilityChanged (boolean isAvailable) {
     if (this.proxyAvailable != isAvailable) {
       this.proxyAvailable = isAvailable;
-      if (isAvailable) {
-        int i = adapter.indexOfViewByIdReverse(R.id.btn_help);
-        adapter.addItem(i, proxyItem);
-      } else {
-        int i = adapter.indexOfViewById(R.id.btn_proxy);
-        adapter.removeItem(i);
-      }
+      rebuildMenuItems();
     }
   }
 
@@ -985,18 +1511,9 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   public void onProxyAdded (Settings.Proxy proxy, boolean isCurrent) { }
 
   private void setProxyEnabled (boolean value) {
-    if (proxyItem.isSelected() == value) {
-      return;
-    }
-    if (proxyAvailable) {
-      if (factor > 0f) {
-        adapter.setToggled(proxyItem, value);
-      } else {
-        proxyItem.setSelected(value);
-        adapter.updateValuedSettingById(proxyItem.getId());
-      }
-    } else {
-      proxyItem.setSelected(value);
+    proxyItem.setSelected(value);
+    if (proxyAvailable && adapter != null) {
+      adapter.updateValuedSettingById(proxyItem.getId());
     }
   }
 
@@ -1010,528 +1527,92 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   }*/
 
   private void openSettings () {
-    openController(new SettingsController(context, context.currentTdlib()));
+    Tdlib t = effectiveTdlib();
+    if (t != null) {
+      navigateTo(new SettingsController(context, t));
+    }
   }
 
   private void openContacts () {
-    context.currentTdlib().contacts().startSyncIfNeeded(context, true, () -> {
-      PeopleController c = new PeopleController(context, context.currentTdlib());
+    Tdlib t = effectiveTdlib();
+    if (t == null) {
+      return;
+    }
+    t.contacts().startSyncIfNeeded(context, true, () -> {
+      PeopleController c = new PeopleController(context, t);
       c.setNeedSearch();
-      openController(c);
+      navigateTo(c);
     });
   }
 
-  private void openCallList() {
-    openController(new CallListController(context, context.currentTdlib()));
-  }
-
-  private boolean ignoreClose;
-
-  private void openController (ViewController<?> c) {
-    if (c.needAsynchronousAnimation()) {
-      ignoreClose = true;
-      c.postOnAnimationReady(() -> {
-        ignoreClose = false;
-        close(0f, null);
-      });
+  private void openCallList () {
+    Tdlib t = effectiveTdlib();
+    if (t != null) {
+      navigateTo(new CallListController(context, t));
     }
-    UI.navigateTo(c);
-  }
-
-  public DrawerHeaderView getHeaderView () {
-    return headerView;
   }
 
   public boolean isVisible () {
-    return isVisible;
-  }
-
-  public float getShowFactor () {
-    return factor;
+    NavigationController nav = context.navigation();
+    return nav != null && nav.getCurrentStackItem() == this;
   }
 
   public boolean isAnimating () {
-    return isAnimating;
-  }
-
-  public int getWidth () {
-    return currentWidth();
-  }
-
-  public int getShadowWidth () {
-    return shadowWidth;
-  }
-
-  private void showView () {
-    if (headerView != null) {
-      headerView.onAppear();
+    NavigationController nav = context.navigation();
+    if (nav == null || !nav.isAnimating()) {
+      return false;
     }
-    if (navigationController != null) {
-      navigationController.preventLayout();
-    }
-    if (Views.HARDWARE_LAYER_ENABLED) {
-      Views.setLayerType(contentView, View.LAYER_TYPE_HARDWARE);
-    }
-    contentView.setVisibility(View.VISIBLE);
-    context().showOverlayView(0xff000000, OverlayView.OVERLAY_MODE_DRAWER);
-    if (navigationController != null) {
-      navigationController.cancelLayout();
-    }
-  }
-
-  private void hideView () {
-    if (Views.HARDWARE_LAYER_ENABLED) {
-      Views.setLayerType(contentView, View.LAYER_TYPE_NONE);
-    }
-    contentView.setVisibility(View.GONE);
-    context().removeOverlayView();
+    return nav.getCurrentStackItem() == this || nav.getPreviousStackItem() == this;
   }
 
   public void open () {
-    ViewController<?> c = UI.getCurrentStackItem(context());
-    if (c != null && c.useDrawer() && !c.isIntercepted()) {
-      prepare();
-      open(0f);
+    NavigationController nav = context.navigation();
+    if (nav != null) {
+      nav.openDrawer();
     }
-  }
-
-  private void setIsAnimating (boolean isAnimating) {
-    if (this.isAnimating != isAnimating) {
-      this.isAnimating = isAnimating;
-      context.notifyBackPressAvailabilityChanged();
-    }
-  }
-
-  public void open (float velocity) {
-    if (isAnimating) return;
-
-    setIsAnimating(true);
-
-    ValueAnimator animator = AnimatorUtils.simpleValueAnimator();
-    final float startFactor = getFactor();
-    final float diffFactor = 1f - startFactor;
-    animator.addUpdateListener(animation -> setFactor(startFactor + diffFactor * AnimatorUtils.getFraction(animation)));
-    animator.setDuration(NavigationController.calculateDropDuration(lastTranslation(), velocity, 300, 180));
-    animator.setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR);
-    animator.addListener(new AnimatorListenerAdapter() {
-      @Override
-      public void onAnimationEnd (Animator animation) {
-        setFactor(1f);
-        setIsAnimating(false);
-        setIsVisible(true);
-      }
-    });
-
-    ViewController<?> c = UI.getCurrentStackItem(context());
-    View view = c != null ? c.getValue() : null;
-    if (view != null && view instanceof ContentFrameLayout) {
-      currentView = (ContentFrameLayout) view;
-    } else {
-      currentView = null;
-    }
-
-    animator.setStartDelay(10l);
-    animator.start();
   }
 
   public void close (float velocity, Runnable after) {
-    if (isAnimating || ignoreClose) return;
-    setIsAnimating(true);
-
-    if (factor == 0f) {
-      forceClose();
-    } else {
-      ValueAnimator animator = AnimatorUtils.simpleValueAnimator();
-      final float startFactor = getFactor();
-      animator.addUpdateListener(animation -> setFactor(startFactor - startFactor * AnimatorUtils.getFraction(animation)));
-      animator.setDuration(NavigationController.calculateDropDuration(currentWidth() + lastTranslation(), velocity, 300, 180));
-      animator.setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR);
-      animator.addListener(new AnimatorListenerAdapter() {
-        @Override
-        public void onAnimationEnd (Animator animation) {
-          hideView();
-          setFactor(0f);
-          setIsAnimating(false);
-          if (after != null) {
-            after.run();
-          }
-          /*if (logoutOnClose) {
-            logoutOnClose = false;
-            tdlib.ui().logOut();
-            LogoutHelper.instance().showLogoutConfirm();
-          }*/
-        }
-      });
-
-      setIsVisible(false);
-
-      /*View view = UI.getContext(getContext()).getNavigation().getCurrentStackItem().getWrap();
-      if (view instanceof ContentFrameLayout) {
-        currentView = (ContentFrameLayout) view;
-      } else {
-        currentView = null;
-      }*/
-
-      if (needAnimationDelay) {
-        needAnimationDelay = false;
-        animator.setStartDelay(DrawerHeaderView.SWITCH_CLOSE_DURATION);
-      } else {
-        animator.setStartDelay(10l);
+    NavigationController nav = context.navigation();
+    if (nav != null && nav.getCurrentStackItem() == this) {
+      this.pendingCloseRunnable = after;
+      if (!nav.isAnimating()) {
+        nav.navigateBack();
       }
-      animator.start();
-    }
-  }
-
-  private void setIsVisible (boolean isVisible) {
-    if (this.isVisible != isVisible) {
-      this.isVisible = isVisible;
-      context.notifyBackPressAvailabilityChanged();
-    }
-  }
-
-  private void forceOpen () {
-    setIsVisible(true);
-    setIsAnimating(false);
-    setFactor(1f);
-  }
-
-  private void forceClose () {
-    setIsVisible(false);
-    setIsAnimating(false);
-    setFactor(0f);
-    hideView();
-  }
-
-  public void drop () {
-    if (factor < .4f) {
-      setIsVisible(true);
-      close(0f, null);
-    } else {
-      setIsVisible(false);
-      open(0f);
-    }
-  }
-
-  public void forceDrop () {
-    if (factor < .4f) {
-      forceClose();
-    } else {
-      forceOpen();
-    }
-  }
-
-  private ContentFrameLayout currentView;
-
-  @Override
-  public boolean onSystemBackStarted (@NonNull BackEventCompat backEvent) {
-    return prepare();
-  }
-
-  @Override
-  public void onSystemBackProgressed (@NonNull BackEventCompat backEvent) {
-    if (!isAnimating) {
-      setFactor(1f - backEvent.getProgress());
+    } else if (after != null) {
+      after.run();
     }
   }
 
   @Override
-  public void onSystemBackCancelled () {
-    if (!isAnimating) {
-      setIsVisible(false);
-      open(0f);
+  public void onFocus () {
+    super.onFocus();
+    if (contentView != null) {
+      contentView.setFactorLocked(false);
     }
+    checkSettingsClickBait();
+    updateHeader();
+    updateButtonsColor();
   }
 
   @Override
-  public boolean onSystemBackPressed () {
-    if (!isAnimating) {
-      setIsVisible(true);
-      close(0f, null);
-      return true;
+  public void onBlur () {
+    super.onBlur();
+    if (contentView != null) {
+      contentView.setFactorLocked(true);
     }
-    return false;
+    cancelSupportOpen();
   }
 
-  // private int currentScreenWidth;
-
-  public boolean isNeeded () {
-    ViewController<?> c = context.navigation().getCurrentStackItem();
-    return c != null && c.useDrawer();
-  }
-
-  public boolean prepare () {
-    if (!isNeeded() && !isVisible) {
-      return false;
-    }
-
-    if (isAnimating) {
-      return false;
-    }
-
-    showView();
-
-    /*View view = UI.getCurrentStackItem().getWrap();
-    if (view instanceof ContentFrameLayout) {
-      currentView = (ContentFrameLayout) view;
-    } else {
-      currentView = null;
-    }*/
-
-    if (!isVisible) {
-      context().getOverlayView().setAlpha(0f);
-
-      if (Lang.rtl()) {
-        contentView.setTranslationX(getScreenWidth());
-      } else {
-        contentView.setTranslationX(-currentWidth());
-      }
-    }
-
-    return true;
-  }
-
-  private float getScreenWidth () {
-    return context.navigation().getValue().getMeasuredWidth();
-  }
-
-  public void translate (int lastScrollX) {
-    float translation;
-    if (Lang.rtl()) {
-      translation = isVisible ? currentWidth() - lastScrollX : -lastScrollX;
-    } else {
-      translation = isVisible ? currentWidth() + lastScrollX : lastScrollX;
-    }
-    setFactor(MathUtils.clamp(translation / (float) currentWidth()));
-  }
-
-  private float factor;
-
-  private final RecyclerView.ItemAnimator recyclerAnimator = new CustomItemAnimator(AnimatorUtils.DECELERATE_INTERPOLATOR, 160l);
-
-  public void setFactor (float factor) {
-    if (this.factor != factor) {
-      if (factor == 0f && recyclerView.getItemAnimator() != null) {
-        recyclerView.setItemAnimator(null);
-      } else if (factor > 0f && recyclerView.getItemAnimator() == null) {
-        recyclerView.setItemAnimator(recyclerAnimator);
-        checkSettingsClickBait();
-      }
-      cancelSupportOpen();
-
-      float translation, oldTranslation;
-
-      if (Lang.rtl()) {
-        float currentScreenWidth = getScreenWidth();
-        translation = currentScreenWidth - (currentWidth() - shadowWidth) * factor;
-        oldTranslation = currentScreenWidth - (currentWidth() - shadowWidth) * this.factor;
-      } else {
-        translation = -currentWidth() * (1f - factor);
-        oldTranslation = -currentWidth() * (1f - this.factor);
-      }
-
-      if (factor != 0f && factor != 1f && Math.abs(oldTranslation - translation) < 1f) {
-        return;
-      }
-
-      this.factor = factor;
-
-      View overlay = context().getOverlayView();
-      contentView.setTranslationX(translation);
-      if (overlay != null) {
-        overlay.setAlpha(.6f * factor);
-      }
-
-      /*float cx = currentWidth * factor;
-      overlay.setTranslationX(cx <= 1f ? 0 : cx - 1f);*/
-      if (currentView != null) {
-        currentView.setClipLeft((int) (currentWidth() * factor));
-      }
-
-      if (factor == 0f && !StringUtils.isEmpty(shareTextOnClose)) {
-        shareText(shareTextOnClose);
-      }
+  @Override
+  public void onCleanAfterHide () {
+    super.onCleanAfterHide();
+    isDraggingAccount = false;
+    cancelSupportOpen();
+    if (pendingCloseRunnable != null) {
+      Runnable runnable = pendingCloseRunnable;
+      pendingCloseRunnable = null;
+      runnable.run();
     }
   }
-
-  public float getFactor () {
-    return factor;
-  }
-
-  public float lastTranslation () {
-    return currentWidth() * (1f - factor);
-  }
-
-  /*private static class DrawerItem {
-    private final int id;
-    private final int icon;
-    private final int string;
-    private int viewType = DrawerHolder.TYPE_DRAWER_ITEM;
-
-    public DrawerItem (int viewType) {
-      this.id = 0;
-      this.icon = 0;
-      this.string = 0;
-      this.viewType = viewType;
-    }
-
-    public DrawerItem (@IdRes int id, @DrawableRes int icon, @StringRes int string) {
-      this.id = id;
-      this.icon = icon;
-      this.string = string;
-    }
-
-    public DrawerItem setViewType (int viewType) {
-      this.viewType = viewType;
-      return this;
-    }
-
-    public int getId () {
-      return id;
-    }
-
-    public int getIcon () {
-      return icon;
-    }
-
-    public int getString () {
-      return string;
-    }
-  }
-
-  private static class DrawerAdapter extends RecyclerView.Adapter<DrawerHolder> {
-    private final ViewController context;
-    private final ArrayList<SettingItem> settingItems;
-    private final View.OnClickListener onClickListener;
-    private final ViewController themeProvider;
-
-    public DrawerAdapter (ViewController context, ArrayList<SettingItem> settingItems, View.OnClickListener onClickListener, ViewController themeProvider) {
-      this.context = context;
-      this.settingItems = settingItems;
-      this.onClickListener = onClickListener;
-      this.themeProvider = themeProvider;
-    }
-
-    public int indexOfSettingById (@IdRes int id) {
-      int i = 1;
-      for (SettingItem item : settingItems) {
-        if (item.getId() == id) {
-          return i;
-        }
-        i++;
-      }
-      return -1;
-    }
-
-    @Override
-    public DrawerHolder onCreateViewHolder (ViewGroup parent, int viewType) {
-      return DrawerHolder.create(context.context(), viewType, onClickListener, themeProvider);
-    }
-
-    @Override
-    public void onBindViewHolder (DrawerHolder holder, int position) {
-      final int viewType = holder.getItemViewType();
-      switch (viewType) {
-        case DrawerHolder.TYPE_DRAWER_ITEM:
-        case DrawerHolder.TYPE_DRAWER_RADIO_ITEM: {
-          SettingItem item = settingItems.get(position - 1);
-          DrawerItemView view = viewType == DrawerHolder.TYPE_DRAWER_RADIO_ITEM ? (DrawerItemView) ((FrameLayoutFix) holder.itemView).getChildAt (0) : (DrawerItemView) holder.itemView;
-          view.setId(item.getId());
-          view.setIcon(Screen.dp(18f), Screen.dp(13.5f), item.getIcon());
-          view.setText(item.getString());
-          if (viewType == DrawerHolder.TYPE_DRAWER_RADIO_ITEM) {
-            RadioButton radioButton =  (RadioButton) ((FrameLayoutFix) holder.itemView).getChildAt(1);
-            switch (item.getId()) {
-              case R.id.btn_night: {
-                radioButton.setRadioEnabled(ThemeManager.isDarkTheme(ThemeManager.globalTheme()), false);
-                break;
-              }
-              case R.id.btn_bubble: {
-                radioButton.setRadioEnabled(context.context().currentTdlib().settings().chatStyle() == ThemeManager.CHAT_STYLE_BUBBLES, false);
-                break;
-              }
-            }
-          }
-          break;
-        }
-      }
-    }
-
-    @Override
-    public int getItemCount () {
-      return settingItems.size() + 1; // TODO chats
-    }
-
-    @Override
-    public int getItemViewType (int position) {
-      if (position == 0) {
-        return DrawerHolder.TYPE_EMPTY;
-      } else if (--position < settingItems.size()) {
-        return settingItems.get(position).viewType;
-      }
-      // TODO
-      return DrawerHolder.TYPE_EMPTY;
-    }
-  }
-
-  private static class DrawerHolder extends RecyclerView.ViewHolder {
-    public static final int TYPE_EMPTY = 0;
-    public static final int TYPE_SEPARATOR = 1;
-    public static final int TYPE_CHAT = 3;
-    public static final int TYPE_DRAWER_ITEM = 4;
-    public static final int TYPE_DRAWER_RADIO_ITEM = 5;
-
-    public DrawerHolder (View itemView) {
-      super(itemView);
-    }
-
-    public static DrawerHolder create (Context context, int viewType, View.OnClickListener onClickListener, @Nullable ViewController themeProvider) {
-      switch (viewType) {
-        case TYPE_EMPTY: {
-          View view = new View(context);
-          view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(6f)));
-          return new DrawerHolder(view);
-        }
-        case TYPE_SEPARATOR: {
-          SeparatorView separatorView = new SeparatorView(context);
-          separatorView.setSeparatorHeight(Math.max(1, Screen.dp(.5f)));
-          if (themeProvider != null) {
-            themeProvider.addThemeInvalidateListener(separatorView);
-          }
-          separatorView.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(18f)));
-          return new DrawerHolder(separatorView);
-        }
-        case TYPE_DRAWER_ITEM:
-        case TYPE_DRAWER_RADIO_ITEM: {
-          DrawerItemView item = new DrawerItemView(context);
-          if (themeProvider != null) {
-            themeProvider.addThemeInvalidateListener(item);
-          }
-          item.setItemHeight(Screen.dp(52f));
-          item.setIcon(Screen.dp(18f), Screen.dp(13.5f), R.drawable.ic_settings_gray);
-          item.setOnClickListener(onClickListener);
-
-          if (viewType == TYPE_DRAWER_RADIO_ITEM) {
-            FrameLayoutFix wrap = new FrameLayoutFix(context);
-            wrap.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(52f)));
-            wrap.addView(item);
-            RadioButton radioButton = new RadioButton(context);
-            radioButton.init(false);
-            radioButton.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT));
-            wrap.addView(radioButton);
-            if (themeProvider != null) {
-              themeProvider.addThemeInvalidateListener(radioButton);
-            }
-
-            return new DrawerHolder(wrap);
-          }
-          return new DrawerHolder(item);
-        }
-        case TYPE_CHAT: {
-          // TODO
-          break;
-        }
-      }
-      throw new IllegalArgumentException("viewType == " + viewType);
-    }
-  }*/
 }

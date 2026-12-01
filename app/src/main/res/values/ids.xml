@@ -1460,4 +1460,7 @@
   <item type="id" name="btn_playback_speed_1_2" />
   <item type="id" name="btn_playback_speed_1_5" />
   <item type="id" name="btn_playback_speed_2_0" />
+
+  <item type="id" name="menu_drawer" />
+  <item type="id" name="btn_accounts" />
 </resources>
