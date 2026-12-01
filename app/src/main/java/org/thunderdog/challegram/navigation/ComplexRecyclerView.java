@@ -67,7 +67,7 @@ public class ComplexRecyclerView extends CustomRecyclerView implements Runnable 
     this.target = target;
   }
 
-  private float getMaxFactor () {
+  public float getMaxFactor () {
     int maxHeight = Size.getHeaderBigPortraitSize(true);
     int targetMaxHeight = target.getMaximumHeaderHeight();
     return 1f - (float) (maxHeight - targetMaxHeight) / (float) Size.getHeaderSizeDifference(true);
@@ -136,17 +136,23 @@ public class ComplexRecyclerView extends CustomRecyclerView implements Runnable 
     updateScrollFactor(true);
   }
 
-  private void updateScrollFactor (boolean updateFilling) {
-    if (target.inCustomMode() && (flags & FLAG_FORCE) == 0) {
-      return;
-    }
-    View view = getLayoutManager().findViewByPosition(0);
+  public float measureScrollFactor () {
+    View view = getLayoutManager() != null ? getLayoutManager().findViewByPosition(0) : null;
     int diff = Size.getHeaderBigPortraitSize(true) - target.getMaximumHeaderHeight();
     float t = view == null ? Size.getHeaderSizeDifference(true) : -view.getTop() + GlassPageContent.viewportInset(this) + diff;
     float factor = 1f - t / (float) Size.getHeaderSizeDifference(true);
+    return Math.min(getMaxFactor(), MathUtils.clamp(factor));
+  }
+
+  public void applyScrollFactor (float factor, boolean updateFilling) {
+    if (target.inCustomMode() && (flags & FLAG_FORCE) == 0) {
+      return;
+    }
     scrollFactor = Math.min(getMaxFactor(), MathUtils.clamp(factor));
     if ((flags & FLAG_FORCE) == 0) {
-      headerView.setScaleFactor(scrollFactor, scrollFactor, scrollFactor, true);
+      if (headerView != null) {
+        headerView.setScaleFactor(scrollFactor, scrollFactor, scrollFactor, true);
+      }
       if (floatingButton != null && target.getFloatingButtonId() != 0) {
         floatingButton.setHeightFactor(scrollFactor, 0f, true);
       }
@@ -160,5 +166,12 @@ public class ComplexRecyclerView extends CustomRecyclerView implements Runnable 
         }
       }
     }
+  }
+
+  public void updateScrollFactor (boolean updateFilling) {
+    if (target.inCustomMode() && (flags & FLAG_FORCE) == 0) {
+      return;
+    }
+    applyScrollFactor(measureScrollFactor(), updateFilling);
   }
 }

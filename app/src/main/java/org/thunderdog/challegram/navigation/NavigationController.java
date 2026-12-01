@@ -550,7 +550,12 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
     if (asForward) {
       navigate(item, saveFirst ? MODE_REBASE | MODE_ARG_SAVE_FIRST : MODE_REBASE);
     } else {
-      navigate(item, saveFirst ? MODE_REBASE | MODE_ARG_SAVE_FIRST | MODE_FADE : MODE_REBASE | MODE_FADE);
+      ViewController<?> current = getStack().getCurrent();
+      if (current != null && current.usesStartEdgeNavigation() && !item.forceFastAnimation() && !item.forceFadeMode()) {
+        navigate(item, saveFirst ? MODE_REBASE | MODE_ARG_SAVE_FIRST | MODE_BACKWARD : MODE_REBASE | MODE_BACKWARD);
+      } else {
+        navigate(item, saveFirst ? MODE_REBASE | MODE_ARG_SAVE_FIRST | MODE_FADE : MODE_REBASE | MODE_FADE);
+      }
     }
   }
 
@@ -1047,7 +1052,11 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
         }
         updateHackyViews();
       } else {
-        finishTransaction(FINISH_NAVIGATION);
+        if (rebase != 0) {
+          finishTransaction((rebase & MODE_ARG_SAVE_FIRST) == MODE_ARG_SAVE_FIRST ? FINISH_NAVIGATION_REBASE_SAVE_FIRST : FINISH_NAVIGATION_REBASE);
+        } else {
+          finishTransaction(FINISH_NAVIGATION);
+        }
       }
     };
 
@@ -1374,6 +1383,8 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
   private static final int FINISH_PREVIEW_FORCE = 3;
   private static final int FINISH_DRAWER_OPEN = 4;
   private static final int FINISH_DRAWER_OPEN_CANCEL = 5;
+  private static final int FINISH_NAVIGATION_REBASE = 6;
+  private static final int FINISH_NAVIGATION_REBASE_SAVE_FIRST = 7;
 
   private void finishTransaction (int mode) {
     glassTransition.finish();
@@ -1394,6 +1405,15 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
           applyPopupMode(current);
         }
         processor.setPrevAsCurrent();
+        break;
+      }
+      case FINISH_NAVIGATION_REBASE:
+      case FINISH_NAVIGATION_REBASE_SAVE_FIRST: {
+        headerView.applyPreview(current);
+        if (current != null && current.usePopupMode()) {
+          applyPopupMode(current);
+        }
+        processor.finishStartEdgeRebase(mode == FINISH_NAVIGATION_REBASE_SAVE_FIRST);
         break;
       }
       case FINISH_PREVIEW: {

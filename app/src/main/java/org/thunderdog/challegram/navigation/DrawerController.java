@@ -169,7 +169,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
         holder.itemView.invalidate();
       }
     }
-  }, AnimatorUtils.DECELERATE_INTERPOLATOR, 220L);
+  }, AnimatorUtils.DECELERATE_INTERPOLATOR, 170L);
   private final DrawModifier accountsArrowModifier = new DrawModifier() {
     @Override
     public int getWidth () {
@@ -258,9 +258,24 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     return 0;
   }
 
+  private float currentExpandFactor () {
+    if (!hasHeaderPhoto()) {
+      return 0f;
+    }
+    if (headerCell != null && headerCell.getWidth() > 0) {
+      return headerCell.getAvatarExpandFactor();
+    }
+    return contentView != null ? contentView.getScrollFactor() : 1f;
+  }
+
   @Override
   protected int getHeaderIconColorId () {
-    return headerCell != null && headerCell.getAvatarExpandFactor() == 1f ? ColorId.white : ColorId.glassIcon;
+    return currentExpandFactor() == 1f ? ColorId.white : ColorId.glassIcon;
+  }
+
+  @Override
+  protected int getHeaderIconColor () {
+    return ColorUtils.fromToArgb(Theme.getColor(ColorId.glassIcon), Color.WHITE, currentExpandFactor());
   }
 
   @Override
@@ -386,7 +401,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     if (headerCell != null) {
       if (prev != effective && effective != null && contentView != null && !isVisible() && !isAnimating()) {
         rebuildHeaderCell(context(), effective);
-      } else {
+      } else if (prev == effective) {
         updateHeader(true);
       }
     }
@@ -510,6 +525,10 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       runOnUiThreadOptional(this::checkSettingsClickBait);
       return;
     }
+    Tdlib active = effectiveTdlib();
+    if (headerCell != null && active != null && headerCell.tdlib() != active) {
+      return;
+    }
     BaseActivity.ClickBait clickBait = getSettingsClickBait();
     if ((clickBait == null) == (this.settingsClickBait != null) || (clickBait != null && !clickBait.equals(this.settingsClickBait))) {
       this.settingsClickBait = clickBait;
@@ -625,7 +644,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
 
   private void updateHeader (boolean force) {
     Tdlib activeTdlib = effectiveTdlib();
-    if (headerCell == null || activeTdlib == null) {
+    if (headerCell == null || activeTdlib == null || headerCell.tdlib() != activeTdlib) {
       return;
     }
     TdApi.User user = activeTdlib.myUser();
@@ -677,13 +696,15 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   }
 
   private void updateButtonsColor () {
-    if (headerView != null) {
+    if (headerView != null && isFocused() && (navigationController == null || !navigationController.isAnimating())) {
       float expandFactor = headerCell != null ? headerCell.getAvatarExpandFactor() : 0f;
       if (lastButtonsExpandFactor != expandFactor) {
         lastButtonsExpandFactor = expandFactor;
-        headerView.getBackButton().setColor(ColorUtils.fromToArgb(Theme.getColor(ColorId.glassIcon), Color.WHITE, expandFactor));
+        headerView.updateBackButtonColor(this, ColorUtils.fromToArgb(Theme.getColor(ColorId.glassIcon), Color.WHITE, expandFactor));
         headerView.updateButtonsTransform(getMenuId(), this, getTransformFactor());
       }
+    } else {
+      lastButtonsExpandFactor = -1f;
     }
   }
 
@@ -745,7 +766,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
 
     items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
     if (visibleAccounts.size() > 1) {
-      items.add(new ListItem(ListItem.TYPE_VALUED_SETTING_COMPACT, R.id.btn_accounts, R.drawable.templarian_baseline_account_switch_24, R.string.DrawerAccounts));
+      items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_accounts, R.drawable.templarian_baseline_account_switch_24, R.string.DrawerAccounts));
       if (showingAccounts) {
         appendAccountExpandItems(items, visibleAccounts);
       }
@@ -848,28 +869,6 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     adapter.setItems(buildMenuItems(), true);
   }
 
-  private String getOtherAccountsSummary (ArrayList<TdlibAccount> visibleAccounts) {
-    int preferredId = TdlibManager.instance().preferredAccountId();
-    StringBuilder names = new StringBuilder();
-    int others = 0;
-    for (TdlibAccount account : visibleAccounts) {
-      if (account.id == preferredId) {
-        continue;
-      }
-      others++;
-      if (others <= 3) {
-        if (names.length() > 0) {
-          names.append(", ");
-        }
-        names.append(account.getName());
-      }
-    }
-    if (others > 3) {
-      names.append(" +").append(others - 3);
-    }
-    return names.toString();
-  }
-
   private int getOtherAccountsUnreadCount (ArrayList<TdlibAccount> visibleAccounts, boolean[] outAllMuted) {
     int preferredId = TdlibManager.instance().preferredAccountId();
     int count = 0;
@@ -952,6 +951,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     };
     Views.applyBottomInset(contentView, extraBottomInset);
     this.contentView.setHasFixedSize(true);
+    this.contentView.getRecycledViewPool().setMaxRecycledViews(ListItem.TYPE_DRAWER_ITEM_WITH_AVATAR, 8);
     this.contentView.setHeaderView(headerCell, this);
     this.contentView.setItemAnimator(null);
     ViewSupport.setThemedBackground(contentView, ColorId.background, this);
@@ -1013,12 +1013,11 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
           }
           view.setUnreadCounter(0, false, false);
         } else if (itemId == R.id.btn_accounts) {
-          ArrayList<TdlibAccount> visibleAccounts = TdlibManager.instance().getVisibleAccounts();
-          view.setData(getOtherAccountsSummary(visibleAccounts));
           if (!showingAccounts) {
+            ArrayList<TdlibAccount> visibleAccounts = TdlibManager.instance().getVisibleAccounts();
             boolean[] muted = new boolean[1];
             int count = getOtherAccountsUnreadCount(visibleAccounts, muted);
-            view.setCounterEndOffset(count > 0 ? Screen.dp(26f) : 0);
+            view.setCounterEndOffset(count > 0 ? Screen.dp(34f) : 0);
             view.setUnreadCounter(count, muted[0], animateUpdate);
           } else {
             view.setCounterEndOffset(0);
@@ -1611,7 +1610,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       ArrayList<TdlibAccount> visibleAccounts = TdlibManager.instance().getVisibleAccounts();
       ArrayList<ListItem> expandable = new ArrayList<>();
       appendAccountExpandItems(expandable, visibleAccounts);
-      contentView.setItemAnimator(new AccountsExpandAnimator(true, headerRowView, 0f));
+      contentView.setItemAnimator(new AccountsExpandAnimator(true, headerRowView, 0f, contentView.getScrollFactor()));
       allItems.addAll(accountsIndex + 1, expandable);
       adapter.notifyItemRangeInserted(accountsIndex + 1, expandable.size());
       adapter.updateValuedSettingByPosition(accountsIndex);
@@ -1625,7 +1624,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
         } else {
           int type = allItems.get(endIndex).getViewType();
           if (type == ListItem.TYPE_DRAWER_ITEM_WITH_AVATAR) {
-            measuredHeight += Screen.dp(52f);
+            measuredHeight += Screen.dp(56f);
           } else if (type == ListItem.TYPE_SEPARATOR || type == ListItem.TYPE_SEPARATOR_FULL) {
             measuredHeight += Math.max(1, Screen.dp(.5f));
           } else {
@@ -1637,7 +1636,12 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       }
       int removeCount = endIndex - (accountsIndex + 1);
       if (removeCount > 0) {
-        contentView.setItemAnimator(new AccountsExpandAnimator(false, headerRowView, measuredHeight));
+        float startHeaderFactor = contentView.getScrollFactor();
+        if (startHeaderFactor < contentView.getMaxFactor()) {
+          // Hold header collapse at its pre-removal factor until layout reveals the settled target factor.
+          contentView.setFactorLocked(true);
+        }
+        contentView.setItemAnimator(new AccountsExpandAnimator(false, headerRowView, measuredHeight, startHeaderFactor));
         adapter.removeRange(accountsIndex + 1, removeCount);
         adapter.updateValuedSettingByPosition(accountsIndex);
       } else {
@@ -1650,6 +1654,9 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     private final boolean expanding;
     private final View headerViewItem;
     private final float presetHeight;
+    private final float startHeaderFactor;
+    private float targetHeaderFactor;
+    private int headerMoveDeltaY;
     private final ArrayList<RecyclerView.ViewHolder> pendingAdditions = new ArrayList<>();
     private final ArrayList<RecyclerView.ViewHolder> pendingRemovals = new ArrayList<>();
     private final ArrayList<MoveEntry> pendingMoves = new ArrayList<>();
@@ -1666,10 +1673,12 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       }
     }
 
-    AccountsExpandAnimator (boolean expanding, View headerViewItem, float presetHeight) {
+    AccountsExpandAnimator (boolean expanding, View headerViewItem, float presetHeight, float startHeaderFactor) {
       this.expanding = expanding;
       this.headerViewItem = headerViewItem;
       this.presetHeight = presetHeight;
+      this.startHeaderFactor = startHeaderFactor;
+      this.targetHeaderFactor = startHeaderFactor;
       setSupportsChangeAnimations(false);
     }
 
@@ -1736,6 +1745,22 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       pendingRemovals.clear();
       pendingMoves.clear();
 
+      headerMoveDeltaY = 0;
+      for (MoveEntry move : activeMoves) {
+        if (move.holder.itemView == headerViewItem) {
+          headerMoveDeltaY = move.deltaY;
+          break;
+        }
+      }
+      if (!expanding && contentView != null) {
+        targetHeaderFactor = Math.max(startHeaderFactor, contentView.measureScrollFactor());
+        if (targetHeaderFactor <= startHeaderFactor && isFocused() && (navigationController == null || !navigationController.isAnimating())) {
+          contentView.setFactorLocked(false);
+        }
+      } else {
+        targetHeaderFactor = startHeaderFactor;
+      }
+
       accountsBlockAnimatingViews.clear();
       for (RecyclerView.ViewHolder holder : activeAdditions) {
         holder.itemView.setAlpha(1f);
@@ -1761,9 +1786,10 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       }
 
       ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-      animator.setDuration(220L);
+      animator.setDuration(170L);
       animator.setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR);
       final float finalExpandHeight = expandHeight;
+      final int finalHeaderDeltaY = headerMoveDeltaY;
       animator.addUpdateListener(animation -> {
         float f = animation.getAnimatedFraction();
         float remaining = 1f - f;
@@ -1771,10 +1797,13 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
           holder.itemView.setTranslationY(-finalExpandHeight * remaining);
         }
         for (RecyclerView.ViewHolder holder : activeRemovals) {
-          holder.itemView.setTranslationY(-finalExpandHeight * f);
+          holder.itemView.setTranslationY((-finalHeaderDeltaY - finalExpandHeight) * f);
         }
         for (MoveEntry move : activeMoves) {
           move.holder.itemView.setTranslationY(move.deltaY * remaining);
+        }
+        if (!expanding && targetHeaderFactor > startHeaderFactor && contentView != null) {
+          contentView.applyScrollFactor(MathUtils.fromTo(startHeaderFactor, targetHeaderFactor, f), true);
         }
         float headerBottom = headerViewItem.getY() + headerViewItem.getHeight();
         accountsExpandGroupBottom = headerBottom + finalExpandHeight * (expanding ? f : remaining);
@@ -1834,6 +1863,14 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       accountsClipHeaderView = null;
       accountsBlockAnimatingViews.clear();
       if (contentView != null) {
+        if (!expanding) {
+          if (isFocused() && (navigationController == null || !navigationController.isAnimating())) {
+            contentView.setFactorLocked(false);
+            contentView.updateScrollFactor(true);
+          } else if (targetHeaderFactor > startHeaderFactor) {
+            contentView.applyScrollFactor(targetHeaderFactor, true);
+          }
+        }
         if (contentView.getSettingsCards() != null) {
           contentView.getSettingsCards().clearAnimatingGroup();
         }
@@ -2086,7 +2123,9 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   private void openSettings () {
     Tdlib t = effectiveTdlib();
     if (t != null) {
-      navigateTo(new SettingsController(context, t));
+      SettingsController controller = new SettingsController(context, t);
+      controller.setInitialSessions(sessionsInfo);
+      navigateTo(controller);
     }
   }
 
@@ -2166,6 +2205,10 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     super.onCleanAfterHide();
     isDraggingAccount = false;
     cancelSupportOpen();
+    Tdlib activeTdlib = effectiveTdlib();
+    if (headerCell != null && activeTdlib != null && headerCell.tdlib() != activeTdlib) {
+      rebuildHeaderCell(context(), activeTdlib);
+    }
     if (pendingCloseRunnable != null) {
       Runnable runnable = pendingCloseRunnable;
       pendingCloseRunnable = null;

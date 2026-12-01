@@ -822,6 +822,12 @@ public class SettingsController extends ViewController<Void> implements
   private boolean loadingActiveSessions;
   private Tdlib.SessionsInfo sessions;
 
+  public void setInitialSessions (@Nullable Tdlib.SessionsInfo sessions) {
+    if (sessions != null && this.sessions == null) {
+      this.sessions = sessions;
+    }
+  }
+
   private void loadActiveSessions () {
     if (loadingActiveSessions)
       return;
@@ -838,7 +844,7 @@ public class SettingsController extends ViewController<Void> implements
 
   @Override
   public boolean needAsynchronousAnimation () {
-    return sessions == null;
+    return false;
   }
 
   @Override

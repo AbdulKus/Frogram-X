@@ -364,6 +364,10 @@ public class Counter implements FactorAnimator.Target, CounterAnimator.Callback<
     return isMuted.getFloatValue();
   }
 
+  public float getFailedFactor () {
+    return isFailed.getFloatValue();
+  }
+
   public void draw (Canvas c, float cx, float cy, int gravity, float alpha) {
     draw(c, cx, cy, gravity, alpha, null, 0);
   }

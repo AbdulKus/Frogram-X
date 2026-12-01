@@ -32,6 +32,17 @@ class SettingsSurfaceTest(unittest.TestCase):
             result = subprocess.run([shutil.which('java'), '-cp', directory, path.stem], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_drawer_account_rows_share_56dp_card_surface(self):
+        cards_src = (ROOT / 'app/src/main/java/org/thunderdog/challegram/widget/SettingsCards.java').read_text()
+        is_row = method(cards_src, 'public static boolean isRow (')
+        fixed_height = method(cards_src, 'public static int fixedHeight (')
+        self.assertIn('TYPE_DRAWER_ITEM_WITH_AVATAR', is_row)
+        self.assertIn('TYPE_DRAWER_ITEM_WITH_AVATAR', fixed_height)
+        holder_src = (ROOT / 'app/src/main/java/org/thunderdog/challegram/ui/SettingHolder.java').read_text()
+        measure = method(holder_src, 'public static int measureHeightForType (int viewType)')
+        self.assertIn('TYPE_DRAWER_ITEM_WITH_AVATAR', measure)
+        self.assertIn('Screen.dp(56f)', measure)
+
 
 FIXTURE = '''public class SurfaceTest {
  static void check(boolean value){if(!value)throw new AssertionError();}

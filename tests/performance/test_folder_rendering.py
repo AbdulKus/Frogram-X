@@ -75,7 +75,7 @@ public class Regression {
  static class View {float getX(){return 8;}float getY(){return -80;}int getWidth(){return 384;}int getHeight(){return 68;}}
  static class SeparatorView extends View {void setCardStyle(){}void setOffsets(float l,float r){}}
  static class RecyclerView {int position=1;int getChildAdapterPosition(View v){return position;}}
- static class ListItem {static final int TYPE_SHADOW_TOP=1,TYPE_SHADOW_BOTTOM=2,TYPE_EMPTY_OFFSET=3,TYPE_SEPARATOR_FULL=4;int getIconResource(){return 1;}}
+ static class ListItem {static final int TYPE_SHADOW_TOP=1,TYPE_SHADOW_BOTTOM=2,TYPE_EMPTY_OFFSET=3,TYPE_SEPARATOR_FULL=4,TYPE_DRAWER_ITEM_WITH_AVATAR=81;int getIconResource(){return 1;}int getViewType(){return 0;}}
  static class Adapter {int type=9;int getItemCount(){return 4;}int getItemViewType(int p){return type;}ListItem getItem(int p){return new ListItem();}}
  static class Screen {static int dp(float v){return (int)v;}}
  static class GlassStyle {static final float RADIUS_DP=26;}

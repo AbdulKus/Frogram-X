@@ -112,11 +112,35 @@ class GlassDrawerTest(unittest.TestCase):
 
         # Expandable accounts card aligns rows inside one card block and animates smoothly as an accordion.
         self.assertIn('setCounterEndOffset', setting_view_src)
+        self.assertIn('GlassCounterColorSet', setting_view_src)
+        self.assertIn('GlassCounterColorSet', drawer_item_src)
         self.assertIn('setCardDivider', drawer_item_src)
         self.assertIn('setAnimatingGroup', cards_src)
+        self.assertIn('TYPE_DRAWER_ITEM_WITH_AVATAR', cards_src)
         self.assertIn('AccountsExpandAnimator', drawer_src)
         self.assertIn('accountsArrowModifier', drawer_src)
         self.assertIn('accountsArrowAnimator', drawer_src)
+        self.assertIn('measureScrollFactor()', drawer_src)
+        self.assertIn('applyScrollFactor(', drawer_src)
+        self.assertNotIn('getOtherAccountsSummary', drawer_src)
+        self.assertIn('TYPE_SETTING, R.id.btn_accounts', drawer_src)
+
+        # Settings opens immediately without waiting on session RPC; Russian drawer accounts string uses Frogram fallback.
+        self.assertIn('return false;', method(settings_ctrl_src, 'public boolean needAsynchronousAnimation ('))
+        self.assertIn('setInitialSessions(sessionsInfo)', drawer_src)
+        ru_strings = (ROOT / 'app/src/main/res/values-ru/frogram_strings.xml').read_text()
+        self.assertIn('<string name="DrawerAccounts">Аккаунты</string>', ru_strings)
+        lang_src = (JAVA / 'core/Lang.java').read_text()
+        self.assertIn('R.string.DrawerAccounts', method(lang_src, 'private static @Nullable String getFrogramFallbackString ('))
+
+        # Switching accounts keeps the outgoing drawer hero frozen and slides Drawer back to the start edge.
+        nav_src = (JAVA / 'navigation/NavigationController.java').read_text()
+        proc_src = (JAVA / 'navigation/NavigationProcessor.java').read_text()
+        self.assertIn('headerCell.tdlib() != activeTdlib', method(drawer_src, 'private void updateHeader ('))
+        self.assertIn('isFocused() && (navigationController == null || !navigationController.isAnimating())', method(drawer_src, 'private void updateButtonsColor ('))
+        self.assertIn('stack.insertBack(controller)', method(proc_src, 'public void setControllerAnimated ('))
+        self.assertIn('FINISH_NAVIGATION_REBASE', nav_src)
+        self.assertIn('finishStartEdgeRebase', proc_src)
 
         # Drawer <-> Settings keeps the hero header steady while crossfading subtitle and right menu items.
         shared_account = method(transition_src, 'private static boolean keepsSharedAccountHeader (')

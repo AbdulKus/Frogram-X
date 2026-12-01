@@ -58,9 +58,12 @@ public class SnapshotRegression {
     void drawBitmap(Bitmap b,Object src,RectF dst,Paint p){check(hardware||b.config!=Bitmap.Config.HARDWARE,"hardware image on software canvas");images.add(b);alpha.add(p.alpha);}
   }
   static class RenderNode {
-    Bitmap bitmap;float alpha;RenderNode(String name){}void setPosition(int l,int t,int r,int b){bitmap=new Bitmap(r-l,b-t,Bitmap.Config.HARDWARE);}
-    void setUseCompositingLayer(boolean force,Paint paint){}Canvas beginRecording(int w,int h){return new Canvas(true);}
-    void endRecording(){}void setAlpha(float n){alpha=n;}
+    Bitmap bitmap;float alpha;boolean displayList;int recordings;static RenderNode last;RenderNode(String name){last=this;}
+    void setPosition(int l,int t,int r,int b){bitmap=new Bitmap(r-l,b-t,Bitmap.Config.HARDWARE);}
+    void setUseCompositingLayer(boolean force,Paint paint){}
+    Canvas beginRecording(int w,int h){recordings++;displayList=false;return new Canvas(true);}
+    void endRecording(){displayList=true;}void setAlpha(float n){alpha=n;}
+    boolean hasDisplayList(){return displayList;}
   }
   static class View {
     int width=400,height=100,draws;boolean hardware=true,fail;
@@ -83,6 +86,11 @@ public class SnapshotRegression {
     }
     Build.VERSION.SDK_INT=34;View icon=new View();GlassContentSnapshot small=new GlassContentSnapshot();small.capture(icon,icon.height,false);
     Canvas iconCanvas=new Canvas(true);small.draw(iconCanvas,0,0,1);check(iconCanvas.images.get(1).config==Bitmap.Config.ARGB_8888,"composer texture override ignored");
+    // Reversing a gesture after HWUI drops an offscreen RenderNode display list must re-record from Picture.
+    View rev=new View();GlassContentSnapshot revSnap=new GlassContentSnapshot();check(revSnap.capture(rev),"reversal capture failed");
+    RenderNode evicted=RenderNode.last;check(evicted.recordings==1,"initial hardware record missing");
+    evicted.displayList=false;Canvas revCanvas=new Canvas(true);revSnap.draw(revCanvas,0,0,1);
+    check(evicted.recordings==2&&evicted.hasDisplayList()&&revCanvas.images.size()==2&&revCanvas.alpha.get(1)==255,"evicted RenderNode did not recover on reversal");
     View huge=new View();huge.width=4000;huge.height=4000;huge.hardware=false;GlassContentSnapshot bounded=new GlassContentSnapshot();bounded.capture(huge);
     Canvas cpu=new Canvas(false);bounded.draw(cpu,0,0,1);Bitmap foreground=cpu.images.get(1);
     check((long)foreground.w*foreground.h<502000,"unbounded legacy foreground allocation");

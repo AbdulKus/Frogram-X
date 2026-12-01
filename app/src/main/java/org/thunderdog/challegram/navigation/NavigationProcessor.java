@@ -133,7 +133,12 @@ public class NavigationProcessor extends Handler {
 
       navigation.setIsAnimating(true);
       // stack.getCurrent().onBlur();
-      stack.push(controller, true);
+      ViewController<?> current = stack.getCurrent();
+      if (!asForward && current != null && current.usesStartEdgeNavigation() && !controller.forceFastAnimation() && !controller.forceFadeMode()) {
+        stack.insertBack(controller);
+      } else {
+        stack.push(controller, true);
+      }
       navigation.rebaseStack(controller, asForward, saveFirst);
     } else {
       sendMessage(Message.obtain(this, SET_CONTROLLER_ANIMATED, 0, arg, controller));
@@ -307,6 +312,32 @@ public class NavigationProcessor extends Handler {
       }
     } else {
       sendMessage(Message.obtain(this, REPLACE_CURRENT_PREV));
+    }
+  }
+
+  public void finishStartEdgeRebase (boolean saveFirst) {
+    if (checkUiThread() && navigation.isAnimating()) {
+      ViewController<?> next = stack.removeLast();
+      if (next != null) {
+        navigation.removeChildWrapper(next);
+        if (!next.preventDestroyOnPop()) {
+          next.attachNavigationController(navigation);
+          next.destroy();
+          next.detachNavigationController();
+        }
+      }
+
+      if (NavigationController.DROP_SHADOW_ENABLED) {
+        navigation.setShadowsVisibility(View.GONE);
+      }
+
+      stack.reset(navigation, saveFirst);
+      clearAnimationDelayed();
+
+      ViewController<?> current = stack.getCurrent();
+      if (current != null) {
+        current.onFocus();
+      }
     }
   }
 

@@ -820,13 +820,16 @@ public class SettingView extends FrameLayoutFix implements FactorAnimator.Target
   public void setUnreadCounter (int unreadCount, boolean muted, boolean animated) {
     if (counter == null && unreadCount == 0)
       return;
-    if (counter == null)
-      counter = new Counter.Builder().callback((counter, sizeChanged) -> {
+    if (counter == null) {
+      Counter.Callback callback = (counter, sizeChanged) -> {
         if (sizeChanged) {
           buildLayout();
         }
         invalidate();
-      }).build();
+      };
+      counter = profileInformationStyle ? org.thunderdog.challegram.widget.GlassCounterColorSet.build(callback)
+        : new Counter.Builder().callback(callback).build();
+    }
     counter.setCount(unreadCount, muted, animated);
   }
 

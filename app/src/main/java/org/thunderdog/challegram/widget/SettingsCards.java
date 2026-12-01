@@ -126,6 +126,7 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
       case ListItem.TYPE_REACTION_CHECKBOX:
       case ListItem.TYPE_COLOR_PICKER:
       case ListItem.TYPE_COUNTRY:
+      case ListItem.TYPE_DRAWER_ITEM_WITH_AVATAR:
         return true;
     }
     return false;
@@ -159,6 +160,7 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
       case ListItem.TYPE_RADIO_OPTION:
       case ListItem.TYPE_RADIO_OPTION_LEFT:
       case ListItem.TYPE_RADIO_OPTION_WITH_AVATAR:
+      case ListItem.TYPE_DRAWER_ITEM_WITH_AVATAR:
         return Screen.dp(56f);
     }
     return -1;
@@ -265,7 +267,8 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
       SeparatorView separator = (SeparatorView) view;
       separator.setCardStyle();
       ListItem next = adapter.getItem(position + 1);
-      separator.setOffsets(Screen.dp(type == ListItem.TYPE_SEPARATOR_FULL || next == null || next.getIconResource() == 0 ? 16f : 64f), Screen.dp(20f));
+      boolean noStartGlyph = next == null || (next.getIconResource() == 0 && next.getViewType() != ListItem.TYPE_DRAWER_ITEM_WITH_AVATAR);
+      separator.setOffsets(Screen.dp(type == ListItem.TYPE_SEPARATOR_FULL || noStartGlyph ? 16f : 64f), Screen.dp(20f));
     }
     return true;
   }

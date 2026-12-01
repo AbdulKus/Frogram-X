@@ -257,6 +257,7 @@ public class Lang {
         resId != R.string.EditTopic && resId != R.string.TopicName && resId != R.string.TopicIcon &&
         resId != R.string.CloseTopic && resId != R.string.ReopenTopic && resId != R.string.DeleteTopic &&
         resId != R.string.DeleteTopicConfirm && resId != R.string.DoubleBottom &&
+        resId != R.string.DrawerAccounts &&
         resId != R.string.DoubleBottomSetup && resId != R.string.DoubleBottomSetupInfo &&
         resId != R.string.DoubleBottomHiddenPasscode && resId != R.string.DoubleBottomPasswordsMustDiffer &&
         resId != R.string.DoubleBottomPrimaryAccounts && resId != R.string.DoubleBottomHiddenAccounts &&

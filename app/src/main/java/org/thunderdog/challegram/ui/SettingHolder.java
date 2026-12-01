@@ -193,9 +193,11 @@ public class SettingHolder extends RecyclerView.ViewHolder {
       case ListItem.TYPE_DRAWER_ITEM:
       case ListItem.TYPE_DRAWER_ITEM_WITH_RADIO:
       case ListItem.TYPE_DRAWER_ITEM_WITH_RADIO_SEPARATED:
-      case ListItem.TYPE_DRAWER_ITEM_WITH_AVATAR:
       case ListItem.TYPE_LIVE_LOCATION_TARGET: {
         return Screen.dp(52f);
+      }
+      case ListItem.TYPE_DRAWER_ITEM_WITH_AVATAR: {
+        return Screen.dp(56f);
       }
       case ListItem.TYPE_SETTING:
       case ListItem.TYPE_RADIO_SETTING:
@@ -730,7 +732,7 @@ public class SettingHolder extends RecyclerView.ViewHolder {
         if (themeProvider != null) {
           themeProvider.addThemeInvalidateListener(item);
         }
-        item.setItemHeight(Screen.dp(52f));
+        item.setItemHeight(Screen.dp(viewType == ListItem.TYPE_DRAWER_ITEM_WITH_AVATAR ? 56f : 52f));
 
         switch (viewType) {
           case ListItem.TYPE_DRAWER_ITEM_WITH_RADIO:

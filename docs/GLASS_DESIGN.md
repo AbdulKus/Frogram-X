@@ -178,7 +178,8 @@ This is the reference for new and existing floating UI. Shared implementation:
   The profile and chat actions can still dissolve independently.
   Reversing an Android back gesture must reveal the avatar, name and status while
   the finger is still down, including at zero progress; never wait for cancellation
-  to finish or reuse an empty foreground snapshot.
+  to finish or reuse an empty foreground snapshot, and re-record evicted hardware
+  `RenderNode` display lists from their retained `Picture` before drawing.
   The page content keeps its normal slide. Each foreground keeps its own
   endpoint expansion during the dissolve; applying the interpolated shell
   height to both foregrounds displaces folder tabs and avatar text. Expanded
@@ -197,17 +198,26 @@ This is the reference for new and existing floating UI. Shared implementation:
   top `Settings` action (Night Mode lives in the drawer body card rather than
   the top header bar), `FloatingPlayerGeometry` top offset, and `SettingsCards`
   `26dp` rounded card groups (`8dp` side margins, hairline card dividers).
-  Expanding the accounts section animates smoothly as one unified card block
-  from `Accounts` through the account rows to `Add Account`, with aligned
-  `36dp` avatars / `64dp` text column and rotating disclosure chevron.
+  `Accounts` uses a clean `56dp` single-line row (`TYPE_SETTING`, no subtitle
+  account-names summary) and expands smoothly as one unified `ProfileCardBackground`
+  card block from `Accounts` through `56dp` / `16sp` `TYPE_DRAWER_ITEM_WITH_AVATAR`
+  account rows (`36dp` aligned avatars, `64dp` text column and aligned `64dp`
+  hairline separators) to `Add Account`, with rotating disclosure chevron and
+  `GlassCounterColorSet` semantic badges. Collapsing expanded accounts from a
+  scrolled position locks and interpolates the collapsing hero header synchronously
+  with the accordion rather than snapping on layout clamp.
   Opening from `MainController` (swipe-open or menu tap) uses start-edge
   horizontal parallax (`usesStartEdgeNavigation()`) while `BackHeaderButton`
-  morphs between menu and back; swiping back toward the start edge, tapping
-  back, or predictive back dismisses it back to `MainController`. Forward
-  navigation between `DrawerController` and `SettingsController` (same
+  morphs between menu and back without `DrawerController` overwriting the button
+  tint while unfocused/animating; swiping back toward the start edge, tapping
+  back, or predictive back dismisses it back to `MainController`. Switching accounts
+  keeps the outgoing drawer hero frozen and immediately dismisses `DrawerController`
+  via a horizontal start-edge rebase directly onto the new `MainController`.
+  Forward navigation between `DrawerController` and `SettingsController` (same
   account/photo state) keeps the shared hero photo, gradients, title and
   emoji status steady inside the glass header while cross-fading only the
-  subtitle and right header menu actions, and silently removes the reusable
+  subtitle and right header menu actions (`SettingsController` opens immediately
+  without waiting on session-list RPCs), and silently removes the reusable
   drawer from the stack (`removeFromStackAfterForwardTransition()`,
   `preventDestroyOnPop()`) without resetting account switches. Canceling a
   partial open swipe restores the stack before clearing header preview state

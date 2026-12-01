@@ -172,7 +172,9 @@ public class DrawerItemView extends BaseView implements FactorAnimator.Target, A
     }
     if (force || lastAvailTextWidth != availWidth) {
       lastAvailTextWidth = availWidth;
-      trimmedText = new Text.Builder(text, availWidth, Paints.robotoStyleProvider(15), TextColorSets.Regular.NORMAL).singleLine().allBold().build();
+      trimmedText = hasAvatar()
+        ? new Text.Builder(text, availWidth, Paints.robotoStyleProvider(16), TextColorSets.Regular.NORMAL).singleLine().build()
+        : new Text.Builder(text, availWidth, Paints.robotoStyleProvider(15), TextColorSets.Regular.NORMAL).singleLine().allBold().build();
     }
   }
 
@@ -181,15 +183,16 @@ public class DrawerItemView extends BaseView implements FactorAnimator.Target, A
   public void addAvatar () {
     receiver = new AvatarReceiver(this);
     layoutReceiver();
-    counter = new Counter.Builder().callback(this).build();
+    counter = org.thunderdog.challegram.widget.GlassCounterColorSet.build(this);
   }
 
   private void layoutReceiver () {
     if (receiver == null)
       return;
     int left = Screen.dp(14f);
-    int top = Screen.dp(8f);
     int size = Screen.dp(AVATAR_SIZE);
+    int viewHeight = getMeasuredHeight();
+    int top = viewHeight > 0 ? Math.max(0, (viewHeight - size) / 2) : Screen.dp(10f);
     if (Lang.rtl()) {
       int viewWidth = getMeasuredWidth();
       receiver.setBounds(viewWidth - left - size, top, viewWidth - left, top + size);
@@ -232,19 +235,32 @@ public class DrawerItemView extends BaseView implements FactorAnimator.Target, A
 
   private @DrawableRes int iconDrawableRes;
 
+  private Counter buildCounter (@DrawableRes int drawableRes) {
+    Counter.Callback callback = (counter, sizeChanged) -> {
+      if (sizeChanged) {
+        trimText(false);
+      }
+      invalidate();
+    };
+    if (drawableRes != 0) {
+      return hasAvatar()
+        ? org.thunderdog.challegram.widget.GlassCounterColorSet.buildIcon(drawableRes, callback)
+        : new Counter.Builder()
+            .drawable(drawableRes, 14f, 0, Lang.rtl() ? Gravity.LEFT : Gravity.RIGHT)
+            .callback(callback)
+            .build();
+    }
+    return hasAvatar()
+      ? org.thunderdog.challegram.widget.GlassCounterColorSet.build(callback)
+      : new Counter.Builder().callback(callback).build();
+  }
+
   public void setClickBaitIcon (@DrawableRes int drawableRes, boolean isError, boolean animated) {
     if (this.iconDrawableRes != drawableRes) {
       this.iconDrawableRes = drawableRes;
       if (drawableRes != 0) {
         // TODO support icon replacement inside Counter without need in re-creating it
-        this.counter = new Counter.Builder()
-          .drawable(drawableRes, 14f, 0, Lang.rtl() ? Gravity.LEFT : Gravity.RIGHT)
-          .callback((counter, sizeChanged) -> {
-          if (sizeChanged) {
-            trimText(false);
-          }
-          invalidate();
-        }).build();
+        this.counter = buildCounter(drawableRes);
         this.counter.setCount(isError ? Tdlib.CHAT_FAILED : Tdlib.CHAT_MARKED_AS_UNREAD, animated);
       } else if (animated && counter != null) {
         this.counter.hide(true);
@@ -258,13 +274,7 @@ public class DrawerItemView extends BaseView implements FactorAnimator.Target, A
     if (unreadCount == 0 && this.counter == null && iconDrawableRes == 0)
       return;
     if (this.counter == null || iconDrawableRes != 0) {
-      this.counter = new Counter.Builder()
-        .callback((counter, sizeChanged) -> {
-        if (sizeChanged) {
-          trimText(false);
-        }
-        invalidate();
-      }).build();
+      this.counter = buildCounter(0);
     }
     this.counter.setCount(unreadCount, muted, animated);
   }
@@ -322,9 +332,11 @@ public class DrawerItemView extends BaseView implements FactorAnimator.Target, A
       Drawables.draw(c, icon, rtl ? viewWidth - iconLeft - icon.getMinimumWidth() : iconLeft, iconTop, Paints.getIconGrayPorterDuffPaint());
     }
     if (trimmedText != null) {
-      trimmedText.draw(c, textLeft, textLeft + trimmedText.getWidth(), 0, Screen.dp(17f));
+      int textY = hasAvatar() ? Math.round((getMeasuredHeight() - trimmedText.getHeight()) / 2f) : Screen.dp(17f);
+      trimmedText.draw(c, textLeft, textLeft + trimmedText.getWidth(), 0, textY);
     }
-    emojiStatusHelper.draw(c, textLeft + (trimmedText != null ? trimmedText.getWidth() + Screen.dp(6) : 0), Screen.dp(17f));
+    int emojiY = hasAvatar() ? Math.round((getMeasuredHeight() - Screen.dp(20f)) / 2f) : Screen.dp(17f);
+    emojiStatusHelper.draw(c, textLeft + (trimmedText != null ? trimmedText.getWidth() + Screen.dp(6) : 0), emojiY);
     if (receiver != null) {
       layoutReceiver();
       if (receiver.needPlaceholder()) {
@@ -348,7 +360,8 @@ public class DrawerItemView extends BaseView implements FactorAnimator.Target, A
 
     }
     if (counter != null) {
-      counter.draw(c, rtl ? Screen.dp(24f) : viewWidth - Screen.dp(24f), getMeasuredHeight() / 2f, Lang.rtl() ? Gravity.LEFT : Gravity.RIGHT, 1f, this, ColorId.badgeFailedText);
+      int endMargin = Screen.dp(hasAvatar() ? 30f : 24f);
+      counter.draw(c, rtl ? endMargin : viewWidth - endMargin, getMeasuredHeight() / 2f, Lang.rtl() ? Gravity.LEFT : Gravity.RIGHT, 1f, this, ColorId.badgeFailedText);
     }
 
     if (cardDivider) {

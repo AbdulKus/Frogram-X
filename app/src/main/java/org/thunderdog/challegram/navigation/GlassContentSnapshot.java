@@ -88,7 +88,7 @@ final class GlassContentSnapshot {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hardware != null && canvas.isHardwareAccelerated()) {
       int save = canvas.save();
       canvas.translate(left - padding, top - padding);
-      hardware.draw(canvas, visibility * visibility);
+      hardware.draw(canvas, picture, visibility * visibility);
       canvas.restoreToCount(save);
     } else {
       prepareSoftwareForeground();
@@ -111,8 +111,11 @@ final class GlassContentSnapshot {
   @android.annotation.TargetApi(Build.VERSION_CODES.Q)
   private static final class HardwareSnapshot {
     private final android.graphics.RenderNode node = new android.graphics.RenderNode("Frogram navigation foreground");
+    private int width, height;
 
     void record (Picture picture, int width, int height) {
+      this.width = width;
+      this.height = height;
       node.setPosition(0, 0, width, height);
       node.setUseCompositingLayer(true, null);
       Canvas canvas = node.beginRecording(width, height);
@@ -123,7 +126,10 @@ final class GlassContentSnapshot {
       }
     }
 
-    void draw (Canvas canvas, float alpha) {
+    void draw (Canvas canvas, Picture picture, float alpha) {
+      if (!node.hasDisplayList() && picture != null && width > 0 && height > 0) {
+        record(picture, width, height);
+      }
       node.setAlpha(alpha);
       canvas.drawRenderNode(node);
     }
