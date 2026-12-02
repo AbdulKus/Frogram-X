@@ -1286,6 +1286,8 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
 
   protected boolean isHeaderBackgroundOccluded () { return false; }
 
+  boolean isHeaderBackgroundOccludedForTransition () { return isHeaderBackgroundOccluded(); }
+
   protected final void invalidateGlassHeaderBackdrop () {
     onGlassPageContentInvalidated();
   }

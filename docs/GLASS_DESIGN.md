@@ -147,13 +147,17 @@ This is the reference for new and existing floating UI. Shared implementation:
   on theme changes so its contour/shadow display list updates without a scroll.
   A second header row of tabs has the same 12dp side inset as profile media tabs,
   keeping its selection/press capsules inside the rounded glass shell.
-  Settings separators keep their original line length, centred horizontally
-  within the group, and resolve their fill/stroke from the current theme when
-  drawing. Fill only their own bounds; never cache a previous theme filling.
-  Settings editor cards use compact floating hints with 12dp internal hint
-  travel and 20dp list clearance from the logical header (14dp visible gap).
+  Settings and chat separators keep their original line length, centred
+  horizontally within the group or chat row, and resolve their fill/stroke from
+  the current theme when drawing. Fill only their own bounds; never cache a
+  previous theme filling.
+  Settings cards and editor pages use compact floating hints with 12dp
+  internal hint travel and unified 18dp list clearance from the logical header
+  (12dp visible gap), collapsing any redundant leading top spacer rows.
   Account avatars and session glyphs share the 28dp/64dp icon/text columns;
   light-theme device glyphs use quiet grey with a small accent tint.
+  Profile headers pull trailing `More` (`-8dp` start margin with midpoint seam
+  dispatch) into matching ~29.5dp visual glyph spacing with `Call` and `Open Chat`.
   Popular sticker/emoji packs use separate 26dp cards, 8dp side margins and
   12dp gaps; pack preview grid cells and install buttons keep their hit targets.
   Floating confirmation buttons use the header glass and semantic icon colour,
@@ -217,8 +221,11 @@ This is the reference for new and existing floating UI. Shared implementation:
   account/photo state) keeps the shared hero photo, gradients, title and
   emoji status steady inside the glass header while cross-fading only the
   subtitle and right header menu actions (`SettingsController` opens immediately
-  without waiting on session-list RPCs), and silently removes the reusable
-  drawer from the stack (`removeFromStackAfterForwardTransition()`,
+  without waiting on session-list RPCs), suppresses solid status-area backing
+  over `GlassPageContent`, blends glass chrome opacity with header occlusion so
+  no border or status-bar scrim flashes on expanded covers, applies preview state
+  before finishing transition flags, and silently removes the reusable drawer
+  from the stack (`removeFromStackAfterForwardTransition()`,
   `preventDestroyOnPop()`) without resetting account switches. Canceling a
   partial open swipe restores the stack before clearing header preview state
   so the menu button returns cleanly to its menu state.

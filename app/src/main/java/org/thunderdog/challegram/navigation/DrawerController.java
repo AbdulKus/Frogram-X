@@ -200,9 +200,21 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
   private final Set<View> accountsBlockAnimatingViews = Collections.newSetFromMap(new IdentityHashMap<>());
   private final Path accountsBlockClipPath = new Path();
   private boolean accountsExpandAnimating;
+  private boolean suppressAccountsRowAnimations;
+  private boolean skipHeaderBackdropDuringAccordion;
+  private boolean pendingBackdropRefreshAfterAccordion;
   private View accountsClipHeaderView;
   private float accountsExpandGroupBottom;
   private @Nullable ValueAnimator accountsExpandAnimator;
+
+  @Override
+  protected void onGlassPageContentInvalidated () {
+    if (accountsExpandAnimating && skipHeaderBackdropDuringAccordion) {
+      pendingBackdropRefreshAfterAccordion = true;
+      return;
+    }
+    super.onGlassPageContentInvalidated();
+  }
 
   public DrawerController (Context context) {
     super(context, null);
@@ -764,7 +776,6 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     this.accountsArrowFactor = showingAccounts ? 1f : 0f;
     this.accountsArrowAnimator.setValue(showingAccounts, false);
 
-    items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
     if (visibleAccounts.size() > 1) {
       items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_accounts, R.drawable.templarian_baseline_account_switch_24, R.string.DrawerAccounts));
       if (showingAccounts) {
@@ -942,7 +953,15 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
           int save = canvas.save();
           canvas.clipRect(side, clipTop, right, bottom);
           canvas.clipPath(accountsBlockClipPath);
-          boolean res = super.drawChild(canvas, child, time);
+          if (child instanceof org.thunderdog.challegram.widget.SeparatorView) {
+            org.thunderdog.challegram.widget.SeparatorView separator = (org.thunderdog.challegram.widget.SeparatorView) child;
+            separator.setCardStyle();
+            int pos = contentView.getChildAdapterPosition(child);
+            ListItem next = pos >= 0 && adapter != null ? adapter.getItem(pos + 1) : null;
+            boolean noStartGlyph = pos >= 0 && (next == null || (next.getIconResource() == 0 && next.getViewType() != ListItem.TYPE_DRAWER_ITEM_WITH_AVATAR));
+            separator.setOffsets(Screen.dp(noStartGlyph ? 16f : 64f), Screen.dp(20f));
+          }
+          boolean res = contentView.drawChildUnclipped(canvas, child, time);
           canvas.restoreToCount(save);
           return res;
         }
@@ -985,7 +1004,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       @Override
       public void setValuedSetting (ListItem item, SettingView view, boolean isUpdate) {
         final int itemId = item.getId();
-        boolean animateUpdate = isUpdate && isVisible();
+        boolean animateUpdate = isUpdate && isVisible() && !accountsExpandAnimating && !suppressAccountsRowAnimations;
         // SettingView holders are shared by Accounts and the other menu rows.
         view.setDrawModifier(itemId == R.id.btn_accounts ? accountsArrowModifier : null);
         view.setCounterEndOffset(0);
@@ -1030,7 +1049,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
 
       @Override
       protected void setDrawerItem (ListItem item, DrawerItemView view, TimerView timerView, boolean isUpdate) {
-        isUpdate = isUpdate && isVisible();
+        isUpdate = isUpdate && isVisible() && !accountsExpandAnimating && !suppressAccountsRowAnimations;
         final int itemId = item.getId();
         if (itemId == R.id.account) {
           TdlibAccount account = (TdlibAccount) item.getData();
@@ -1600,20 +1619,27 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       contentView.getItemAnimator().endAnimations();
     }
 
+    float prevArrowFactor = this.accountsArrowFactor;
     this.showingAccounts = showAccounts;
     this.lastShowingAccounts = showAccounts;
     Settings.instance().setAccountListOpened(showAccounts);
-    accountsArrowAnimator.setValue(showAccounts, true);
+    accountsArrowAnimator.setValue(showAccounts, false);
 
     List<ListItem> allItems = adapter.getItems();
     if (showAccounts) {
       ArrayList<TdlibAccount> visibleAccounts = TdlibManager.instance().getVisibleAccounts();
       ArrayList<ListItem> expandable = new ArrayList<>();
       appendAccountExpandItems(expandable, visibleAccounts);
+      this.accountsArrowFactor = prevArrowFactor;
       contentView.setItemAnimator(new AccountsExpandAnimator(true, headerRowView, 0f, contentView.getScrollFactor()));
-      allItems.addAll(accountsIndex + 1, expandable);
-      adapter.notifyItemRangeInserted(accountsIndex + 1, expandable.size());
-      adapter.updateValuedSettingByPosition(accountsIndex);
+      suppressAccountsRowAnimations = true;
+      try {
+        allItems.addAll(accountsIndex + 1, expandable);
+        adapter.notifyItemRangeInserted(accountsIndex + 1, expandable.size());
+        adapter.updateValuedSettingByPosition(accountsIndex);
+      } finally {
+        suppressAccountsRowAnimations = false;
+      }
     } else {
       int endIndex = accountsIndex + 1;
       float measuredHeight = 0f;
@@ -1641,9 +1667,15 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
           // Hold header collapse at its pre-removal factor until layout reveals the settled target factor.
           contentView.setFactorLocked(true);
         }
+        this.accountsArrowFactor = prevArrowFactor;
         contentView.setItemAnimator(new AccountsExpandAnimator(false, headerRowView, measuredHeight, startHeaderFactor));
-        adapter.removeRange(accountsIndex + 1, removeCount);
-        adapter.updateValuedSettingByPosition(accountsIndex);
+        suppressAccountsRowAnimations = true;
+        try {
+          adapter.removeRange(accountsIndex + 1, removeCount);
+          adapter.updateValuedSettingByPosition(accountsIndex);
+        } finally {
+          suppressAccountsRowAnimations = false;
+        }
       } else {
         rebuildMenuItems();
       }
@@ -1655,6 +1687,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     private final View headerViewItem;
     private final float presetHeight;
     private final float startHeaderFactor;
+    private final float startArrowFactor;
     private float targetHeaderFactor;
     private int headerMoveDeltaY;
     private final ArrayList<RecyclerView.ViewHolder> pendingAdditions = new ArrayList<>();
@@ -1663,6 +1696,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     private final ArrayList<RecyclerView.ViewHolder> activeAdditions = new ArrayList<>();
     private final ArrayList<RecyclerView.ViewHolder> activeRemovals = new ArrayList<>();
     private final ArrayList<MoveEntry> activeMoves = new ArrayList<>();
+    private final java.util.IdentityHashMap<View, Integer> savedLayerTypes = new java.util.IdentityHashMap<>();
 
     private final class MoveEntry {
       final RecyclerView.ViewHolder holder;
@@ -1678,8 +1712,30 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       this.headerViewItem = headerViewItem;
       this.presetHeight = presetHeight;
       this.startHeaderFactor = startHeaderFactor;
+      this.startArrowFactor = accountsArrowFactor;
       this.targetHeaderFactor = startHeaderFactor;
       setSupportsChangeAnimations(false);
+    }
+
+    private void enableHardwareLayer (View view) {
+      if (view == null || view == headerViewItem || savedLayerTypes.containsKey(view)) {
+        return;
+      }
+      int prev = view.getLayerType();
+      savedLayerTypes.put(view, prev);
+      if (prev != View.LAYER_TYPE_HARDWARE) {
+        view.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+      }
+    }
+
+    private void restoreHardwareLayer (View view) {
+      if (view == null) {
+        return;
+      }
+      Integer prev = savedLayerTypes.remove(view);
+      if (prev != null && view.getLayerType() != prev) {
+        view.setLayerType(prev, null);
+      }
     }
 
     @Override
@@ -1765,19 +1821,24 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
       for (RecyclerView.ViewHolder holder : activeAdditions) {
         holder.itemView.setAlpha(1f);
         holder.itemView.setTranslationY(-expandHeight);
+        enableHardwareLayer(holder.itemView);
         accountsBlockAnimatingViews.add(holder.itemView);
       }
       for (RecyclerView.ViewHolder holder : activeRemovals) {
         holder.itemView.setAlpha(1f);
         holder.itemView.setTranslationY(0f);
+        enableHardwareLayer(holder.itemView);
         accountsBlockAnimatingViews.add(holder.itemView);
       }
       for (MoveEntry move : activeMoves) {
         move.holder.itemView.setTranslationY(move.deltaY);
+        enableHardwareLayer(move.holder.itemView);
       }
 
       float startBottom = headerViewItem.getY() + headerViewItem.getHeight() + (expanding ? 0f : expandHeight);
       accountsExpandAnimating = true;
+      skipHeaderBackdropDuringAccordion = targetHeaderFactor <= startHeaderFactor;
+      pendingBackdropRefreshAfterAccordion = false;
       accountsClipHeaderView = headerViewItem;
       accountsExpandGroupBottom = startBottom;
       if (contentView != null && contentView.getSettingsCards() != null) {
@@ -1804,6 +1865,10 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
         }
         if (!expanding && targetHeaderFactor > startHeaderFactor && contentView != null) {
           contentView.applyScrollFactor(MathUtils.fromTo(startHeaderFactor, targetHeaderFactor, f), true);
+        }
+        accountsArrowFactor = MathUtils.fromTo(startArrowFactor, expanding ? 1f : 0f, f);
+        if (headerViewItem != null) {
+          headerViewItem.invalidate();
         }
         float headerBottom = headerViewItem.getY() + headerViewItem.getHeight();
         accountsExpandGroupBottom = headerBottom + finalExpandHeight * (expanding ? f : remaining);
@@ -1846,20 +1911,33 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     private void finishActiveAnimations () {
       for (RecyclerView.ViewHolder holder : activeAdditions) {
         holder.itemView.setTranslationY(0f);
+        restoreHardwareLayer(holder.itemView);
         dispatchAddFinished(holder);
       }
       activeAdditions.clear();
       for (RecyclerView.ViewHolder holder : activeRemovals) {
         holder.itemView.setTranslationY(0f);
+        restoreHardwareLayer(holder.itemView);
         dispatchRemoveFinished(holder);
       }
       activeRemovals.clear();
       for (MoveEntry move : activeMoves) {
         move.holder.itemView.setTranslationY(0f);
+        restoreHardwareLayer(move.holder.itemView);
         dispatchMoveFinished(move.holder);
       }
       activeMoves.clear();
+      for (View view : new ArrayList<>(savedLayerTypes.keySet())) {
+        restoreHardwareLayer(view);
+      }
+      accountsArrowFactor = expanding ? 1f : 0f;
+      if (headerViewItem != null) {
+        headerViewItem.invalidate();
+      }
       accountsExpandAnimating = false;
+      skipHeaderBackdropDuringAccordion = false;
+      boolean needBackdropRefresh = pendingBackdropRefreshAfterAccordion;
+      pendingBackdropRefreshAfterAccordion = false;
       accountsClipHeaderView = null;
       accountsBlockAnimatingViews.clear();
       if (contentView != null) {
@@ -1875,6 +1953,9 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
           contentView.getSettingsCards().clearAnimatingGroup();
         }
         contentView.invalidate();
+        if (needBackdropRefresh) {
+          invalidateGlassHeaderBackdrop();
+        }
       }
       if (!isRunning()) {
         dispatchAnimationsFinished();
@@ -1884,6 +1965,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
     @Override
     public void endAnimation (@NonNull RecyclerView.ViewHolder item) {
       item.itemView.animate().cancel();
+      restoreHardwareLayer(item.itemView);
       if (pendingAdditions.remove(item)) {
         item.itemView.setTranslationY(0f);
         dispatchAddFinished(item);

@@ -110,18 +110,70 @@ public class TGCallService extends Service implements
     return null;
   }
 
+  public static final String EXTRA_STARTED_IN_FOREGROUND = "started_in_foreground";
+
   private @Nullable Tdlib tdlib;
   private @Nullable TdApi.Call call;
   private @Nullable String callChannelId;
   private TdApi.User user;
 
   private boolean callInitialized;
+  private boolean foregroundStarted;
+  private boolean foregroundStartedThisCommand;
+
+  private void startForegroundCallNotification (int notificationId, Notification notification, boolean useCamera) {
+    U.startForeground(this, notificationId, notification, useCamera);
+    foregroundStarted = true;
+    foregroundStartedThisCommand = true;
+  }
+
+  private void stopForegroundCallNotifications () {
+    U.stopForeground(this, true, TdlibNotificationManager.ID_ONGOING_CALL_NOTIFICATION, TdlibNotificationManager.ID_INCOMING_CALL_NOTIFICATION);
+    incomingNotification = ongoingCallNotification = null;
+    foregroundStarted = false;
+  }
+
+  private void ensureForegroundPlaceholderIfNeeded () {
+    if (foregroundStartedThisCommand) {
+      return;
+    }
+    Notification.Builder builder;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      String channelId = !StringUtils.isEmpty(callChannelId) ? callChannelId : "call_service_placeholder";
+      NotificationManager m = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+      if (m != null) {
+        try {
+          android.app.NotificationChannel channel = new android.app.NotificationChannel(channelId, Lang.getString(R.string.NotificationChannelCall), NotificationManager.IMPORTANCE_LOW);
+          channel.enableVibration(false);
+          channel.enableLights(false);
+          channel.setSound(null, null);
+          m.createNotificationChannel(channel);
+        } catch (Throwable ignored) { }
+      }
+      builder = new Notification.Builder(this, channelId);
+    } else {
+      builder = new Notification.Builder(this);
+    }
+    builder
+      .setContentTitle(Lang.getString(R.string.AppName))
+      .setSmallIcon(CALL_ICON_RES);
+    if (user != null) {
+      builder.setContentText(TD.getUserName(user));
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      builder.setCategory(Notification.CATEGORY_CALL);
+    }
+    Notification placeholder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN ? builder.build() : builder.getNotification();
+    startForegroundCallNotification(TdlibNotificationManager.ID_INCOMING_CALL_NOTIFICATION, placeholder, false);
+  }
 
   @Override
   public int onStartCommand (Intent intent, int flags, int startId) {
     if (Log.isEnabled(Log.TAG_VOIP)) {
       Log.i(Log.TAG_VOIP, "TGCallService.onStartCommand received, intent: %s", intent);
     }
+    foregroundStartedThisCommand = foregroundStarted;
+    final boolean startedInForeground = intent != null && intent.getBooleanExtra(EXTRA_STARTED_IN_FOREGROUND, false);
     final int oldCallId = callId();
     int accountId, callId;
     if (intent != null) {
@@ -138,16 +190,30 @@ public class TGCallService extends Service implements
     }
     if (call == null || user == null) {
       Log.w(Log.TAG_VOIP, "TGCallService.onStartCommand: failed because call or other party not found, call: %s, user: %s", call, user);
+      if (startedInForeground && !foregroundStartedThisCommand) {
+        ensureForegroundPlaceholderIfNeeded();
+      }
+      stopForegroundCallNotifications();
       stopSelf();
       return START_NOT_STICKY;
     }
-    if (callInitialized) {
-      if (oldCallId != 0 && oldCallId != callId)
-        throw new IllegalStateException();
-    } else {
+    if (callInitialized && oldCallId != 0 && oldCallId != callId) {
+      releaseTgCalls(null, null);
+      setIsRinging(false);
+      isConfigured = false;
+      callInitialized = false;
+      incomingNotification = ongoingCallNotification = null;
+    }
+    if (!callInitialized) {
       initCall(tdlib, call);
     }
     updateCall(call);
+    if (startedInForeground && !foregroundStartedThisCommand) {
+      ensureForegroundPlaceholderIfNeeded();
+      if (TD.isFinished(call) || (UI.getUiState() == UI.State.RESUMED && incomingNotification == null && ongoingCallNotification == null)) {
+        stopForegroundCallNotifications();
+      }
+    }
     return START_NOT_STICKY;
   }
 
@@ -267,11 +333,13 @@ public class TGCallService extends Service implements
   public void updateOutputGainControlState () {
     AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
     boolean var;
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    if (am == null) {
+      var = false;
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       android.media.AudioDeviceInfo deviceInfo = am.getCommunicationDevice();
       var = deviceInfo == null || deviceInfo.getType() == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE;
     } else {
-      var = hasEarpiece() && am != null && !am.isSpeakerphoneOn() && !am.isBluetoothScoOn() && !isHeadsetPlugged;
+      var = hasEarpiece() && !am.isSpeakerphoneOn() && !am.isBluetoothScoOn() && !isHeadsetPlugged;
     }
     this.audioGainControlEnabled = var;
     this.echoCancellationStrength = isHeadsetPlugged || var ? 0 : 1;
@@ -383,15 +451,16 @@ public class TGCallService extends Service implements
     callInitialized = true;
     AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
     try {
-      if (cpuWakelock == null) {
-        cpuWakelock = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tgx:voip");
+      PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+      if (cpuWakelock == null && pm != null) {
+        cpuWakelock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tgx:voip");
         cpuWakelock.acquire();
       }
 
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 
       } else {
-        btAdapter = am.isBluetoothScoAvailableOffCall() ? BluetoothAdapter.getDefaultAdapter() : null;
+        btAdapter = am != null && am.isBluetoothScoAvailableOffCall() ? BluetoothAdapter.getDefaultAdapter() : null;
       }
 
       IntentFilter filter = new IntentFilter();
@@ -439,11 +508,15 @@ public class TGCallService extends Service implements
   private static int amChangeCounter;
 
   private void releaseAudioFocus () {
-    if (cpuWakelock == null) {
+    if (cpuWakelock != null && cpuWakelock.isHeld()) {
+      try {
+        cpuWakelock.release();
+      } catch (Throwable ignored) { }
+    }
+    final AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+    if (am == null) {
       return;
     }
-    cpuWakelock.release();
-    final AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
     boolean isBtHeadsetConnected = this.isBtHeadsetConnected;
     RunnableBool disconnectBt = Build.VERSION.SDK_INT < Build.VERSION_CODES.S && isBtHeadsetConnected ? (delayed) -> {
       am.stopBluetoothSco();
@@ -473,18 +546,17 @@ public class TGCallService extends Service implements
         }, 5000);
       }
     } catch (Throwable ignored) { }
-    if (haveAudioFocus) {
-      am.abandonAudioFocus(this);
-    }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      if (communicationDeviceChangedListener != null) {
-        am.removeOnCommunicationDeviceChangedListener((AudioManager.OnCommunicationDeviceChangedListener) communicationDeviceChangedListener);
+    try {
+      if (haveAudioFocus) {
+        am.abandonAudioFocus(this);
       }
-    }
-    am.unregisterMediaButtonEventReceiver(new ComponentName(this, VoIPMediaButtonReceiver.class));
-    if (haveAudioFocus) {
-      am.abandonAudioFocus(this);
-    }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (communicationDeviceChangedListener != null) {
+          am.removeOnCommunicationDeviceChangedListener((AudioManager.OnCommunicationDeviceChangedListener) communicationDeviceChangedListener);
+        }
+      }
+      am.unregisterMediaButtonEventReceiver(new ComponentName(this, VoIPMediaButtonReceiver.class));
+    } catch (Throwable ignored) { }
   }
 
   private void setCall (TdApi.Call call) {
@@ -597,6 +669,9 @@ public class TGCallService extends Service implements
     Log.d(Log.TAG_VOIP, "setAudioMode: %s", mode == CallSettings.SPEAKER_MODE_BLUETOOTH ? "SPEAKER_MODE_BLUETOOTH" : mode == CallSettings.SPEAKER_MODE_EARPIECE ? "SPEAKER_MODE_NONE" : mode == CallSettings.SPEAKER_MODE_SPEAKER_DEFAULT ? "SPEAKER_MODE_SPEAKER_DEFAULT" : Integer.toString(mode));
     lastAudioMode = mode;
     AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+    if (am == null) {
+      return;
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       android.media.AudioDeviceInfo selectedAudioDevice = null;
       Filter<android.media.AudioDeviceInfo> filter = null;
@@ -677,10 +752,14 @@ public class TGCallService extends Service implements
           }
         }
       }
-      if (selectedAudioDevice != null) {
-        am.setCommunicationDevice(selectedAudioDevice);
-      } else {
-        am.clearCommunicationDevice();
+      try {
+        if (selectedAudioDevice != null) {
+          am.setCommunicationDevice(selectedAudioDevice);
+        } else {
+          am.clearCommunicationDevice();
+        }
+      } catch (Throwable t) {
+        Log.e(Log.TAG_VOIP, "Error updating communication device", t);
       }
     } else {
       switch (mode) {
@@ -760,9 +839,10 @@ public class TGCallService extends Service implements
       } else if (newState == UI.State.RESUMED) {
         needShowIncomingNotification = true;
         cleanupChannels((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE));
-        U.stopForeground(this, true, TdlibNotificationManager.ID_INCOMING_CALL_NOTIFICATION);
-        incomingNotification = null;
+        stopForegroundCallNotifications();
       }
+    } else if (newState == UI.State.RESUMED && ongoingCallNotification != null) {
+      updateVideoForegroundType();
     }
   }
 
@@ -782,21 +862,26 @@ public class TGCallService extends Service implements
 
       Log.i(Log.TAG_VOIP, "Configuring device for call...");
 
-      am.setMode(AudioManager.MODE_IN_COMMUNICATION);
-      amChangeCounter++;
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-
-      } else {
-        am.setSpeakerphoneOn(false);
+      if (am != null) {
+        try {
+          am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+          amChangeCounter++;
+          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            am.setSpeakerphoneOn(false);
+          }
+          am.requestAudioFocus(this, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN);
+        } catch (Throwable t) {
+          Log.e(Log.TAG_VOIP, "Error configuring AudioManager for call", t);
+        }
       }
-      am.requestAudioFocus(this, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN);
       updateOutputGainControlState();
 
       SensorManager sm = (SensorManager) getSystemService(SENSOR_SERVICE);
-      Sensor proximity = sm.getDefaultSensor(Sensor.TYPE_PROXIMITY);
+      Sensor proximity = sm != null ? sm.getDefaultSensor(Sensor.TYPE_PROXIMITY) : null;
       try {
-        if (proximity != null) {
-          proximityWakelock = ((PowerManager) getSystemService(Context.POWER_SERVICE)).newWakeLock(PROXIMITY_SCREEN_OFF_WAKE_LOCK, "tgx:voip-proximity");
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (proximity != null && pm != null) {
+          proximityWakelock = pm.newWakeLock(PROXIMITY_SCREEN_OFF_WAKE_LOCK, "tgx:voip-proximity");
           sm.registerListener(this, proximity, SensorManager.SENSOR_DELAY_NORMAL);
         }
       } catch (Throwable t) {
@@ -807,16 +892,20 @@ public class TGCallService extends Service implements
 
       Log.i(Log.TAG_VOIP, "Unconfiguring device from call...");
 
-      am.setMode(AudioManager.MODE_NORMAL);
+      if (am != null) {
+        try {
+          am.setMode(AudioManager.MODE_NORMAL);
+        } catch (Throwable ignored) { }
+      }
       // Audio focus changed in the onDestroy
 
       SensorManager sm = (SensorManager) getSystemService(SENSOR_SERVICE);
-      Sensor proximity = sm.getDefaultSensor(Sensor.TYPE_PROXIMITY);
+      Sensor proximity = sm != null ? sm.getDefaultSensor(Sensor.TYPE_PROXIMITY) : null;
       if (proximity != null) {
-        sm.unregisterListener(this);
+        try { sm.unregisterListener(this); } catch (Throwable ignored) { }
       }
       if (proximityWakelock != null && proximityWakelock.isHeld()) {
-        proximityWakelock.release();
+        try { proximityWakelock.release(); } catch (Throwable ignored) { }
       }
     }
   }
@@ -865,8 +954,7 @@ public class TGCallService extends Service implements
 
   private void updateVideoForegroundType () {
     if (ongoingCallNotification != null) {
-      U.startForeground(
-        this,
+      startForegroundCallNotification(
         TdlibNotificationManager.ID_ONGOING_CALL_NOTIFICATION,
         ongoingCallNotification,
         isLocalVideoEnabled()
@@ -885,8 +973,7 @@ public class TGCallService extends Service implements
 
     if (!needNotification) {
       cleanupChannels((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE));
-      U.stopForeground(this, true, TdlibNotificationManager.ID_ONGOING_CALL_NOTIFICATION, TdlibNotificationManager.ID_INCOMING_CALL_NOTIFICATION);
-      incomingNotification = ongoingCallNotification = null;
+      stopForegroundCallNotifications();
       return;
     }
 
@@ -916,7 +1003,7 @@ public class TGCallService extends Service implements
       .setContentTitle(Lang.getString(R.string.OutgoingCall))
       .setContentText(TD.getUserName(user))
       .setSmallIcon(CALL_ICON_RES)
-      .setContentIntent(PendingIntent.getActivity(UI.getContext(), 0, Intents.valueOfCall(), PendingIntent.FLAG_ONE_SHOT | Intents.mutabilityFlags(false)));
+      .setContentIntent(PendingIntent.getActivity(this, 0, Intents.valueOfCall(), PendingIntent.FLAG_UPDATE_CURRENT | Intents.mutabilityFlags(false)));
     if (tdlib.context().isMultiUser()) {
       String shortName = tdlib.accountShortName();
       if (shortName != null) {
@@ -927,7 +1014,7 @@ public class TGCallService extends Service implements
       Intent endIntent = new Intent();
       Intents.secureIntent(endIntent, false);
       endIntent.setAction(Intents.ACTION_END_CALL);
-      builder.addAction(R.drawable.round_call_end_24_white, Lang.getString(R.string.VoipEndCall), PendingIntent.getBroadcast(this, 0, endIntent, Intents.mutabilityFlags(false)));
+      builder.addAction(R.drawable.round_call_end_24_white, Lang.getString(R.string.VoipEndCall), PendingIntent.getBroadcast(this, 0, endIntent, PendingIntent.FLAG_UPDATE_CURRENT | Intents.mutabilityFlags(false)));
       builder.setPriority(Notification.PRIORITY_MAX);
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
@@ -945,7 +1032,7 @@ public class TGCallService extends Service implements
     } else {
       ongoingCallNotification = builder.getNotification();
     }
-    U.startForeground(this, TdlibNotificationManager.ID_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, isLocalVideoEnabled());
+    startForegroundCallNotification(TdlibNotificationManager.ID_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, isLocalVideoEnabled());
   }
 
   // Sound
@@ -1019,7 +1106,7 @@ public class TGCallService extends Service implements
       .setContentTitle(Lang.getString(R.string.CallBrandingIncoming))
       .setContentText(TD.getUserName(user))
       .setSmallIcon(CALL_ICON_RES)
-      .setContentIntent(PendingIntent.getActivity(UI.getContext(), 0, Intents.valueOfCall(), PendingIntent.FLAG_ONE_SHOT | Intents.mutabilityFlags(false)));
+      .setContentIntent(PendingIntent.getActivity(this, 0, Intents.valueOfCall(), PendingIntent.FLAG_UPDATE_CURRENT | Intents.mutabilityFlags(false)));
     if (tdlib.context().isMultiUser()) {
       String shortName = tdlib.accountShortName();
       if (shortName != null) {
@@ -1035,7 +1122,7 @@ public class TGCallService extends Service implements
         endTitle = new SpannableString(endTitle);
         ((SpannableString) endTitle).setSpan(new ForegroundColorSpan(Theme.getColor(ColorId.circleButtonNegative)), 0, endTitle.length(), 0);
       }
-      builder.addAction(R.drawable.round_call_end_24_white, endTitle, PendingIntent.getBroadcast(this, 0, endIntent, PendingIntent.FLAG_ONE_SHOT | Intents.mutabilityFlags(false)));
+      builder.addAction(R.drawable.round_call_end_24_white, endTitle, PendingIntent.getBroadcast(this, 0, endIntent, PendingIntent.FLAG_UPDATE_CURRENT | Intents.mutabilityFlags(false)));
       Intent answerIntent = new Intent();
       Intents.secureIntent(answerIntent, false);
       answerIntent.setAction(Intents.ACTION_ANSWER_CALL);
@@ -1044,7 +1131,7 @@ public class TGCallService extends Service implements
         answerTitle = new SpannableString(answerTitle);
         ((SpannableString) answerTitle).setSpan(new ForegroundColorSpan(Theme.getColor(ColorId.circleButtonPositive)), 0, answerTitle.length(), 0);
       }
-      builder.addAction(R.drawable.round_call_24_white, answerTitle, PendingIntent.getBroadcast(this, 0, answerIntent, PendingIntent.FLAG_ONE_SHOT | Intents.mutabilityFlags(false)));
+      builder.addAction(R.drawable.round_call_24_white, answerTitle, PendingIntent.getBroadcast(this, 0, answerIntent, PendingIntent.FLAG_UPDATE_CURRENT | Intents.mutabilityFlags(false)));
       builder.setPriority(Notification.PRIORITY_MAX);
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
@@ -1054,7 +1141,7 @@ public class TGCallService extends Service implements
       builder.setColor(tdlib.accountColor());
       builder.setVibrate(new long[0]);
       builder.setCategory(Notification.CATEGORY_CALL);
-      builder.setFullScreenIntent(PendingIntent.getActivity(this, PendingIntent.FLAG_ONE_SHOT, Intents.valueOfCall(), Intents.mutabilityFlags(false)), true);
+      builder.setFullScreenIntent(PendingIntent.getActivity(this, 1, Intents.valueOfCall(), PendingIntent.FLAG_UPDATE_CURRENT | Intents.mutabilityFlags(false)), true);
     }
     Bitmap bitmap = user != null ? TdlibNotificationUtils.buildLargeIcon(tdlib, user.profilePhoto != null ? user.profilePhoto.small : null, tdlib.cache().userAccentColor(user), TD.getLetters(user), false, true) : null;
     if (bitmap != null) {
@@ -1065,17 +1152,24 @@ public class TGCallService extends Service implements
     } else {
       incomingNotification = builder.getNotification();
     }
-    U.startForeground(this, TdlibNotificationManager.ID_INCOMING_CALL_NOTIFICATION, incomingNotification);
+    startForegroundCallNotification(TdlibNotificationManager.ID_INCOMING_CALL_NOTIFICATION, incomingNotification, false);
     return true;
   }
 
   private void startRinging () {
     Log.i(Log.TAG_VOIP, "startRinging");
     TdlibManager.instance().player().pauseWithReason(TGPlayerController.PAUSE_REASON_TELEGRAM_CALL);
-    ringtonePlayer = new MediaPlayer();
-    ringtonePlayer.setOnPreparedListener(mediaPlayer -> ringtonePlayer.start());
-    ringtonePlayer.setLooping(true);
-    ringtonePlayer.setAudioStreamType(AudioManager.STREAM_RING);
+    final MediaPlayer player = new MediaPlayer();
+    ringtonePlayer = player;
+    player.setOnPreparedListener(mediaPlayer -> {
+      if (ringtonePlayer == mediaPlayer) {
+        try {
+          mediaPlayer.start();
+        } catch (Throwable ignored) { }
+      }
+    });
+    player.setLooping(true);
+    player.setAudioStreamType(AudioManager.STREAM_RING);
     try {
       String notificationUri = tdlib.notifications().getCallRingtone(ChatId.fromUserId(user.id));
       ringtonePlayer.setDataSource(this, Uri.parse(notificationUri));
@@ -1142,15 +1236,14 @@ public class TGCallService extends Service implements
 
   private void stopRinging () {
     cleanupChannels((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE));
-    U.stopForeground(this, true, TdlibNotificationManager.ID_ONGOING_CALL_NOTIFICATION, TdlibNotificationManager.ID_INCOMING_CALL_NOTIFICATION);
-    incomingNotification = ongoingCallNotification = null;
+    stopForegroundCallNotifications();
     if (ringtonePlayer != null) {
-      ringtonePlayer.stop();
-      ringtonePlayer.release();
+      try { ringtonePlayer.stop(); } catch (Throwable ignored) { }
+      try { ringtonePlayer.release(); } catch (Throwable ignored) { }
       ringtonePlayer = null;
     }
     if (vibrator != null) {
-      vibrator.cancel();
+      try { vibrator.cancel(); } catch (Throwable ignored) { }
       vibrator = null;
     }
   }
@@ -1198,6 +1291,10 @@ public class TGCallService extends Service implements
     }
 
     AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+    if (am == null) {
+      mHasEarpiece = Boolean.TRUE;
+      return true;
+    }
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       for (android.media.AudioDeviceInfo deviceInfo : am.getAvailableCommunicationDevices()) {
@@ -1235,15 +1332,19 @@ public class TGCallService extends Service implements
     if (this.isBtHeadsetConnected != isConnected) {
       this.isBtHeadsetConnected = isConnected;
       AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || am == null) {
 
       } else {
-        if (isConnected) {
-          Log.d(Log.TAG_VOIP, "AudioManager.startBluetoothSco()");
-          am.startBluetoothSco();
-        } else {
-          Log.d(Log.TAG_VOIP, "AudioManager.stopBluetoothSco()");
-          am.stopBluetoothSco();
+        try {
+          if (isConnected) {
+            Log.d(Log.TAG_VOIP, "AudioManager.startBluetoothSco()");
+            am.startBluetoothSco();
+          } else {
+            Log.d(Log.TAG_VOIP, "AudioManager.stopBluetoothSco()");
+            am.stopBluetoothSco();
+          }
+        } catch (Throwable t) {
+          Log.e(Log.TAG_VOIP, "Error updating Bluetooth SCO state", t);
         }
       }
       notifyAudioSettingsChanged();
@@ -1441,8 +1542,7 @@ public class TGCallService extends Service implements
       if (TD.isFinished(call)) {
         releaseTgCalls(tdlib, call);
         cleanupChannels((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE));
-        U.stopForeground(this, true, TdlibNotificationManager.ID_ONGOING_CALL_NOTIFICATION, TdlibNotificationManager.ID_INCOMING_CALL_NOTIFICATION);
-        incomingNotification = ongoingCallNotification = null;
+        stopForegroundCallNotifications();
         stopSelf();
       }
       return;

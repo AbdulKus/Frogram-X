@@ -94,11 +94,13 @@ public class CallManager implements GlobalCallListener {
         serviceCancellationSignal = null;
       }
       if (call != null) {
+        boolean startForeground = UI.getUiState() != UI.State.RESUMED;
         Intent intent = new Intent(UI.getAppContext(), TGCallService.class);
         intent.putExtra("account_id", tdlib.id());
         intent.putExtra("call_id", call.id);
+        intent.putExtra(TGCallService.EXTRA_STARTED_IN_FOREGROUND, startForeground);
         serviceCancellationSignal = new CancellationSignal();
-        UI.startService(intent, UI.getUiState() != UI.State.RESUMED, true, serviceCancellationSignal);
+        UI.startService(intent, startForeground, true, serviceCancellationSignal);
 
         navigateToCallController(currentCallTdlib, currentCall);
       }
@@ -257,9 +259,12 @@ debugCall id:long debug:string = Ok;
   private static final boolean CHECK_CONNECTION = true;
 
   private void showNeedMicAlert (boolean missingHardware) {
-    final Context context = UI.getContext();
-    AlertDialog.Builder b;
-    b = new AlertDialog.Builder(context, Theme.dialogTheme());
+    final BaseActivity activity = UI.getUiContext();
+    if (activity == null || activity.isFinishing() || UI.getUiState() != UI.State.RESUMED) {
+      UI.showToast(missingHardware ? R.string.MicrophoneMissing : R.string.MicrophonePermissionDesc, Toast.LENGTH_SHORT);
+      return;
+    }
+    AlertDialog.Builder b = new AlertDialog.Builder(activity, Theme.dialogTheme());
     b.setTitle(Lang.getString(R.string.MicrophonePermission));
     if (missingHardware) {
       b.setMessage(Lang.getString(R.string.MicrophoneMissing));
@@ -270,11 +275,13 @@ debugCall id:long debug:string = Ok;
     b.setNeutralButton(Lang.getString(R.string.Settings), (dialog, which) -> {
       Intent intent = new Intent();
       intent.setAction(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-      Uri uri = Uri.fromParts("package", context.getPackageName(), null);
+      Uri uri = Uri.fromParts("package", activity.getPackageName(), null);
       intent.setData(uri);
-      context.startActivity(intent);
+      activity.startActivity(intent);
     });
-    BaseActivity.modifyAlert(context, b.show(), null);
+    try {
+      BaseActivity.modifyAlert(activity, b.show(), null);
+    } catch (Throwable ignored) { }
   }
 
   public void acceptIncomingCall (Tdlib tdlib, int callId) {
@@ -289,7 +296,7 @@ debugCall id:long debug:string = Ok;
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
       if (UI.getAppContext().checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
         BaseActivity activity = UI.getUiContext();
-        if (activity != null) {
+        if (activity != null && !activity.isFinishing() && UI.getUiState() == UI.State.RESUMED) {
           activity.requestMicPermissionForCall((code, permissions, grantResults, grantCount) -> {
             if (grantCount == permissions.length) {
               if (makeCallContext != null) {
@@ -307,7 +314,7 @@ debugCall id:long debug:string = Ok;
             }
           });
         } else {
-          // context.startActivity(new Intent(context, VoIPPermissionActivity.class));
+          UI.showToast(R.string.MicrophonePermissionDesc, Toast.LENGTH_SHORT);
         }
         return false;
       }
@@ -497,29 +504,32 @@ debugCall id:long debug:string = Ok;
   }
 
   private boolean checkConnection (final Context context, final Tdlib tdlib) {
-    AlertDialog.Builder b = null;
     if (CHECK_CONNECTION && !tdlib.isConnected()) {
+      BaseActivity activity = context instanceof BaseActivity ? (BaseActivity) context : UI.getUiContext();
+      if (activity == null || activity.isFinishing() || UI.getUiState() != UI.State.RESUMED) {
+        UI.showToast(U.isAirplaneModeOn() ? R.string.VoipOfflineAirplaneTitle : R.string.VoipOfflineTitle, Toast.LENGTH_SHORT);
+        return false;
+      }
+      AlertDialog.Builder b;
       if (U.isAirplaneModeOn()) {
-        b = new AlertDialog.Builder(context, Theme.dialogTheme());
+        b = new AlertDialog.Builder(activity, Theme.dialogTheme());
         b.setTitle(Lang.getString(R.string.VoipOfflineAirplaneTitle));
         b.setMessage(Lang.getString(R.string.VoipOfflineAirplane));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
           b.setNeutralButton(Lang.getString(R.string.Settings), (dialog, which) -> {
             Intent i = new Intent(android.provider.Settings.ACTION_AIRPLANE_MODE_SETTINGS);
             i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(i);
+            activity.startActivity(i);
           });
         } else {
-          b.setNeutralButton(Lang.getString(R.string.AirplaneModeDisable), (dialog, which) -> android.provider.Settings.System.putInt(context.getContentResolver(), android.provider.Settings.System.AIRPLANE_MODE_ON, 0));
+          b.setNeutralButton(Lang.getString(R.string.AirplaneModeDisable), (dialog, which) -> android.provider.Settings.System.putInt(activity.getContentResolver(), android.provider.Settings.System.AIRPLANE_MODE_ON, 0));
         }
       } else {
-        b = new AlertDialog.Builder(context, Theme.dialogTheme());
+        b = new AlertDialog.Builder(activity, Theme.dialogTheme());
         b.setTitle(Lang.getString(R.string.VoipOfflineTitle));
         b.setMessage(Lang.getString(R.string.VoipOffline));
       }
-    }
-    if (b != null) {
-      try { BaseActivity.modifyAlert(context, b.show(), null); } catch (Throwable ignored) { }
+      try { BaseActivity.modifyAlert(activity, b.show(), null); } catch (Throwable ignored) { }
       return false;
     }
     return true;
@@ -532,7 +542,7 @@ debugCall id:long debug:string = Ok;
         return;
       }
       BaseActivity activity = UI.getUiContext();
-      if (pendingCall != null && pendingCall.isVideo && activity != null &&
+      if (pendingCall != null && pendingCall.isVideo && activity != null && !activity.isFinishing() && UI.getUiState() == UI.State.RESUMED &&
           activity.permissions().requestAccessCameraPermission(granted -> {
             if (granted) {
               acceptCall(context, tdlib, callId);

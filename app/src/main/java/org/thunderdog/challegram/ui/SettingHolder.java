@@ -257,6 +257,9 @@ public class SettingHolder extends RecyclerView.ViewHolder {
       case ListItem.TYPE_EMPTY_OFFSET_SMALL: {
         return Screen.dp(4f);
       }
+      case ListItem.TYPE_DRAWER_EMPTY: {
+        return Screen.dp(6f);
+      }
       case ListItem.TYPE_CHAT_SMALL:
       case ListItem.TYPE_CHAT_SMALL_SELECTABLE: {
         return Screen.dp(62f);

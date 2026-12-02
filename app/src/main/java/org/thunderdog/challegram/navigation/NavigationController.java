@@ -1032,15 +1032,16 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
     final boolean[] isDone = new boolean[1];
     Runnable onDone = () -> {
       setFactor(forward ? 0f : 1f);
-      glassTransition.finish();
       isDone[0] = true;
       if (forward) {
         removeFadeView();
         if (rebase != 0) {
           headerView.applyPreview(controller);
+          glassTransition.finish();
           processor.rebaseStack(controller, (rebase & MODE_ARG_SAVE_FIRST) == MODE_ARG_SAVE_FIRST);
         } else {
           headerView.applyPreview(getStack().getCurrent());
+          glassTransition.finish();
           processor.setNextAsCurrent();
           if (left != null && left.removeFromStackAfterForwardTransition() && getStack().getPrevious() == left) {
             processor.removeSilently(left);
@@ -1387,7 +1388,6 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
   private static final int FINISH_NAVIGATION_REBASE_SAVE_FIRST = 7;
 
   private void finishTransaction (int mode) {
-    glassTransition.finish();
     completeNextLayout();
 
     preventLayout();
@@ -1401,6 +1401,7 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
     switch (mode) {
       case FINISH_NAVIGATION: {
         headerView.applyPreview(current);
+        glassTransition.finish();
         if (current != null && current.usePopupMode()) {
           applyPopupMode(current);
         }
@@ -1410,6 +1411,7 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
       case FINISH_NAVIGATION_REBASE:
       case FINISH_NAVIGATION_REBASE_SAVE_FIRST: {
         headerView.applyPreview(current);
+        glassTransition.finish();
         if (current != null && current.usePopupMode()) {
           applyPopupMode(current);
         }
@@ -1418,6 +1420,7 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
       }
       case FINISH_PREVIEW: {
         headerView.clearPreview();
+        glassTransition.finish();
         final ViewController<?> previous = getStack().getCurrent();
         if (previous != null) {
           previous.onFocus();
@@ -1432,12 +1435,18 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
       }
       case FINISH_DRAWER_OPEN: {
         headerView.applyPreview(getStack().getCurrent());
+        glassTransition.finish();
         processor.setNextAsCurrent();
         break;
       }
       case FINISH_DRAWER_OPEN_CANCEL: {
         processor.cancelDrawerOpen();
         headerView.clearPreview();
+        glassTransition.finish();
+        break;
+      }
+      default: {
+        glassTransition.finish();
         break;
       }
     }

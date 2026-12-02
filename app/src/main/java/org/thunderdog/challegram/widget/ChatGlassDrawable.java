@@ -225,9 +225,18 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     canvas.restoreToCount(save);
   }
 
+  public boolean hasSample () {
+    return sample != null;
+  }
+
   public void drawNavigationChrome (Canvas canvas, RectF bounds, ChatGlassDrawable destination, float factor) {
+    drawNavigationChrome(canvas, bounds, destination, factor, 1f);
+  }
+
+  public void drawNavigationChrome (Canvas canvas, RectF bounds, ChatGlassDrawable destination, float factor, float alpha) {
+    if (alpha <= 0f) return;
     int color = ColorUtils.fromToArgb(surfaceColor(colorId), surfaceColor(destination.colorId), factor);
-    drawNavigationChrome(canvas, bounds, 1f, color, sample != null || destination.sample != null);
+    drawNavigationChrome(canvas, bounds, alpha, color, sample != null || destination.sample != null);
   }
 
   /** Render a cached backdrop into the shared shell without relayout or recapture. */

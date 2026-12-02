@@ -463,7 +463,35 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     if (id == R.id.menu_profile || id == R.id.menu_profile_private ||
       id == R.id.menu_profile_bot || id == R.id.menu_profile_secret ||
       id == R.id.menu_profile_manage) {
-      LinearLayout realMenu = new LinearLayout(context());
+      LinearLayout realMenu = new LinearLayout(context()) {
+        private View overlapTarget;
+
+        @Override
+        public boolean dispatchTouchEvent (MotionEvent ev) {
+          int action = ev.getActionMasked();
+          if (action == MotionEvent.ACTION_DOWN) {
+            overlapTarget = findNearestOverlappingChild(this, ev.getX());
+          }
+          if (overlapTarget != null) {
+            View target = overlapTarget;
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+              overlapTarget = null;
+            }
+            if (target.getParent() == this) {
+              float dx = getScrollX() - target.getLeft() - target.getTranslationX();
+              float dy = getScrollY() - target.getTop() - target.getTranslationY();
+              ev.offsetLocation(dx, dy);
+              boolean handled = target.dispatchTouchEvent(ev);
+              ev.offsetLocation(-dx, -dy);
+              if (handled) {
+                return true;
+              }
+            }
+            overlapTarget = null;
+          }
+          return super.dispatchTouchEvent(ev);
+        }
+      };
       realMenu.setOrientation(LinearLayout.HORIZONTAL);
       realMenu.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Lang.rtl() ? Gravity.LEFT : Gravity.RIGHT));
 
@@ -495,6 +523,11 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       HeaderButton moreButton = header.addMoreButton(realMenu, this, buttonColorId);
       if (id == R.id.menu_profile_manage) {
         moreButton.setVisibility(hasMoreItems() ? View.VISIBLE : View.INVISIBLE);
+      }
+      if (moreButton.getLayoutParams() instanceof LinearLayout.LayoutParams && hasVisiblePrecedingButton(realMenu, moreButton)) {
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) moreButton.getLayoutParams();
+        lp.setMarginStart(-Screen.dp(8f));
+        moreButton.setLayoutParams(lp);
       }
 
       LinearLayout transformedMenu = new LinearLayout(context());
@@ -2239,6 +2272,43 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     }
   }
 
+  private static boolean hasVisiblePrecedingButton (ViewGroup menu, View moreButton) {
+    for (int i = 0; i < menu.getChildCount(); i++) {
+      View child = menu.getChildAt(i);
+      if (child == moreButton) {
+        return false;
+      }
+      if (child.getVisibility() == View.VISIBLE) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static @Nullable View findNearestOverlappingChild (LinearLayout group, float x) {
+    View best = null;
+    float bestDistance = Float.MAX_VALUE;
+    int hitCount = 0;
+    for (int i = 0; i < group.getChildCount(); i++) {
+      View child = group.getChildAt(i);
+      if (child.getVisibility() != View.VISIBLE || child.getAlpha() <= 0f) {
+        continue;
+      }
+      float left = child.getLeft() + child.getTranslationX();
+      float right = child.getRight() + child.getTranslationX();
+      if (x >= left && x <= right) {
+        hitCount++;
+        float center = (left + right) * 0.5f;
+        float distance = Math.abs(x - center);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = child;
+        }
+      }
+    }
+    return hitCount > 1 ? best : null;
+  }
+
   private int calculateMenuWidth () {
     int totalWidth = isEditing() ? 0 : Screen.dp(49f);
     if (hasProfileCallButton()) {
@@ -2248,18 +2318,28 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       totalWidth += Screen.dp(StopwatchHeaderButton.WIDTH);
     }
     final int menuId = getMenuId();
+    boolean hasMore = true;
+    int moreMarginStart = 0;
     if (menuId == R.id.menu_profile || menuId == R.id.menu_profile_bot) {
       if (canManageChat())
         totalWidth += Screen.dp(49f);
       if (menuId == R.id.menu_profile && canAddAnyKindOfMembers())
         totalWidth += Screen.dp(49f);
+      if (totalWidth > 0) moreMarginStart = -Screen.dp(8f);
       totalWidth += Screen.dp(49f);
     } else if (menuId == R.id.menu_profile_manage) {
       if (hasMoreItems()) {
+        if (totalWidth > 0) moreMarginStart = -Screen.dp(8f);
         totalWidth += Screen.dp(49f);
+      } else {
+        hasMore = false;
       }
     } else {
+      if (totalWidth > 0) moreMarginStart = -Screen.dp(8f);
       totalWidth += Screen.dp(49f);
+    }
+    if (hasMore && moreMarginStart < 0) {
+      totalWidth = Math.max(0, totalWidth + moreMarginStart);
     }
     return totalWidth;
   }

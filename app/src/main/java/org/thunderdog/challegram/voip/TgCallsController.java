@@ -28,7 +28,7 @@ import org.webrtc.VideoSink;
 @SuppressWarnings("JavaJniMissingFunction")
 public class TgCallsController extends VoIPInstance {
   private final String version;
-  private long nativePtr;
+  private volatile long nativePtr;
   private boolean videoEnabled;
   private boolean frontCamera = true;
   public TgCallsController (@NonNull Tdlib tdlib, @NonNull TdApi.Call call, @NonNull CallConfiguration configuration, @NonNull CallOptions options, @NonNull ConnectionStateListener stateListener, String version) {
@@ -38,13 +38,6 @@ public class TgCallsController extends VoIPInstance {
     this.version = version;
     this.videoEnabled = configuration.isVideo;
     this.nativePtr = newInstance(version, configuration, options);
-  }
-
-  private long nativePtr () {
-    long ptr = nativePtr;
-    if (ptr == 0)
-      throw new IllegalStateException();
-    return ptr;
   }
 
   private native long newInstance (
@@ -89,27 +82,32 @@ public class TgCallsController extends VoIPInstance {
 
   @Override
   protected void handleAudioOutputGainControlEnabled (boolean isEnabled) {
-    updateAudioOutputGainControlEnabled(nativePtr(), isEnabled);
+    long ptr = nativePtr;
+    if (ptr != 0) updateAudioOutputGainControlEnabled(ptr, isEnabled);
   }
 
   @Override
   protected void handleEchoCancellationStrengthChange (int strength) {
-    updateEchoCancellationStrength(nativePtr(), strength);
+    long ptr = nativePtr;
+    if (ptr != 0) updateEchoCancellationStrength(ptr, strength);
   }
 
   @Override
   protected void handleMicDisabled (boolean isDisabled) {
-    updateMicrophoneDisabled(nativePtr(), isDisabled);
+    long ptr = nativePtr;
+    if (ptr != 0) updateMicrophoneDisabled(ptr, isDisabled);
   }
 
   @Override
   protected void handleNetworkTypeChange (@CallNetworkType int type) {
-    updateNetworkType(nativePtr(), type);
+    long ptr = nativePtr;
+    if (ptr != 0) updateNetworkType(ptr, type);
   }
 
   @Override
   public boolean supportsVideo () {
-    return nativePtr != 0 && nativeSupportsVideo(nativePtr());
+    long ptr = nativePtr;
+    return ptr != 0 && nativeSupportsVideo(ptr);
   }
 
   @Override
@@ -126,52 +124,63 @@ public class TgCallsController extends VoIPInstance {
   public void setVideoEnabled (boolean enabled) {
     if (videoEnabled != enabled) {
       videoEnabled = enabled;
-      nativeSetVideoEnabled(nativePtr(), enabled);
+      long ptr = nativePtr;
+      if (ptr != 0) nativeSetVideoEnabled(ptr, enabled);
     }
   }
 
   @Override
   public void setVideoPaused (boolean paused) {
-    nativeSetVideoPaused(nativePtr(), paused);
+    long ptr = nativePtr;
+    if (ptr != 0) nativeSetVideoPaused(ptr, paused);
   }
 
   @Override
   public void switchCamera () {
     frontCamera = !frontCamera;
-    nativeSwitchCamera(nativePtr());
+    long ptr = nativePtr;
+    if (ptr != 0) nativeSwitchCamera(ptr);
   }
 
   @Override
   public void setVideoSinks (@Nullable VideoSink localSink, @Nullable VideoSink remoteSink) {
-    nativeSetLocalVideoOutput(nativePtr(), localSink);
-    nativeSetRemoteVideoOutput(nativePtr(), remoteSink);
+    long ptr = nativePtr;
+    if (ptr != 0) {
+      nativeSetLocalVideoOutput(ptr, localSink);
+      nativeSetRemoteVideoOutput(ptr, remoteSink);
+    }
   }
 
   @Override
   public long getConnectionId () {
-    return preferredConnectionId(nativePtr());
+    long ptr = nativePtr;
+    return ptr != 0 ? preferredConnectionId(ptr) : 0L;
   }
 
   @Nullable
   public String getLastError () {
-    return lastError(nativePtr());
+    long ptr = nativePtr;
+    return ptr != 0 ? lastError(ptr) : null;
   }
 
   @Override
   public CharSequence collectDebugLog () {
-    return debugLog(nativePtr());
+    long ptr = nativePtr;
+    return ptr != 0 ? debugLog(ptr) : "";
   }
 
   @Override
   public void getNetworkStats (NetworkStats out) {
-    fetchNetworkStats(nativePtr(), out);
+    long ptr = nativePtr;
+    if (ptr != 0) fetchNetworkStats(ptr, out);
   }
 
   @Override
   public void performDestroy () {
-    if (nativePtr != 0) {
-      destroyInstance(nativePtr);
+    long ptr = nativePtr;
+    if (ptr != 0) {
       nativePtr = 0;
+      destroyInstance(ptr);
     }
   }
 
@@ -195,6 +204,7 @@ public class TgCallsController extends VoIPInstance {
 
   @Override
   public void handleIncomingSignalingData (byte[] buffer) {
-    processIncomingSignalingData(nativePtr(), buffer);
+    long ptr = nativePtr;
+    if (ptr != 0) processIncomingSignalingData(ptr, buffer);
   }
 }

@@ -19,7 +19,7 @@ import me.vkryl.core.StringUtils;
 public final class VoIPController extends VoIPInstance {
   public static final int PEER_CAP_GROUP_CALLS = 1;
 
-  private long nativeInst;
+  private volatile long nativeInst;
 
   public VoIPController (
     @NonNull Tdlib tdlib,
@@ -33,13 +33,13 @@ public final class VoIPController extends VoIPInstance {
   }
 
   public void start () {
-    ensureNativeInstance();
-    nativeStart(nativeInst);
+    long inst = nativeInst;
+    if (inst != 0) nativeStart(inst);
   }
 
   public void connect () {
-    ensureNativeInstance();
-    nativeConnect(nativeInst);
+    long inst = nativeInst;
+    if (inst != 0) nativeConnect(inst);
   }
 
   public void setRemoteEndpoints (TdApi.CallServer[] endpoints, boolean allowP2p, boolean tcp, int connectionMaxLayer) {
@@ -71,8 +71,10 @@ public final class VoIPController extends VoIPInstance {
       if (endpoints.length == 0)
         throw new IllegalArgumentException("no CallServerTypeTelegramReflector found");
     }
-    ensureNativeInstance();
-    nativeSetRemoteEndpoints(nativeInst, endpoints, allowP2p, tcp, connectionMaxLayer);
+    long inst = nativeInst;
+    if (inst != 0) {
+      nativeSetRemoteEndpoints(inst, endpoints, allowP2p, tcp, connectionMaxLayer);
+    }
   }
 
   private static boolean isSystemAcousticEchoCancelerAvailable () {
@@ -92,8 +94,9 @@ public final class VoIPController extends VoIPInstance {
   }
 
   private void setConfiguration (CallConfiguration configuration) {
-    ensureNativeInstance();
-    nativeSetConfig(nativeInst,
+    long inst = nativeInst;
+    if (inst == 0) return;
+    nativeSetConfig(inst,
       configuration.packetTimeoutMs,
       configuration.connectTimeoutMs,
       configuration.dataSavingOption,
@@ -136,8 +139,10 @@ public final class VoIPController extends VoIPInstance {
     if (key.length != 256) {
       throw new IllegalArgumentException("key length must be exactly 256 bytes but is "+key.length);
     }
-    ensureNativeInstance();
-    nativeSetEncryptionKey(nativeInst, key, isOutgoing);
+    long inst = nativeInst;
+    if (inst != 0) {
+      nativeSetEncryptionKey(inst, key, isOutgoing);
+    }
   }
 
   public static void setNativeBufferSize (int size) {
@@ -145,9 +150,11 @@ public final class VoIPController extends VoIPInstance {
   }
 
   public void release () {
-    ensureNativeInstance();
-    nativeRelease(nativeInst);
-    nativeInst = 0;
+    long inst = nativeInst;
+    if (inst != 0) {
+      nativeInst = 0;
+      nativeRelease(inst);
+    }
   }
 
   @Override
@@ -157,14 +164,8 @@ public final class VoIPController extends VoIPInstance {
 
   @Override
   public CharSequence collectDebugLog () {
-    ensureNativeInstance();
-    return nativeGetDebugString(nativeInst);
-  }
-
-  private void ensureNativeInstance () {
-    if (nativeInst == 0) {
-      throw new IllegalStateException("Native instance is not valid");
-    }
+    long inst = nativeInst;
+    return inst != 0 ? nativeGetDebugString(inst) : "";
   }
 
   // called from native code
@@ -187,24 +188,24 @@ public final class VoIPController extends VoIPInstance {
 
   @Override
   protected void handleNetworkTypeChange (@CallNetworkType int type) {
-    ensureNativeInstance();
-    nativeSetNetworkType(nativeInst, type);
+    long inst = nativeInst;
+    if (inst != 0) nativeSetNetworkType(inst, type);
   }
 
   @Override
   public void handleMicDisabled (boolean isDisabled) {
-    ensureNativeInstance();
-    nativeSetMicMute(nativeInst, isDisabled);
+    long inst = nativeInst;
+    if (inst != 0) nativeSetMicMute(inst, isDisabled);
   }
 
   public void debugCtl (int request, int param) {
-    ensureNativeInstance();
-    nativeDebugCtl(nativeInst, request, param);
+    long inst = nativeInst;
+    if (inst != 0) nativeDebugCtl(inst, request, param);
   }
 
   public long getPreferredRelayID () {
-    ensureNativeInstance();
-    return nativeGetPreferredRelayID(nativeInst);
+    long inst = nativeInst;
+    return inst != 0 ? nativeGetPreferredRelayID(inst) : 0L;
   }
 
   @Override
@@ -213,15 +214,15 @@ public final class VoIPController extends VoIPInstance {
   }
 
   public int getLastError () {
-    ensureNativeInstance();
-    return nativeGetLastError(nativeInst);
+    long inst = nativeInst;
+    return inst != 0 ? nativeGetLastError(inst) : 0;
   }
 
   public void getNetworkStats (NetworkStats stats) {
     if(stats == null)
       throw new NullPointerException("You're not supposed to pass null here");
-    ensureNativeInstance();
-    nativeGetStats(nativeInst, stats);
+    long inst = nativeInst;
+    if (inst != 0) nativeGetStats(inst, stats);
   }
 
   @Override
@@ -244,26 +245,26 @@ public final class VoIPController extends VoIPInstance {
   }
 
   public String getDebugLog () {
-    ensureNativeInstance();
-    return nativeGetDebugLog(nativeInst);
+    long inst = nativeInst;
+    return inst != 0 ? nativeGetDebugLog(inst) : "";
   }
 
   public void setProxy (String address, int port, String username, String password) {
-    ensureNativeInstance();
     if (address == null)
       throw new NullPointerException("address can't be null");
-    nativeSetProxy(nativeInst, address, port, username, password);
+    long inst = nativeInst;
+    if (inst != 0) nativeSetProxy(inst, address, port, username, password);
   }
 
   @Override
   public void handleAudioOutputGainControlEnabled (boolean enabled) {
-    ensureNativeInstance();
-    nativeSetAudioOutputGainControlEnabled(nativeInst, enabled);
+    long inst = nativeInst;
+    if (inst != 0) nativeSetAudioOutputGainControlEnabled(inst, enabled);
   }
 
   public int getPeerCapabilities () {
-    ensureNativeInstance();
-    return nativeGetPeerCapabilities(nativeInst);
+    long inst = nativeInst;
+    return inst != 0 ? nativeGetPeerCapabilities(inst) : 0;
   }
 
   public void sendGroupCallKey (byte[] key) {
@@ -271,24 +272,24 @@ public final class VoIPController extends VoIPInstance {
       throw new NullPointerException("key can not be null");
     if (key.length != 256)
       throw new IllegalArgumentException("key must be 256 bytes long, got "+key.length);
-    ensureNativeInstance();
-    nativeSendGroupCallKey(nativeInst, key);
+    long inst = nativeInst;
+    if (inst != 0) nativeSendGroupCallKey(inst, key);
   }
 
   public void requestCallUpgrade () {
-    ensureNativeInstance();
-    nativeRequestCallUpgrade(nativeInst);
+    long inst = nativeInst;
+    if (inst != 0) nativeRequestCallUpgrade(inst);
   }
 
   @Override
   public void handleEchoCancellationStrengthChange (int strength) {
-    ensureNativeInstance();
-    nativeSetEchoCancellationStrength(nativeInst, strength);
+    long inst = nativeInst;
+    if (inst != 0) nativeSetEchoCancellationStrength(inst, strength);
   }
 
   public boolean needRate () {
-    ensureNativeInstance();
-    return nativeNeedRate(nativeInst);
+    long inst = nativeInst;
+    return inst != 0 && nativeNeedRate(inst);
   }
 
   private native long nativeInit (String persistentStateFile);

@@ -190,7 +190,7 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
     }
 
     private void drawHeaderBacking (Canvas canvas, float bottom) {
-      if (!sharedHeader) return;
+      if (!sharedHeader || page instanceof org.thunderdog.challegram.navigation.GlassPageContent) return;
       // Reserved page content starts below the header. While it slides in, its
       // status area otherwise exposes the black window beyond the outgoing page.
       canvas.drawRect(page.getTranslationX(), 0, page.getTranslationX() + page.getWidth(), bottom,
@@ -275,6 +275,7 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
   private final Path clip = new Path();
   private final Paint status = new Paint(Paint.ANTI_ALIAS_FLAG);
   private Scene from, to;
+  private ViewController<?> fromController, toController;
   private boolean forward;
   private float progress;
   private boolean prepared;
@@ -296,6 +297,8 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
     if (leftScene == null || rightScene == null) return;
     from = forward ? leftScene : rightScene;
     to = forward ? rightScene : leftScene;
+    fromController = forward ? left : right;
+    toController = forward ? right : left;
     this.forward = forward;
     progress = 0f;
     prepared = false;
@@ -354,6 +357,8 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
       try {
         if (!from.prepare(this) || !to.prepare(this)) return true;
         prepared = true;
+        if (!from.glass.hasSample()) from.refreshBackdrop();
+        if (!to.glass.hasSample()) to.refreshBackdrop();
         lastBackdropUpdate = SystemClock.uptimeMillis();
         geometry = new GlassNavigationMotion.Geometry(from.bounds.bottom, to.bounds.bottom);
       } catch (RuntimeException | OutOfMemoryError error) {
@@ -370,7 +375,7 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
       from.captureForeground(this, outgoing, outgoing);
       to.captureForeground(this, geometry.incoming(progress), GlassNavigationMotion.incomingBottom(progress));
       long now = SystemClock.uptimeMillis();
-      if (now - lastBackdropUpdate >= 96L || progress == 1f) {
+      if (now - lastBackdropUpdate >= 96L || progress == 1f || !from.glass.hasSample() || !to.glass.hasSample()) {
         from.refreshBackdrop();
         to.refreshBackdrop();
         lastBackdropUpdate = now;
@@ -405,18 +410,37 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
     float factor = GlassNavigationMotion.geometry(progress);
     from.drawHeaderBacking(canvas, shell.top);
     to.drawHeaderBacking(canvas, shell.top);
-    int save = canvas.save();
+    boolean fromOccluded = fromController != null && fromController.isHeaderBackgroundOccludedForTransition();
+    boolean toOccluded = toController != null && toController.isHeaderBackgroundOccludedForTransition();
+    if (sharedAccountTransition && fromOccluded != toOccluded) {
+      ViewController<?> activeHeader = forward ? fromController : toController;
+      if (activeHeader != null && activeHeader.isHeaderBackgroundOccludedForTransition()) {
+        fromOccluded = true;
+        toOccluded = true;
+      }
+    }
+    float occluded = blend(fromOccluded ? 1f : 0f, toOccluded ? 1f : 0f, factor);
+    float chromeAlpha = Math.max(0f, Math.min(1f, 1f - occluded));
+    int save;
     clip.reset();
     clip.addRoundRect(shell, Screen.dp(26f), Screen.dp(26f), Path.Direction.CW);
-    canvas.clipPath(clip);
-    drawBackdrops(canvas, shell, false);
-    canvas.restoreToCount(save);
-    // Chrome clips its fill itself and paints the full stroke outside that clip,
-    // just like the settled drawable. An outer clip would cut the stroke in half.
-    from.glass.drawNavigationChrome(canvas, shell, to.glass, factor);
-    // Settled surfaces draw their background first, then this status fade in
-    // View.onDraw. Keep that same order where the fade overlaps the glass.
-    canvas.drawRect(0, 0, getWidth(), org.thunderdog.challegram.util.StatusBarScrim.height(header.getEffectiveTopOffset()), status);
+    if (chromeAlpha > 0f) {
+      save = canvas.save();
+      canvas.clipPath(clip);
+      if (chromeAlpha < 1f) {
+        canvas.saveLayerAlpha(shell, Math.round(chromeAlpha * 255f));
+      }
+      drawBackdrops(canvas, shell, false);
+      canvas.restoreToCount(save);
+      // Chrome clips its fill itself and paints the full stroke outside that clip,
+      // just like the settled drawable. An outer clip would cut the stroke in half.
+      from.glass.drawNavigationChrome(canvas, shell, to.glass, factor, chromeAlpha);
+      // Settled surfaces draw their background first, then this status fade in
+      // View.onDraw. Keep that same order where the fade overlaps the glass.
+      status.setAlpha(Math.round(255f * chromeAlpha));
+      canvas.drawRect(0, 0, getWidth(), org.thunderdog.challegram.util.StatusBarScrim.height(header.getEffectiveTopOffset()), status);
+      status.setAlpha(255);
+    }
     float outgoing = GlassNavigationMotion.outgoing(progress);
     float incoming = geometry.incoming(progress);
     if (outgoing > 0f || incoming > 0f) {
@@ -478,6 +502,7 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
     if (from != null) from.restore();
     if (to != null) to.restore();
     from = to = null;
+    fromController = toController = null;
     prepared = false;
     sharedAccountTransition = false;
     geometry = null;

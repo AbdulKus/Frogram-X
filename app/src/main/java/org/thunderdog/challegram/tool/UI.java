@@ -18,6 +18,7 @@ import android.Manifest;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
@@ -176,9 +177,10 @@ public class UI {
 
   public static boolean startService (Intent intent, boolean isForeground, boolean forcePermissionRequest, @Nullable CancellationSignal signal) {
     if (isForeground) {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+          ContextCompat.checkSelfPermission(getAppContext(), Manifest.permission.FOREGROUND_SERVICE) != PackageManager.PERMISSION_GRANTED) {
         BaseActivity activity = getUiContext();
-        if (activity != null) {
+        if (activity != null && getUiState() == State.RESUMED && !activity.isFinishing()) {
           activity.requestCustomPermissions(new String[] {Manifest.permission.FOREGROUND_SERVICE}, (code, permissions, grantResults, grantCount) -> {
             if (signal == null || !signal.isCanceled()) {
               startServiceImpl(activity, intent, true);
@@ -186,16 +188,15 @@ public class UI {
           });
           return true;
         } else {
-          Log.e("Cannot start foreground service, because activity not found.");
+          Log.w("FOREGROUND_SERVICE permission check falling back to direct start, uiState:%d", getUiState());
         }
       }
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        return startServiceImpl(getContext(), intent, true);
-      }
+      return startServiceImpl(getAppContext(), intent, true);
     }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && forcePermissionRequest) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && forcePermissionRequest &&
+        ContextCompat.checkSelfPermission(getAppContext(), Manifest.permission.FOREGROUND_SERVICE) != PackageManager.PERMISSION_GRANTED) {
       BaseActivity activity = getUiContext();
-      if (activity != null) {
+      if (activity != null && getUiState() == State.RESUMED && !activity.isFinishing()) {
         activity.requestCustomPermissions(new String[] {Manifest.permission.FOREGROUND_SERVICE}, (code, permissions, grantResults, grantCount) -> {
           if (signal == null || !signal.isCanceled()) {
             startServiceImpl(activity, intent, false);
@@ -203,10 +204,10 @@ public class UI {
         });
         return true;
       } else {
-        Log.e("Cannot request foreground service permission, because activity not found.");
+        Log.e("Cannot request foreground service permission, because activity not resumed.");
       }
     }
-    return startServiceImpl(getContext(), intent, false);
+    return startServiceImpl(getAppContext(), intent, false);
   }
 
   private static long lastResumeTime;

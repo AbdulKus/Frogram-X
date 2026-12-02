@@ -14,6 +14,7 @@
  */
 package org.thunderdog.challegram;
 
+import android.Manifest;
 import android.animation.ValueAnimator;
 import android.app.Notification;
 import android.app.NotificationManager;
@@ -80,6 +81,7 @@ import android.widget.Toast;
 import androidx.annotation.CheckResult;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.core.os.EnvironmentCompat;
 import androidx.exifinterface.media.ExifInterface;
 import androidx.media3.common.C;
@@ -469,17 +471,27 @@ public class U {
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       switch (notificationId) {
-        case TdlibNotificationManager.ID_ONGOING_CALL_NOTIFICATION:
         case TdlibNotificationManager.ID_INCOMING_CALL_NOTIFICATION: {
-          int knownType = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL;
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            knownType |= android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+          // Incoming ringing notifications must not request microphone/camera FGS types,
+          // which Android 14+ rejects when started from the background.
+          int safeType = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            | android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
+          startForegroundWithFallback(service, notificationId, notification, safeType, safeType);
+          return;
+        }
+        case TdlibNotificationManager.ID_ONGOING_CALL_NOTIFICATION: {
+          int safeType = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            | android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
+          int desiredType = safeType;
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+              ContextCompat.checkSelfPermission(service, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            desiredType |= android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
           }
-          if (useCamera) {
-            knownType |= android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+          if (useCamera &&
+              ContextCompat.checkSelfPermission(service, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            desiredType |= android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
           }
-          knownType |= android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
-          service.startForeground(notificationId, notification, knownType);
+          startForegroundWithFallback(service, notificationId, notification, desiredType, safeType);
           return;
         }
         case TdlibNotificationManager.ID_MUSIC:
@@ -492,6 +504,48 @@ public class U {
       }
     }
     service.startForeground(notificationId, notification);
+  }
+
+  private static void startForegroundWithFallback (Service service, int notificationId, Notification notification, int desiredType, int fallbackType) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      service.startForeground(notificationId, notification);
+      return;
+    }
+    try {
+      service.startForeground(notificationId, notification, desiredType);
+      return;
+    } catch (SecurityException e) {
+      Log.w("Foreground service type %d rejected, trying safe type %d", e, desiredType, fallbackType);
+    } catch (RuntimeException e) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e instanceof android.app.ForegroundServiceStartNotAllowedException) {
+        Log.w("Foreground service start not allowed for type %d", e, desiredType);
+        return;
+      }
+      throw e;
+    }
+    if (fallbackType != desiredType) {
+      try {
+        service.startForeground(notificationId, notification, fallbackType);
+        return;
+      } catch (SecurityException e) {
+        Log.w("Fallback foreground service type %d rejected, trying mediaPlayback", e, fallbackType);
+      } catch (RuntimeException e) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e instanceof android.app.ForegroundServiceStartNotAllowedException) {
+          Log.w("Fallback foreground service start not allowed", e);
+          return;
+        }
+        throw e;
+      }
+    }
+    try {
+      service.startForeground(notificationId, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+    } catch (RuntimeException e) {
+      if (e instanceof SecurityException || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e instanceof android.app.ForegroundServiceStartNotAllowedException)) {
+        Log.e("Unable to start foreground service even with fallback", e);
+      } else {
+        throw e;
+      }
+    }
   }
 
   public static void stopForeground (Service service, boolean removeNotification, int... notificationIds) {

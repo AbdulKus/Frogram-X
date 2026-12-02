@@ -365,12 +365,10 @@ public class DrawerItemView extends BaseView implements FactorAnimator.Target, A
     }
 
     if (cardDivider) {
-      int startInset = Screen.dp(64f);
-      int endInset = Screen.dp(20f);
-      int left = rtl ? endInset : startInset;
-      int right = viewWidth - (rtl ? startInset : endInset);
-      if (right > left) {
-        c.drawRect(left, 0, right, Math.max(1, Screen.dp(.5f)), Paints.fillingPaint(ColorUtils.alphaColor(.10f, Theme.getColor(ColorId.glassText))));
+      int inset = (Screen.dp(64f) + Screen.dp(20f)) / 2;
+      int right = viewWidth - inset;
+      if (right > inset) {
+        c.drawRect(inset, 0, right, Math.max(1, Screen.dp(.5f)), Paints.fillingPaint(ColorUtils.alphaColor(.10f, Theme.getColor(ColorId.glassText))));
       }
     }
   }

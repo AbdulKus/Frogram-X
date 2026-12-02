@@ -31,6 +31,7 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
   private View animatingGroupHeader;
   private float animatingGroupBottom;
   private final RectF animatingGroupRect = new RectF();
+  private final java.util.WeakHashMap<View, Rect> cachedOffsets = new java.util.WeakHashMap<>();
 
   public void setAnimatingGroup (View header, float bottom) {
     this.animatingGroupHeader = header;
@@ -58,17 +59,19 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
       if (list.getAdapter() instanceof SettingsAdapter && list.getLayoutManager() instanceof LinearLayoutManager &&
           ((LinearLayoutManager) list.getLayoutManager()).getOrientation() == RecyclerView.VERTICAL && list.getSettingsCards() == null) {
         SettingsAdapter adapter = (SettingsAdapter) list.getAdapter();
+        boolean topClearance = list.hasSettingsCardTopClearance();
         adapter.setCardStyle();
+        adapter.setCardTopClearance(topClearance);
         SettingsCards cards = new SettingsCards(adapter);
         list.setSettingsCards(cards);
         list.addItemDecoration(cards);
-        if (list.hasSettingsCardTopClearance() && (adapter.getItems().isEmpty() || adapter.getItemViewType(0) != ListItem.TYPE_EMPTY_OFFSET) && list.getPaddingTop() < Screen.dp(GlassStyle.PAGE_CLEARANCE_DP)) {
+        if (topClearance && (adapter.getItems().isEmpty() || adapter.getItemViewType(0) != ListItem.TYPE_EMPTY_OFFSET) && list.getPaddingTop() < Screen.dp(GlassStyle.PAGE_CLEARANCE_DP)) {
           list.setPadding(list.getPaddingLeft(), Screen.dp(GlassStyle.PAGE_CLEARANCE_DP), list.getPaddingRight(), list.getPaddingBottom());
         }
         for (int i = 0; i < list.getChildCount(); i++) {
           View child = list.getChildAt(i);
           int position = list.getChildAdapterPosition(child);
-          if (position >= 0 && position < adapter.getItemCount()) applyRow(child, adapter.getItemViewType(position));
+          if (position >= 0 && position < adapter.getItemCount()) applyRow(adapter, child, position, adapter.getItemViewType(position), topClearance);
         }
       }
       return; // Nested carousels manage their own cards and widths.
@@ -171,7 +174,70 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
       (rowAt(position) || isSeparator(adapter.getItemViewType(position)) && (rowAt(position - 1) || rowAt(position + 1)));
   }
 
+  private static boolean isCollapsibleTopSpacer (int type) {
+    switch (type) {
+      case ListItem.TYPE_SHADOW_TOP:
+      case ListItem.TYPE_SHADOW_BOTTOM:
+      case ListItem.TYPE_EMPTY_OFFSET_SMALL:
+      case ListItem.TYPE_EMPTY_OFFSET_NO_HEAD:
+      case ListItem.TYPE_DRAWER_EMPTY:
+        return true;
+    }
+    return false;
+  }
+
+  private static boolean isLeadingItemOrSpacer (SettingsAdapter adapter, int position, boolean expectSpacer) {
+    if (adapter == null || position < 0 || position >= adapter.getItemCount()) return false;
+    for (int i = 0; i < position; i++) {
+      int prevType = adapter.getItemViewType(i);
+      if (prevType != ListItem.TYPE_EMPTY_OFFSET && !isCollapsibleTopSpacer(prevType)) return false;
+    }
+    return !expectSpacer || isCollapsibleTopSpacer(adapter.getItemViewType(position));
+  }
+
+  private static boolean isCardOffsetType (int type) {
+    if (isRow(type) || isSeparator(type)) return true;
+    switch (type) {
+      case ListItem.TYPE_HEADER:
+      case ListItem.TYPE_HEADER_PADDED:
+      case ListItem.TYPE_HEADER_MULTILINE:
+      case ListItem.TYPE_DESCRIPTION:
+      case ListItem.TYPE_DESCRIPTION_SMALL:
+      case ListItem.TYPE_DESCRIPTION_CENTERED:
+        return true;
+    }
+    return false;
+  }
+
   public static void applyRow (View view, int type) {
+    applyRow(null, view, -1, type, false);
+  }
+
+  public static void applyRow (SettingsAdapter adapter, View view, int position, int type, boolean topClearance) {
+    if (isCollapsibleTopSpacer(type)) {
+      boolean collapse = topClearance && isLeadingItemOrSpacer(adapter, position, true);
+      int height = collapse ? 0 : org.thunderdog.challegram.ui.SettingHolder.measureHeightForType(type);
+      ViewGroup.LayoutParams lp = view.getLayoutParams();
+      if (lp != null && lp.height != height) {
+        lp.height = height;
+        view.setLayoutParams(lp);
+      }
+      return;
+    }
+    if (type == ListItem.TYPE_HEADER_PADDED && view instanceof android.widget.TextView) {
+      boolean collapseTopPad = topClearance && isLeadingItemOrSpacer(adapter, position, false);
+      int targetPadTop = collapseTopPad ? 0 : Screen.dp(4f);
+      if (view.getPaddingTop() != targetPadTop) {
+        view.setPadding(view.getPaddingLeft(), targetPadTop, view.getPaddingRight(), view.getPaddingBottom());
+      }
+      int targetHeight = Screen.dp(32f) + targetPadTop;
+      ViewGroup.LayoutParams lp = view.getLayoutParams();
+      if (lp != null && lp.height != targetHeight) {
+        lp.height = targetHeight;
+        view.setLayoutParams(lp);
+      }
+      return;
+    }
     if (type == ListItem.TYPE_EMPTY_OFFSET) { view.setBackground(null); return; }
     if (view instanceof SeparatorView) { ((SeparatorView) view).setCardStyle(); return; }
     if (!isRow(type)) return;
@@ -221,6 +287,18 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
 
   @Override public void getItemOffsets (@NonNull Rect out, @NonNull View view, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
     int position = parent.getChildAdapterPosition(view);
+    if (position == RecyclerView.NO_POSITION) {
+      Rect cached = cachedOffsets.get(view);
+      if (cached != null) {
+        out.set(cached);
+        return;
+      }
+      RecyclerView.ViewHolder holder = parent.getChildViewHolder(view);
+      if (holder != null && isCardOffsetType(holder.getItemViewType())) {
+        out.left = out.right = Screen.dp(GlassStyle.SIDE_DP);
+      }
+      return;
+    }
     if (reactionTile(position) && parent.getLayoutManager() instanceof androidx.recyclerview.widget.GridLayoutManager) {
       androidx.recyclerview.widget.GridLayoutManager grid = (androidx.recyclerview.widget.GridLayoutManager) parent.getLayoutManager();
       int count = grid.getSpanCount();
@@ -230,10 +308,9 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
       out.right = (column + 1) * gap / count;
       if (parent.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) { int left = out.left; out.left = out.right; out.right = left; }
       out.top = out.bottom = Screen.dp(4f);
-      return;
-    }
-    if (partAt(position)) out.left = out.right = Screen.dp(GlassStyle.SIDE_DP);
-    else if (position >= 0 && position < adapter.getItemCount()) {
+    } else if (partAt(position)) {
+      out.left = out.right = Screen.dp(GlassStyle.SIDE_DP);
+    } else if (position < adapter.getItemCount()) {
       switch (adapter.getItemViewType(position)) {
         case ListItem.TYPE_HEADER:
         case ListItem.TYPE_HEADER_PADDED:
@@ -242,12 +319,20 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
         case ListItem.TYPE_DESCRIPTION_SMALL:
         case ListItem.TYPE_DESCRIPTION_CENTERED:
           out.left = out.right = Screen.dp(GlassStyle.SIDE_DP);
+          break;
       }
+    }
+    Rect cached = cachedOffsets.get(view);
+    if (cached == null) {
+      cachedOffsets.put(view, new Rect(out));
+    } else {
+      cached.set(out);
     }
   }
 
   /** Called by both the screen renderer and software backdrop capture. */
   public boolean clipChild (Canvas canvas, View view, RecyclerView parent) {
+    if (view.getHeight() <= 0) return false;
     int position = parent.getChildAdapterPosition(view);
     if (position < 0 || position >= adapter.getItemCount()) return true;
     int type = adapter.getItemViewType(position);

@@ -49,6 +49,10 @@ public class CustomRecyclerView extends RecyclerView implements Animated {
     try { return settingsCards.clipChild(canvas, child, this) && super.drawChild(canvas, child, time); }
     finally { canvas.restoreToCount(save); }
   }
+
+  public final boolean drawChildUnclipped (android.graphics.Canvas canvas, View child, long time) {
+    return super.drawChild(canvas, child, time);
+  }
   private Runnable backdropInvalidationListener;
   private java.util.function.Consumer<View> backdropRegionInvalidationListener;
   private boolean capturingGlass;

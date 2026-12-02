@@ -136,8 +136,10 @@ public class SettingsAdapter extends RecyclerView.Adapter<SettingHolder> impleme
   private @Nullable ClickHelper.Delegate clickHelperDelegate;
   private boolean noEmptyProgress;
   private boolean cardStyle;
+  private boolean cardTopClearance;
 
   public void setCardStyle () { cardStyle = true; }
+  public void setCardTopClearance (boolean cardTopClearance) { this.cardTopClearance = cardTopClearance; }
 
   private @Nullable HeightChangeListener heightChangeListener;
 
@@ -1884,7 +1886,7 @@ public class SettingsAdapter extends RecyclerView.Adapter<SettingHolder> impleme
   @Override
   public void onBindViewHolder (SettingHolder holder, int position) {
     updateView(holder, position, holder.getItemViewType());
-    if (cardStyle) org.thunderdog.challegram.widget.SettingsCards.applyRow(holder.itemView, getItemViewType(position));
+    if (cardStyle) org.thunderdog.challegram.widget.SettingsCards.applyRow(this, holder.itemView, position, getItemViewType(position), cardTopClearance);
   }
 
   public void resetRecyclerScrollById (int id) {

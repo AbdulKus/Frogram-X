@@ -266,7 +266,7 @@ public class ChatsController extends TelegramViewController<ChatsController.Argu
     @Override
     public void onDraw (@NonNull Canvas c, RecyclerView parent, @NonNull RecyclerView.State state) {
       final int childCount = parent.getChildCount();
-      final int separatorLeft = Screen.dp(72f);
+      final int separatorInset = Screen.dp(72f) / 2;
       final int separatorHeight = Math.max(1, Screen.dp(.5f, 3f));
       final int separatorColor = Theme.separatorColor();
       final float maxAlpha = Theme.getShadowDepth();
@@ -342,13 +342,9 @@ public class ChatsController extends TelegramViewController<ChatsController.Argu
               }
             }
           }
-          if (needSeparator) {
+          if (needSeparator && right > separatorInset * 2) {
             int separatorTop = view.getBottom() + offsetTop;
-            if (Lang.rtl()) {
-              c.drawRect(0, separatorTop, right - separatorLeft, separatorTop + separatorHeight, Paints.fillingPaint(separatorColor));
-            } else {
-              c.drawRect(separatorLeft, separatorTop, right, separatorTop + separatorHeight, Paints.fillingPaint(separatorColor));
-            }
+            c.drawRect(separatorInset, separatorTop, right - separatorInset, separatorTop + separatorHeight, Paints.fillingPaint(separatorColor));
           }
         } else if (viewType == ChatsAdapter.VIEW_TYPE_SUGGESTED_CHATS) {
           offsetTop = (int) view.getTranslationY();
