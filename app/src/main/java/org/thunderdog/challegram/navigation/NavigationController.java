@@ -35,7 +35,9 @@ import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.config.Config;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.support.SimpleShapeDrawable;
+import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.ColorState;
+import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.theme.ThemeChangeListener;
 import org.thunderdog.challegram.theme.ThemeListenerList;
 import org.thunderdog.challegram.theme.ThemeManager;
@@ -464,6 +466,9 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
     if (themeListeners != null) {
       themeListeners.onThemeColorsChanged(areTemp);
     }
+    if (isAnimating && seamlessHorizontalTransition) {
+      updateSeamlessTransitionBackdrop(true);
+    }
   }
 
   private boolean isDestroyed;
@@ -480,6 +485,7 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
   public void destroy () {
     isDestroyed = true;
     pendingHeaderBack = null;
+    clearSeamlessTransition();
     if (glassTransition != null) glassTransition.finish();
     ThemeManager.instance().removeThemeListener(this);
     getStack().clear(this);
@@ -649,6 +655,26 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
   private float lastTranslation, lastHeaderFactor;
   private ViewController<?> currentLeft, currentRight;
   private View leftWrap, rightWrap;
+  private boolean seamlessHorizontalTransition;
+
+  private static boolean isSeamlessHorizontalTransition (int direction, ViewController<?> left, ViewController<?> right) {
+    return direction == TRANSLATION_HORIZONTAL && GlassNavigationTransition.isSharedAccountTransition(left, right);
+  }
+
+  private void updateSeamlessTransitionBackdrop (boolean active) {
+    if (contentWrapper != null) {
+      if (active) {
+        contentWrapper.setBackgroundColor(Theme.getColor(ColorId.background));
+      } else {
+        contentWrapper.setBackground(null);
+      }
+    }
+  }
+
+  private void clearSeamlessTransition () {
+    seamlessHorizontalTransition = false;
+    updateSeamlessTransitionBackdrop(false);
+  }
 
   private void preventPopupMode (ViewController<?> current) {
     if (!current.preventRootInteractions()) {
@@ -750,8 +776,12 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
       addChildWrapper(left, 0);
     }
 
+    this.seamlessHorizontalTransition = isSeamlessHorizontalTransition(direction, left, right);
+    updateSeamlessTransitionBackdrop(this.seamlessHorizontalTransition);
     if (USE_PREVIEW_FADE) {
-      if (direction != TRANSLATION_FADE && direction != TRANSLATION_NONE && !left.usePopupMode()) {
+      if (this.seamlessHorizontalTransition) {
+        removeFadeView();
+      } else if (direction != TRANSLATION_FADE && direction != TRANSLATION_NONE && !left.usePopupMode()) {
         showFadeView();
       }
     }
@@ -767,7 +797,7 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
 
     currentWidth = rootView.getMeasuredWidth();
     currentHeight = rootView.getMeasuredHeight();
-    currentPrevWidth = -(currentWidth / Size.NAVIGATION_PREVIEW_TRANSLATE_FACTOR);
+    currentPrevWidth = seamlessHorizontalTransition ? -currentWidth : -(currentWidth / Size.NAVIGATION_PREVIEW_TRANSLATE_FACTOR);
 
     if (forward) {
       currentLeft.onBlur();
@@ -819,23 +849,27 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
         case TRANSLATION_HORIZONTAL: {
           lastTranslation = currentWidth;
           leftWrap.setTranslationX(0f);
-          rightWrap.setTranslationX(currentWidth);
+          rightWrap.setTranslationX(needRtl() ? -currentWidth : currentWidth);
           rightWrap.setTranslationY(0f);
           rightWrap.setAlpha(1f);
 
           headerView.getFilling().setRestorePixels(left.usePopupMode(), 0f, left.getPopupRestoreColor());
 
-          if (USE_PREVIEW_FADE) {
-            if (!left.usePopupMode()) {
-              fadeView.setAlpha(0f);
-              fadeView.setVisibility(View.VISIBLE);
+          if (!seamlessHorizontalTransition) {
+            if (USE_PREVIEW_FADE) {
+              if (!left.usePopupMode()) {
+                fadeView.setAlpha(0f);
+                fadeView.setVisibility(View.VISIBLE);
+              }
             }
-          }
 
-          if (DROP_SHADOW_ENABLED) {
-            shadowView.setTranslationX(currentWidth - Size.getNavigationShadowSize());
-            shadowView.setAlpha(PREVIEW_FADED_FACTOR);
-            shadowView.setVisibility(View.VISIBLE);
+            if (DROP_SHADOW_ENABLED) {
+              shadowView.setTranslationX(currentWidth - Size.getNavigationShadowSize());
+              shadowView.setAlpha(PREVIEW_FADED_FACTOR);
+              shadowView.setVisibility(View.VISIBLE);
+            }
+          } else if (DROP_SHADOW_ENABLED) {
+            shadowView.setVisibility(View.GONE);
           }
 
           break;
@@ -893,7 +927,7 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
         case TRANSLATION_HORIZONTAL: {
           rightWrap.setTranslationX(0f);
           if (USE_PREVIEW_TRANSLATION) {
-            leftWrap.setTranslationX(currentPrevWidth);
+            leftWrap.setTranslationX(needRtl() ? -currentPrevWidth : currentPrevWidth);
           } else {
             leftWrap.setTranslationX(0f);
           }
@@ -901,17 +935,21 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
 
           headerView.getFilling().setRestorePixels(left.usePopupMode(), -currentPrevWidth, left.getPopupRestoreColor());
 
-          if (USE_PREVIEW_FADE) {
-            if (!left.usePopupMode()) {
-              fadeView.setAlpha(PREVIEW_FADE_CHANGE_FACTOR);
-              fadeView.setVisibility(View.VISIBLE);
+          if (!seamlessHorizontalTransition) {
+            if (USE_PREVIEW_FADE) {
+              if (!left.usePopupMode()) {
+                fadeView.setAlpha(PREVIEW_FADE_CHANGE_FACTOR);
+                fadeView.setVisibility(View.VISIBLE);
+              }
             }
-          }
 
-          if (DROP_SHADOW_ENABLED) {
-            shadowView.setAlpha(1f);
-            shadowView.setTranslationX(-Size.getNavigationShadowSize());
-            shadowView.setVisibility(View.VISIBLE);
+            if (DROP_SHADOW_ENABLED) {
+              shadowView.setAlpha(1f);
+              shadowView.setTranslationX(-Size.getNavigationShadowSize());
+              shadowView.setVisibility(View.VISIBLE);
+            }
+          } else if (DROP_SHADOW_ENABLED) {
+            shadowView.setVisibility(View.GONE);
           }
 
           break;
@@ -1035,6 +1073,7 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
       isDone[0] = true;
       if (forward) {
         removeFadeView();
+        clearSeamlessTransition();
         if (rebase != 0) {
           headerView.applyPreview(controller);
           glassTransition.finish();
@@ -1171,6 +1210,10 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
     headerView.clearPreview();
 
     removeChildWrapper(currentLeft);
+    if (currentLeft != null && currentLeft.getValue() != null) {
+      currentLeft.getValue().setTranslationX(0f);
+    }
+    clearSeamlessTransition();
 
     if (DROP_SHADOW_ENABLED) {
       switch (translationMode) {
@@ -1393,6 +1436,7 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
     preventLayout();
     ViewController<?> current = getStack().getPrevious();
     removeFadeView();
+    clearSeamlessTransition();
 
     if (Views.HARDWARE_LAYER_ENABLED) {
       setLayerType(View.LAYER_TYPE_NONE, currentLeft, currentRight);
@@ -1677,16 +1721,18 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
           headerView.getFilling().restorePixels(-px2);
         }
 
-        if (USE_PREVIEW_FADE) {
-          if (!currentLeft.usePopupMode()) {
-            fadeView.setAlpha(factor * PREVIEW_FADE_CHANGE_FACTOR);
+        if (!seamlessHorizontalTransition) {
+          if (USE_PREVIEW_FADE) {
+            if (!currentLeft.usePopupMode()) {
+              fadeView.setAlpha(factor * PREVIEW_FADE_CHANGE_FACTOR);
+            }
           }
-        }
 
-        if (DROP_SHADOW_ENABLED) {
-          //noinspection ResourceType
-          shadowView.setTranslationX(needRtl() ? -px + currentWidth : px - Size.getNavigationShadowSize());
-          shadowView.setAlpha(.65f + .45f * factor);
+          if (DROP_SHADOW_ENABLED) {
+            //noinspection ResourceType
+            shadowView.setTranslationX(needRtl() ? -px + currentWidth : px - Size.getNavigationShadowSize());
+            shadowView.setAlpha(.65f + .45f * factor);
+          }
         }
 
 

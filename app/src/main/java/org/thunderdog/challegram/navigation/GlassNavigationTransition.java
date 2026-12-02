@@ -314,6 +314,10 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
     header.setGlassNavigationActive(true, keepsCompactChatIdentity(left, right) || accountHeader, accountHeader);
   }
 
+  static boolean isSharedAccountTransition (ViewController<?> left, ViewController<?> right) {
+    return keepsSharedAccountHeader(left, right);
+  }
+
   private static boolean keepsSharedAccountHeader (ViewController<?> left, ViewController<?> right) {
     boolean drawerAndSettings =
       (left instanceof DrawerController && right instanceof org.thunderdog.challegram.ui.SettingsController) ||
@@ -404,6 +408,26 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
       geometry.value(progress));
   }
 
+  /** Keep the morphing glass shell visible until an occluded hero cover arrives to replace it. */
+  static float computeChromeAlpha (boolean fromOccluded, boolean toOccluded, float outgoing, float incoming) {
+    if (fromOccluded && toOccluded) return 0f;
+    if (!fromOccluded && !toOccluded) return 1f;
+    if (!fromOccluded) {
+      return incoming <= .75f ? 1f : Math.max(0f, 1f - (incoming - .75f) / .25f);
+    }
+    return Math.max(0f, Math.min(1f, 1f - outgoing));
+  }
+
+  /** Fade the top status scrim once the incoming surface takes over the header area. */
+  static float computeStatusScrimAlpha (boolean fromOccluded, boolean toOccluded, float outgoing, float incoming) {
+    if (fromOccluded && toOccluded) return 0f;
+    if (!fromOccluded && !toOccluded) return 1f;
+    if (!fromOccluded) {
+      return Math.max(0f, Math.min(1f, 1f - incoming));
+    }
+    return Math.max(0f, Math.min(1f, 1f - outgoing));
+  }
+
   @Override protected void onDraw (Canvas canvas) {
     if (!prepared) return;
     updateShell();
@@ -419,11 +443,14 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
         toOccluded = true;
       }
     }
-    float occluded = blend(fromOccluded ? 1f : 0f, toOccluded ? 1f : 0f, factor);
-    float chromeAlpha = Math.max(0f, Math.min(1f, 1f - occluded));
+    float outgoing = GlassNavigationMotion.outgoing(progress);
+    float incoming = geometry.incoming(progress);
+    float chromeAlpha = computeChromeAlpha(fromOccluded, toOccluded, outgoing, incoming);
+    float statusAlpha = computeStatusScrimAlpha(fromOccluded, toOccluded, outgoing, incoming);
     int save;
+    float shellRadius = Math.min(Screen.dp(26f), Math.min(shell.width(), shell.height()) / 2f);
     clip.reset();
-    clip.addRoundRect(shell, Screen.dp(26f), Screen.dp(26f), Path.Direction.CW);
+    clip.addRoundRect(shell, shellRadius, shellRadius, Path.Direction.CW);
     if (chromeAlpha > 0f) {
       save = canvas.save();
       canvas.clipPath(clip);
@@ -435,14 +462,14 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
       // Chrome clips its fill itself and paints the full stroke outside that clip,
       // just like the settled drawable. An outer clip would cut the stroke in half.
       from.glass.drawNavigationChrome(canvas, shell, to.glass, factor, chromeAlpha);
+    }
+    if (statusAlpha > 0f) {
       // Settled surfaces draw their background first, then this status fade in
       // View.onDraw. Keep that same order where the fade overlaps the glass.
-      status.setAlpha(Math.round(255f * chromeAlpha));
+      status.setAlpha(Math.round(255f * statusAlpha));
       canvas.drawRect(0, 0, getWidth(), org.thunderdog.challegram.util.StatusBarScrim.height(header.getEffectiveTopOffset()), status);
       status.setAlpha(255);
     }
-    float outgoing = GlassNavigationMotion.outgoing(progress);
-    float incoming = geometry.incoming(progress);
     if (outgoing > 0f || incoming > 0f) {
       save = canvas.save();
       canvas.clipPath(clip);

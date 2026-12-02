@@ -249,6 +249,7 @@ public class NavigationProcessor extends Handler {
         ViewController<?> previous = stack.getPrevious();
         if (previous != null) {
           navigation.removeChildWrapper(previous);
+          previous.getValue().setTranslationX(0f);
           previous.getValue().setAlpha(1f);
         }
 

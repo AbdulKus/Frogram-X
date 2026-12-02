@@ -73,6 +73,7 @@ class GlassPolishAndCallsTest(unittest.TestCase):
     def test_navigation_transition_avoids_occlusion_and_backing_flicker(self):
         transition_src = (JAVA / 'navigation/GlassNavigationTransition.java').read_text()
         nav_src = (JAVA / 'navigation/NavigationController.java').read_text()
+        header_src = (JAVA / 'navigation/HeaderView.java').read_text()
         vc_src = (JAVA / 'navigation/ViewController.java').read_text()
         glass_src = (JAVA / 'widget/ChatGlassDrawable.java').read_text()
 
@@ -82,7 +83,20 @@ class GlassPolishAndCallsTest(unittest.TestCase):
         self.assertIn('!from.glass.hasSample() || !to.glass.hasSample()', method(transition_src, 'public boolean onPreDraw ('))
         on_draw = method(transition_src, 'protected void onDraw (')
         self.assertIn('isHeaderBackgroundOccludedForTransition()', on_draw)
-        self.assertIn('chromeAlpha', on_draw)
+        self.assertIn('computeChromeAlpha', on_draw)
+        self.assertIn('computeStatusScrimAlpha', on_draw)
+
+        # HeaderView foreground clip matches outer card bounds (0.5dp outside panel).
+        set_bounds = method(header_src, 'void setGlassNavigationBounds (')
+        self.assertIn('glassNavigationBounds.inset(-strokeHalf, -strokeHalf)', set_bounds)
+
+        # Seamless shared-account card slide (Drawer <-> Settings): 1:1 push, no fade/shadow.
+        self.assertIn('isSeamlessHorizontalTransition', nav_src)
+        prep_anim = method(nav_src, 'public void prepareFactorAnimation (')
+        self.assertIn('seamlessHorizontalTransition ? -currentWidth', prep_anim)
+        self.assertIn('!seamlessHorizontalTransition', prep_anim)
+        set_factor = method(nav_src, 'public void setFactor (')
+        self.assertIn('!seamlessHorizontalTransition', set_factor)
 
         on_done = method(nav_src, 'private void animateNavigateImpl (')
         rebase_branch = on_done.split('if (rebase != 0) {')[1].split('} else {')[0]
@@ -92,6 +106,16 @@ class GlassPolishAndCallsTest(unittest.TestCase):
         finish_tx = method(nav_src, 'private void finishTransaction (')
         nav_case = finish_tx.split('case FINISH_NAVIGATION:')[1].split('break;')[0]
         self.assertLess(nav_case.index('headerView.applyPreview(current)'), nav_case.index('glassTransition.finish()'))
+
+        chrome_alpha_src = method(transition_src, 'static float computeChromeAlpha (')
+        status_alpha_src = method(transition_src, 'static float computeStatusScrimAlpha (')
+        with tempfile.TemporaryDirectory(prefix='frogram-chrome-alpha-') as temp:
+            target = Path(temp) / 'ChromeAlphaRegression.java'
+            target.write_text(CHROME_ALPHA_FIXTURE.replace('CHROME_ALPHA', chrome_alpha_src).replace('STATUS_ALPHA', status_alpha_src))
+            compiled = subprocess.run([shutil.which('javac'), str(target)], capture_output=True, text=True)
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            res = subprocess.run([shutil.which('java'), '-cp', temp, 'ChromeAlphaRegression'], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_background_and_lockscreen_call_safety(self):
         manifest = MANIFEST.read_text()
@@ -161,6 +185,29 @@ CARDS_FIXTURE = '''public class CardsSpacerRegression {
     check(isLeadingItemOrSpacer(paddedStart, 0, true), "leading small offset must collapse");
     check(isLeadingItemOrSpacer(paddedStart, 1, true), "leading no-head offset must collapse");
     check(!isLeadingItemOrSpacer(paddedStart, 2, true), "row is not spacer");
+  }
+}
+'''
+
+CHROME_ALPHA_FIXTURE = '''public class ChromeAlphaRegression {
+  CHROME_ALPHA
+  STATUS_ALPHA
+  static void check(boolean v, String m) { if (!v) throw new AssertionError(m); }
+  public static void main(String[] args) {
+    // Main -> Drawer (!fromOccluded, toOccluded): keep shell opaque until incoming hero covers it.
+    check(computeChromeAlpha(false, true, 0.0f, 0.0f) == 1.0f, "chrome stays opaque when outgoing clears at 0.32");
+    check(computeChromeAlpha(false, true, 0.0f, 0.5f) == 1.0f, "chrome stays opaque while incoming cover is 50%");
+    check(computeChromeAlpha(false, true, 0.0f, 1.0f) == 0.0f, "chrome clears once incoming hero reaches 100%");
+    check(computeStatusScrimAlpha(false, true, 0.0f, 0.0f) == 1.0f, "status scrim fades smoothly with incoming");
+    check(computeStatusScrimAlpha(false, true, 0.0f, 1.0f) == 0.0f, "status scrim reaches 0 at settled occluded");
+    // Drawer -> Main (fromOccluded, !toOccluded): reveal chrome immediately as outgoing photo exits.
+    check(computeChromeAlpha(true, false, 1.0f, 0.0f) == 0.0f, "chrome hidden at t=0 over occluded cover");
+    check(computeChromeAlpha(true, false, 0.0f, 0.0f) == 1.0f, "chrome 100% visible once outgoing hero exits");
+    // Drawer -> Settings (both occluded): suppress chrome and status scrim completely.
+    check(computeChromeAlpha(true, true, 0.5f, 0.5f) == 0.0f, "no chrome flash between occluded endpoints");
+    check(computeStatusScrimAlpha(true, true, 0.5f, 0.5f) == 0.0f, "no status flash between occluded endpoints");
+    // Unoccluded <-> Unoccluded: full glass chrome throughout.
+    check(computeChromeAlpha(false, false, 0.5f, 0.5f) == 1.0f, "glass chrome active on unoccluded pages");
   }
 }
 '''

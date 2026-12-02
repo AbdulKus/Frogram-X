@@ -116,6 +116,12 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
     root.getLocationInWindow(surfaceLocation);
     getLocationInWindow(headerLocation);
     glassNavigationBounds.set(bounds);
+    if (!glassNavigationBounds.isEmpty()) {
+      // Shell bounds match ChatGlassDrawable.panel (inset by 0.5dp for centered stroke).
+      // Foreground hero covers fill out to the outer card edge (ComplexHeaderView.floatingCardClip).
+      float strokeHalf = Screen.dp(.5f);
+      glassNavigationBounds.inset(-strokeHalf, -strokeHalf);
+    }
     glassNavigationBounds.offset(surfaceLocation[0] - headerLocation[0], surfaceLocation[1] - headerLocation[1]);
   }
 
@@ -266,7 +272,8 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
   private void clipGlassNavigationForeground (Canvas canvas, View child) {
     if ((child == title || child == preview) && !glassNavigationBounds.isEmpty()) {
       glassNavigationClip.reset();
-      float radius = Screen.dp(org.thunderdog.challegram.widget.GlassStyle.RADIUS_DP);
+      float radius = Math.min(Screen.dp(org.thunderdog.challegram.widget.GlassStyle.RADIUS_DP),
+        Math.min(glassNavigationBounds.width(), glassNavigationBounds.height()) / 2f);
       glassNavigationClip.addRoundRect(glassNavigationBounds, radius, radius, android.graphics.Path.Direction.CW);
       canvas.clipPath(glassNavigationClip);
     }

@@ -221,11 +221,17 @@ This is the reference for new and existing floating UI. Shared implementation:
   account/photo state) keeps the shared hero photo, gradients, title and
   emoji status steady inside the glass header while cross-fading only the
   subtitle and right header menu actions (`SettingsController` opens immediately
-  without waiting on session-list RPCs), suppresses solid status-area backing
-  over `GlassPageContent`, blends glass chrome opacity with header occlusion so
-  no border or status-bar scrim flashes on expanded covers, applies preview state
-  before finishing transition flags, and silently removes the reusable drawer
-  from the stack (`removeFromStackAfterForwardTransition()`,
+  without waiting on session-list RPCs), clips transition foregrounds at the
+  outer card bounds (`0.5dp` outside `ChatGlassDrawable.panel`, matching
+  `floatingCardClip` without shaving a `1px` perimeter), slides the old and
+  new menu/settings card stacks `1:1` horizontally over a seamless neutral
+  page background with no inter-screen dimming (`fadeView`) or drop shadow,
+  holds translucent glass chrome visible until an incoming occluded cover reveals
+  during non-occluded transitions (such as `MainController -> DrawerController`),
+  suppresses solid status-area backing over `GlassPageContent`, suppresses
+  glass border/status-bar scrim chrome when both endpoints carry occluded
+  covers, applies preview state before finishing transition flags, and silently
+  removes the reusable drawer from the stack (`removeFromStackAfterForwardTransition()`,
   `preventDestroyOnPop()`) without resetting account switches. Canceling a
   partial open swipe restores the stack before clearing header preview state
   so the menu button returns cleanly to its menu state.
