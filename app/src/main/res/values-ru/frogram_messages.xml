@@ -62,7 +62,7 @@
   <string name="FrogramGifRemoveFailed">Не удалось удалить GIF.</string>
   <string name="FrogramGifArchive">Сохранить текущие GIF в базу</string>
   <string name="FrogramGifArchived">Добавлено в базу: %1$d. Автосохранение включено.</string>
-  <string name="FrogramSendAsFileEnabled">Отправка файлом message.txt</string>
-  <string name="FrogramSendAsFileHint">Текст будет отправлен файлом message.txt</string>
-  <string name="FrogramSendAsFileFailed">Не удалось создать message.txt</string>
+  <string name="FrogramSendAsFileEnabled">Отправка файлом</string>
+  <string name="FrogramSendAsFileHint">Текст будет отправлен файлом</string>
+  <string name="FrogramSendAsFileFailed">Не удалось создать текстовый файл</string>
 </resources>

@@ -194,6 +194,9 @@ This is the reference for new and existing floating UI. Shared implementation:
 - The composer glass follows the laid-out input in the same frame. On line
   wrap and deletion, the surface grows or shrinks from the top and its bottom
   stays aligned with the input. Reply and keyboard offsets share that geometry.
+  Scrollable composer text has a short 10dp alpha fade at the top and bottom
+  where text continues outside the viewport. Fade only the input content; keep
+  the glass surface and adjacent buttons intact, with no theme-colour overlay.
   When the draft exceeds 10 lines in normal compose mode, `SendAsFileButton`
   (`55dp x 49dp`, aligned with `emojiButton` margins and floating directly
   above `emojiButton` inside the `60dp` start gutter) animates in using the

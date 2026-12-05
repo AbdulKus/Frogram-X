@@ -979,7 +979,14 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   private boolean floatingSurface;
 
   public void setFloatingSurface (boolean enabled) {
-    if (floatingSurface != enabled) { floatingSurface = enabled; invalidate(); }
+    if (floatingSurface != enabled) {
+      floatingSurface = enabled;
+      // Alpha fading reveals the glass underneath, including during theme changes.
+      // Native edge strengths fade only where more text remains to be scrolled.
+      setFadingEdgeLength(Screen.dp(10f));
+      setVerticalFadingEdgeEnabled(enabled);
+      invalidate();
+    }
   }
 
   public Paint getPlaceholderPaint () {

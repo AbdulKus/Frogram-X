@@ -70,7 +70,7 @@
   <item name="msg_sendAsFile" type="id" />
   <string name="FrogramGifArchive">Back up current GIFs locally</string>
   <string name="FrogramGifArchived">GIFs added to this device: %1$d. Automatic backup enabled.</string>
-  <string name="FrogramSendAsFileEnabled">Send as message.txt</string>
-  <string name="FrogramSendAsFileHint">Text will be sent as message.txt</string>
-  <string name="FrogramSendAsFileFailed">Could not create message.txt</string>
+  <string name="FrogramSendAsFileEnabled">Send as a file</string>
+  <string name="FrogramSendAsFileHint">Text will be sent as a file</string>
+  <string name="FrogramSendAsFileFailed">Could not create the text file</string>
 </resources>
