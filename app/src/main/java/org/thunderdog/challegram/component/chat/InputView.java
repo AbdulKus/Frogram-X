@@ -19,6 +19,10 @@ import android.content.Context;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
@@ -981,10 +985,9 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   public void setFloatingSurface (boolean enabled) {
     if (floatingSurface != enabled) {
       floatingSurface = enabled;
-      // Alpha fading reveals the glass underneath, including during theme changes.
-      // Native edge strengths fade only where more text remains to be scrolled.
-      setFadingEdgeLength(Screen.dp(10f));
-      setVerticalFadingEdgeEnabled(enabled);
+      // NoClipEditText deliberately draws through compound padding; native
+      // fading edges use that padding and leave an unfaded strip behind them.
+      setVerticalFadingEdgeEnabled(false);
       invalidate();
     }
   }
@@ -1370,8 +1373,59 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     }
   }
 
+  private Paint composerFadePaint;
+  private LinearGradient composerTopFade, composerBottomFade;
+  private int composerFadeSize;
+
   @Override
   protected void onDraw (Canvas c) {
+    Layout layout = getLayout();
+    int viewport = getHeight() - getCompoundPaddingTop() - getCompoundPaddingBottom();
+    int range = layout != null ? Math.max(0, layout.getHeight() - viewport) : 0;
+    int scroll = getScrollY();
+    boolean fadeTop = floatingSurface && scroll > 0;
+    boolean fadeBottom = floatingSurface && scroll < range;
+    if (!fadeTop && !fadeBottom) {
+      drawInputContents(c);
+      return;
+    }
+    int fade = Math.min(Screen.dp(10f), getHeight() / 2);
+    if (fade <= 0) {
+      drawInputContents(c);
+      return;
+    }
+    if (composerFadePaint == null) {
+      composerFadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+      composerFadePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+    }
+    if (composerFadeSize != fade) {
+      composerFadeSize = fade;
+      composerTopFade = new LinearGradient(0, 0, 0, fade, 0x00000000, 0xff000000, Shader.TileMode.CLAMP);
+      composerBottomFade = new LinearGradient(0, 0, 0, fade, 0xff000000, 0x00000000, Shader.TileMode.CLAMP);
+    }
+    // Canvas coordinates include scrollY. Use the same explicit content clip
+    // for both masks: NoClipEditText must not paint glyph fragments in padding
+    // beyond the point where they have already faded to transparent.
+    int top = scroll + getCompoundPaddingTop();
+    int bottom = scroll + getHeight() - getCompoundPaddingBottom();
+    int layer = c.saveLayer(0, top, getWidth(), bottom, null);
+    c.clipRect(0, top, getWidth(), bottom);
+    drawInputContents(c);
+    if (fadeTop) drawComposerFade(c, top, fade, composerTopFade);
+    if (fadeBottom) drawComposerFade(c, bottom - fade, fade, composerBottomFade);
+    c.restoreToCount(layer);
+  }
+
+  private void drawComposerFade (Canvas c, int top, int height, Shader shader) {
+    int save = c.save();
+    c.translate(0, top);
+    c.scale(1f, height / (float) composerFadeSize);
+    composerFadePaint.setShader(shader);
+    c.drawRect(0, 0, getWidth(), composerFadeSize, composerFadePaint);
+    c.restoreToCount(save);
+  }
+
+  private void drawInputContents (Canvas c) {
     final int x = getPaddingLeft() + Screen.dp(placeholderIcon != null ? 20 : 0);
     final float alpha = showPlaceholder.getFloatValue();
     final int offset = (int) (hasSubPlaceholder.getFloatValue() * (getTextSize() / 18 * 8));
