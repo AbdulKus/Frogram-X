@@ -67,6 +67,10 @@
   <string name="FrogramGifSaveFailed">Could not save these GIFs.</string>
   <string name="FrogramGifRemoveFailed">Could not remove this GIF.</string>
   <item name="btn_frogramGifArchive" type="id" />
+  <item name="msg_sendAsFile" type="id" />
   <string name="FrogramGifArchive">Back up current GIFs locally</string>
   <string name="FrogramGifArchived">GIFs added to this device: %1$d. Automatic backup enabled.</string>
+  <string name="FrogramSendAsFileEnabled">Send as message.txt</string>
+  <string name="FrogramSendAsFileHint">Text will be sent as message.txt</string>
+  <string name="FrogramSendAsFileFailed">Could not create message.txt</string>
 </resources>

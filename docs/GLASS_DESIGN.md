@@ -194,6 +194,12 @@ This is the reference for new and existing floating UI. Shared implementation:
 - The composer glass follows the laid-out input in the same frame. On line
   wrap and deletion, the surface grows or shrinks from the top and its bottom
   stays aligned with the input. Reply and keyboard offsets share that geometry.
+  When the draft exceeds 10 lines in normal compose mode, `SendAsFileButton`
+  (`55dp x 49dp`, aligned with `emojiButton` margins and floating directly
+  above `emojiButton` inside the `60dp` start gutter) animates in using the
+  standard `44dp` centered circular `GlassRippleDrawable` feedback, `glassIcon`
+  inactive tint, and `glassActive` tinted halo/ring when toggled on to send the
+  untruncated draft as `message.txt`.
 
 - The navigation drawer (`DrawerController`) is a full-screen start-edge
   navigation destination rather than a separate fixed-width sheet over the

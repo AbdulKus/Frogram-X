@@ -968,7 +968,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
 
   private void sendByEnter () {
     if (controller != null && needSendByEnter()) {
-      controller.pickDateOrProceed(Td.newSendOptions(), (sendOptions, disableMarkdown) -> controller.sendText(true, sendOptions));
+      controller.pickDateOrProceed(Td.newSendOptions(), (sendOptions, disableMarkdown) -> controller.send(sendOptions, true));
     }
   }
 
@@ -1042,6 +1042,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   public void updateInlineMode (boolean isInInlineMode, boolean isInProgress) {
     if (controller != null) {
       controller.getSendButton().setInInlineMode(isInInlineMode, isInProgress);
+      controller.updateSendAsFileState(true);
     }
   }
 
@@ -1735,6 +1736,11 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   protected void onLayout (boolean changed, int left, int top, int right, int bottom) {
     super.onLayout(changed, left, top, right, bottom);
     invalidateQuotes(false);
+    // TextWatcher can run before Layout has the new wrapped line count,
+    // including pastes that do not change the already capped composer height.
+    if (controller != null) {
+      controller.updateSendAsFileState(true);
+    }
   }
 
   @Override

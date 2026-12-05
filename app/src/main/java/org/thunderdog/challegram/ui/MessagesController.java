@@ -232,6 +232,7 @@ import org.thunderdog.challegram.util.OptionDelegate;
 import org.thunderdog.challegram.util.Permissions;
 import org.thunderdog.challegram.util.SenderPickerDelegate;
 import org.thunderdog.challegram.util.StringList;
+import org.thunderdog.challegram.util.TextFileMessageHelper;
 import org.thunderdog.challegram.util.Unlockable;
 import org.thunderdog.challegram.util.text.Text;
 import org.thunderdog.challegram.util.text.TextColorSets;
@@ -255,6 +256,7 @@ import org.thunderdog.challegram.widget.NoScrollTextView;
 import org.thunderdog.challegram.widget.PopupLayout;
 import org.thunderdog.challegram.widget.ProgressComponentView;
 import org.thunderdog.challegram.widget.RippleRevealView;
+import org.thunderdog.challegram.widget.SendAsFileButton;
 import org.thunderdog.challegram.widget.SendButton;
 import org.thunderdog.challegram.widget.SeparatorView;
 import org.thunderdog.challegram.widget.ShadowView;
@@ -569,7 +571,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     boolean action = child == scrollToBottomButtonWrap || child == mentionButtonWrap || child == reactionsButtonWrap ||
       child == goToNextFoundMessageButtonBadge || child == goToPrevFoundMessageButtonBadge || child == bottomBar;
     boolean composer = newChatInput && (child == composerGlassView || child == bottomWrap || child == replyBarView ||
-      child == emojiButton || child == attachButtons || child == sendButton || child == messageSenderButton);
+      child == emojiButton || child == sendAsFileButton || child == attachButtons || child == sendButton || child == messageSenderButton);
     return action || composer ? 1f - recordingUiHidden.getFloatValue() : 1f;
   }
 
@@ -686,6 +688,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
         for (ImageView button : new ImageView[] {emojiButton, mediaButton, cameraButton, scheduleButton, commandButton}) {
           if (button != null) button.setColorFilter(icon);
         }
+        if (sendAsFileButton != null) sendAsFileButton.onThemeColorsChanged();
       }
     }
     int bottom = calculateFloatingBottomInset();
@@ -833,6 +836,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     if (inputView != null) inputView.setFloatingSurface(true);
     if (recordButton != null) recordButton.setGlassMode(true);
     if (messageSenderButton != null) messageSenderButton.setGlassMode(true);
+    if (sendAsFileButton != null) sendAsFileButton.setGlassMode(true);
     if (composerGlassView != null && inputGlass != null) composerGlassView.setBackground(inputGlass);
     if (bottomBar != null) bottomBar.setGlassSurface(this);
     for (CircleButton button : new CircleButton[] {scrollToBottomButton, mentionButton, reactionsButton}) {
@@ -871,7 +875,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       actionButtonWrap.setLayoutParams(actionParams);
       RippleSupport.setTransparentSelector(actionButton, Screen.dp(24f), null);
     }
-    for (View button : new View[] {emojiButton, attachButtons, sendButton, messageSenderButton}) {
+    for (View button : new View[] {emojiButton, sendAsFileButton, attachButtons, sendButton, messageSenderButton}) {
       if (button != null) {
         RelativeLayout.LayoutParams buttonParams = (RelativeLayout.LayoutParams) button.getLayoutParams();
         buttonParams.leftMargin = buttonParams.rightMargin = side;
@@ -979,7 +983,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       new org.thunderdog.challegram.navigation.GlassNavigationTransition.Scene(getValue(), topGlassView, headerGlass)
         .top(topBar, this::getTopBarSurfaceHeight).player(floatingPlayerView, playerGlass)
         .bottomSurface(composerGlassView, inputGlass).bottom(replyBarView).bottom(bottomWrap).bottom(bottomBar)
-        .bottom(emojiButton).bottom(attachButtons).bottom(sendButton).bottom(messageSenderButton)
+        .bottom(emojiButton).bottom(sendAsFileButton).bottom(attachButtons).bottom(sendButton).bottom(messageSenderButton)
         .bottom(reactionsButtonWrap).bottom(mentionButtonWrap).bottom(scrollToBottomButtonWrap)
         .bottom(goToNextFoundMessageButtonBadge).bottom(goToPrevFoundMessageButtonBadge)
         .bottom(searchControlsLayout).freeze(inputGlass);
@@ -1025,6 +1029,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
   private TextFormattingLayout textFormattingLayout;
   private AttachLinearLayout attachButtons;
   private ImageView emojiButton;
+  private SendAsFileButton sendAsFileButton;
+  private TooltipOverlayView.TooltipInfo sendAsFileTooltip;
   private VoiceVideoButtonView recordButton;
   private SendButton sendButton;
   private HapticMenuHelper sendMenu;
@@ -1053,7 +1059,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
   public List<HapticMenuHelper.MenuItem> onCreateHapticMenu (View view) {
     TdApi.FormattedText currentText = null;
     boolean canSendWithoutMarkdown = inputView != null && !Td.equalsTo(inputView.getOutputText(true), currentText = inputView.getOutputText(false), true);
-    List<HapticMenuHelper.MenuItem> items = tdlib.ui().fillDefaultHapticMenu(getChatId(), isEditingMessage(), canSendWithoutMarkdown, true);
+    List<HapticMenuHelper.MenuItem> items = tdlib.ui().fillDefaultHapticMenu(getChatId(), isEditingMessage(), canSendWithoutMarkdown && !isSendAsFileActive(), true);
     if (!canSendWithoutMarkdown && tdlib.shouldSendAsDice(currentText) && !isEditingMessage()) {
       if (items == null)
         items = new ArrayList<>();
@@ -1807,6 +1813,23 @@ public class MessagesController extends ViewController<MessagesController.Argume
     emojiButton.setOnClickListener(this);
     emojiButton.setLayoutParams(params);
 
+    params = new RelativeLayout.LayoutParams(Screen.dp(55f), Screen.dp(49f));
+    params.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+    if (Lang.rtl()) {
+      params.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+    } else {
+      params.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
+    }
+
+    sendAsFileButton = new SendAsFileButton(context);
+    sendAsFileButton.setId(R.id.msg_sendAsFile);
+    sendAsFileButton.setVisibility(View.INVISIBLE);
+    sendAsFileButton.setAlpha(0f);
+    sendAsFileButton.setScaleX(.5f);
+    sendAsFileButton.setScaleY(.5f);
+    sendAsFileButton.setClickable(false);
+    sendAsFileButton.setLayoutParams(params);
+
     params = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(49f));
     params.addRule(RelativeLayout.ALIGN_PARENT_TOP);
     if (Lang.rtl()) {
@@ -2184,6 +2207,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
     if (previewMode == PREVIEW_MODE_NONE) {
       contentView.addView(emojiButton);
+      contentView.addView(sendAsFileButton);
       contentView.addView(attachButtons);
       contentView.addView(sendButton);
       contentView.addView(messageSenderButton);
@@ -2508,6 +2532,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     if (pagerContentView != null) {
       pagerContentView.setPagingEnabled(false);
     }
+    updateSendAsFileState(true);
   }
 
   @Override
@@ -2515,6 +2540,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     if (pagerContentView != null) {
       pagerContentView.setPagingEnabled(true);
     }
+    updateSendAsFileState(true);
     if (exitOnTransformFinish)
       tdlib.ui().post(this::navigateBack);
   }
@@ -2840,12 +2866,14 @@ public class MessagesController extends ViewController<MessagesController.Argume
       processChatAction();
     } else if (viewId == R.id.msg_emoji) {
       toggleEmojiKeyboard();
+    } else if (viewId == R.id.msg_sendAsFile) {
+      toggleSendAsFile();
     } else if (viewId == R.id.msg_attach) {
       hideBottomHint();
       openMediaView(false, false);
     } else if (viewId == R.id.msg_send) {
       if (!leaveInlineMode()) {
-        if (inputView != null && !isSelfChat() && !tdlib.hasPremium() && inputView.hasOnlyPremiumFeatures()) {
+        if (inputView != null && !isSendAsFileActive() && !isSelfChat() && !tdlib.hasPremium() && inputView.hasOnlyPremiumFeatures()) {
           showBottomHint(Strings.buildMarkdown(this, Lang.getString(R.string.MessageContainsPremiumFeatures), null), false);
         } else if (isEditingMessage()) {
           saveMessage(true);
@@ -2897,7 +2925,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     send(sendOptions, true);
   }
 
-  private void send (TdApi.MessageSendOptions sendOptions, boolean applyMarkdown) {
+  public void send (TdApi.MessageSendOptions sendOptions, boolean applyMarkdown) {
     if (isEditingMessage()) {
       saveMessage(applyMarkdown);
     } else if (hasAttachedFiles()) {
@@ -2961,6 +2989,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
           UI.cancel(clearInputRunnable);
         }));
       });
+    } else if (isSendAsFileActive()) {
+      sendTextAsFile(sendOptions);
     } else {
       sendText(applyMarkdown, sendOptions);
     }
@@ -4140,6 +4170,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
           messageSenderButton.setVisibility(View.VISIBLE);
         }
       }
+      updateSendAsFileState(false);
     } else {
       hideActionButton();
       bottomWrap.setVisibility(View.GONE);
@@ -4149,6 +4180,10 @@ public class MessagesController extends ViewController<MessagesController.Argume
       }
       bottomShadowView.setVisibility(View.GONE);
       emojiButton.setVisibility(View.GONE);
+      if (sendAsFileButton != null) {
+        sendAsFileButton.setVisibility(View.GONE);
+      }
+      resetSendAsFileToggle();
       attachButtons.setVisibility(View.GONE);
       sendButton.setVisibility(View.GONE);
       messageSenderButton.setVisibility(View.GONE);
@@ -7613,6 +7648,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     hideAttachButtons();
     hideSendButton();
     hideEmojiButton();
+    updateSendAsFileState(false);
 
     if (initialized) {
       bottomWrap.addView(actionButtonWrap, Math.min(bottomWrap.getChildCount(), 1));
@@ -7645,6 +7681,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     displayEmojiButton();
 
     actionShowing = false;
+    updateSendAsFileState(false);
     if (useFloatingChatHeader()) {
       updateFloatingInsets();
       invalidateChatGlass();
@@ -9164,6 +9201,13 @@ public class MessagesController extends ViewController<MessagesController.Argume
     emojiButton.setTranslationY(y);
     attachButtons.setTranslationY(y);
     messageSenderButton.setTranslationY(y);
+    if (sendAsFileButton != null) {
+      float minTop = bottomWrap.getTop() + (inputView != null ? inputView.getTop() : 0) - getKeyboardOffset();
+      sendAsFileButton.setTranslationY(Math.max(minTop, y - Screen.dp(49f)));
+    }
+    if (sendAsFileTooltip != null && sendAsFileTooltip.isVisible()) {
+      sendAsFileTooltip.reposition();
+    }
 
     if (prevButtonsY != y) {
       prevButtonsY = y;
@@ -9171,6 +9215,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       onMessagesFrameChanged();
       updateRecordLayout();
     }
+    updateSendAsFileState(shouldAnimateSendAsFile());
   }
 
   private long scheduledKeyboardMessageId;
@@ -10103,6 +10148,10 @@ public class MessagesController extends ViewController<MessagesController.Argume
         setBadgesButtonsTranslationX(searchControlsFactor, factor);
         break;
       }
+      case ANIMATOR_SEND_AS_FILE: {
+        setSendAsFileFactor(factor);
+        break;
+      }
     }
   }
 
@@ -10127,6 +10176,14 @@ public class MessagesController extends ViewController<MessagesController.Argume
       case ANIMATOR_BOTTOM_BUTTON: {
         if (finalFactor == 0f) {
           bottomButtonAction = 0;
+        }
+        break;
+      }
+      case ANIMATOR_SEND_AS_FILE: {
+        if (finalFactor == 0f && !sendAsFileShown.getValue() && sendAsFileButton != null && sendAsFileButton.getVisibility() == View.VISIBLE) {
+          sendAsFileButton.setVisibility(View.INVISIBLE);
+          sendAsFileButton.setOnClickListener(null);
+          sendAsFileButton.setClickable(false);
         }
         break;
       }
@@ -10638,6 +10695,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
       emojiLayout.onTextChanged(charSequence);
     }
     updateSendButton(charSequence, true);
+    if (charSequence.length() == 0 || (inputView != null && inputView.getLayout() != null && !inputView.isLayoutRequested())) {
+      updateSendAsFileState(true);
+    }
     if (byUserAction) {
       setTyping(charSequence.length() > 0);
       inputView.setTextChangedSinceChatOpened(true);
@@ -11323,6 +11383,200 @@ public class MessagesController extends ViewController<MessagesController.Argume
     }
   }
 
+  private static final int ANIMATOR_SEND_AS_FILE = 23;
+  private final BoolAnimator sendAsFileShown = new BoolAnimator(ANIMATOR_SEND_AS_FILE, this, AnimatorUtils.DECELERATE_INTERPOLATOR, 150l);
+  private float sendAsFileFactor;
+  private boolean sendAsFileActive;
+
+  private void setSendAsFileFactor (float factor) {
+    if (this.sendAsFileFactor != factor) {
+      this.sendAsFileFactor = factor;
+      if (sendAsFileButton != null) {
+        float scale = .5f + .5f * factor;
+        sendAsFileButton.setAlpha(factor);
+        sendAsFileButton.setScaleX(scale);
+        sendAsFileButton.setScaleY(scale);
+      }
+      if (sendAsFileTooltip != null && sendAsFileTooltip.isVisible()) {
+        sendAsFileTooltip.reposition();
+      }
+    }
+  }
+
+  private boolean shouldAnimateSendAsFile () {
+    return getParentOrSelf().isAttachedToNavigationController() && isFocused() && inputView != null && inputView.getWidth() > 0 && bottomWrap != null && bottomWrap.getVisibility() == View.VISIBLE;
+  }
+
+  private boolean isSendAsFileEligible () {
+    if (inputView == null || sendAsFileButton == null || inPreviewMode || isInForceTouchMode() || bottomWrap == null || bottomWrap.getVisibility() != View.VISIBLE) {
+      return false;
+    }
+    CharSequence text = inputView.getText();
+    boolean hasText = text != null && text.length() > 0;
+    int lineCount = TextFileMessageHelper.resolveLineCount(
+      inputView.getLayout() != null ? inputView.getLineCount() : 0,
+      text
+    );
+    return TextFileMessageHelper.shouldOfferSendAsFile(
+      lineCount,
+      hasText,
+      isEditingMessage(),
+      hasAttachedFiles(),
+      inSearchMode(),
+      inSelectMode(),
+      sendButton != null && sendButton.inInlineMode(),
+      actionShowing,
+      inPreviewMode
+    );
+  }
+
+  private boolean isSendAsFileActive () {
+    return sendAsFileActive && sendAsFileShown.getValue() && isSendAsFileEligible();
+  }
+
+  private void resetSendAsFileToggle () {
+    if (sendAsFileTooltip != null) {
+      sendAsFileTooltip.hide(true);
+      sendAsFileTooltip = null;
+    }
+    if (sendAsFileActive) {
+      sendAsFileActive = false;
+      if (sendAsFileButton != null) {
+        sendAsFileButton.setToggleActive(false, sendAsFileShown.getValue() && isFocused());
+      }
+    }
+  }
+
+  private void toggleSendAsFile () {
+    if (!isSendAsFileEligible() || sendAsFileButton == null) {
+      return;
+    }
+    hideBottomHint();
+    if (!sendAsFileActive) {
+      if (showRestriction(sendAsFileButton, RightId.SEND_DOCS)) {
+        return;
+      }
+      sendAsFileActive = true;
+      sendAsFileButton.setToggleActive(true, true);
+      if (isAttachedToNavigationController()) {
+        if (sendAsFileTooltip != null) {
+          sendAsFileTooltip.hide(true);
+        }
+        sendAsFileTooltip = context().tooltipManager().builder(sendAsFileButton)
+          .locate((targetView, rect) -> sendAsFileButton.getTargetBounds(targetView, rect))
+          .ignoreViewScale(true)
+          .controller(this)
+          .show(tdlib, R.string.FrogramSendAsFileHint)
+          .hideDelayed(1800, TimeUnit.MILLISECONDS);
+      }
+    } else {
+      sendAsFileActive = false;
+      sendAsFileButton.setToggleActive(false, true);
+      if (sendAsFileTooltip != null) {
+        sendAsFileTooltip.hide(true);
+        sendAsFileTooltip = null;
+      }
+    }
+  }
+
+  public void updateSendAsFileState (boolean animated) {
+    if (sendAsFileButton == null) {
+      return;
+    }
+    boolean eligible = isSendAsFileEligible();
+    if (!eligible) {
+      resetSendAsFileToggle();
+    }
+    if (eligible && sendAsFileButton.getVisibility() != View.VISIBLE) {
+      sendAsFileButton.setVisibility(View.VISIBLE);
+      sendAsFileButton.setOnClickListener(this);
+      sendAsFileButton.setClickable(true);
+    }
+    boolean animate = animated && isFocused();
+    boolean needsSync = sendAsFileShown.getValue() != eligible
+      || (!animate && ((eligible && sendAsFileFactor != 1f) || (!eligible && sendAsFileFactor != 0f)));
+    if (needsSync) {
+      sendAsFileShown.setValue(eligible, animate);
+      if (!animate && !eligible) {
+        sendAsFileButton.setVisibility(bottomWrap != null && bottomWrap.getVisibility() == View.GONE ? View.GONE : View.INVISIBLE);
+        sendAsFileButton.setOnClickListener(null);
+        sendAsFileButton.setClickable(false);
+        setSendAsFileFactor(0f);
+      } else if (!animate && eligible) {
+        setSendAsFileFactor(1f);
+      }
+    }
+  }
+
+  private void sendTextAsFile (TdApi.MessageSendOptions initialSendOptions) {
+    if (inputView == null || isSendingText) {
+      return;
+    }
+    final String text = inputView.getText().toString();
+    if (StringUtils.isEmpty(text)) {
+      return;
+    }
+    if (showSlowModeRestriction(sendButton != null ? sendButton : inputView, initialSendOptions)) {
+      return;
+    }
+    if (showRestriction(sendAsFileButton != null ? sendAsFileButton : sendButton, RightId.SEND_DOCS)) {
+      return;
+    }
+
+    final long chatId = getChatId();
+    final @Nullable ReplyInfo replyInfo = getCurrentReplyId();
+    final TdApi.InputMessageReplyTo replyTo = replyInfo != null ? replyInfo.toInputMessageReply() : null;
+    final TdApi.MessageTopic topicId = getMessageTopicId(replyInfo);
+    final TdApi.MessageSendOptions finalSendOptions = Td.newSendOptions(
+      initialSendOptions,
+      getInputSuggestedPostInfo(replyInfo),
+      obtainSilentMode()
+    );
+    final List<TdApi.Message> sentMessages = new ArrayList<>(1);
+    setIsSendingText(true);
+    manager.setSentMessages(sentMessages);
+    Media.instance().post(() -> {
+      final File messageFile;
+      try {
+        messageFile = TextFileMessageHelper.writeTempMessageFile(context().getCacheDir(), text);
+      } catch (Throwable t) {
+        Log.w("Cannot write message.txt", t);
+        tdlib.ui().post(() -> {
+          if (!isDestroyed()) {
+            manager.setSentMessages(null);
+            setIsSendingText(false);
+            UI.showToast(R.string.FrogramSendAsFileFailed, Toast.LENGTH_SHORT);
+          }
+        });
+        return;
+      }
+      TdApi.InputMessageDocument document = new TdApi.InputMessageDocument(
+        new TdApi.InputDocument(new TdApi.InputFileLocal(messageFile.getAbsolutePath()), null, false),
+        null
+      );
+      List<TdApi.Function<?>> functions = TD.toFunctions(
+        chatId,
+        topicId,
+        replyTo,
+        finalSendOptions,
+        new TdApi.InputMessageContent[] { document },
+        false
+      );
+      tdlib.ui().post(() -> {
+        if (isDestroyed() || getChatId() != chatId) {
+          if (!isDestroyed()) {
+            manager.setSentMessages(null);
+            setIsSendingText(false);
+          }
+          return;
+        }
+        executeSendMessageFunctions(functions, sentMessages, finalSendOptions.schedulingState != null, success -> {
+          clearInputAfterSend(success, true, replyInfo, true);
+        });
+      });
+    });
+  }
+
   public void sendText (boolean applyMarkdown, TdApi.MessageSendOptions sendOptions) {
     if (inputView != null) {
       sendText(inputView.getOutputText(applyMarkdown), true, applyMarkdown, true, true, sendOptions);
@@ -11447,6 +11701,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
           obtainLinkPreviewOptions(true);
         }
         discardAttachedFiles(true);
+        resetSendAsFileToggle();
         inputView.setInput("", false, true);
       }
       setIsSendingText(false);
@@ -13327,6 +13582,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     manager.onDestroySearch();
     manager.getAdapter().checkAllMessages();
     searchMedia(null);
+    updateSendAsFileState(true);
   }
 
   @Override
@@ -14347,6 +14603,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     if (inputView != null) {
       inputView.getInlineSearchContext().setIsCaption(hasAttachedFiles);
       checkSendButton(animated);
+      updateSendAsFileState(animated);
     }
     if (emojiLayout != null) {
       emojiLayout.setAllowMedia(!hasAttachedFiles);
@@ -14377,6 +14634,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     super.onThemeColorsChanged(areTemp, state);
     glassControlsColor = 0;
     if (replyBarView != null) replyBarView.setFloatingSurface(newChatInput);
+    if (sendAsFileButton != null) sendAsFileButton.onThemeColorsChanged();
     invalidateChatGlass();
     if (headerCell != null) headerCell.setTextColor(Theme.getColor(getHeaderTextColorId()));
     if (headerView != null) headerView.invalidate();
