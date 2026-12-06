@@ -194,9 +194,11 @@ This is the reference for new and existing floating UI. Shared implementation:
 - The composer glass follows the laid-out input in the same frame. On line
   wrap and deletion, the surface grows or shrinks from the top and its bottom
   stays aligned with the input. Reply and keyboard offsets share that geometry.
-  Floating composer text uses compact 6dp top/bottom padding, with short drafts
-  centred inside the existing 49dp minimum input height. Preserve horizontal
-  button gutters. Scrollable composer text has a short 10dp alpha fade at the top and bottom
+  Empty and single-line composer text retain the original 12dp vertical padding,
+  top gravity and baseline inside the existing 49dp minimum input height. Wrapped
+  drafts use compact 3dp top/bottom padding, measured before laying out the glass.
+  Preserve horizontal button gutters. Scrollable composer text has a short
+  10dp alpha fade at the top and bottom
   where text continues outside the viewport. Anchor masks at the exact visible
   text bounds after compound padding, and clip beyond them so glyphs cannot
   reappear outside the fade. Do not use native padding-inset fading edges with

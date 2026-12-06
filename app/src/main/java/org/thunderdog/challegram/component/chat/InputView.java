@@ -985,10 +985,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   public void setFloatingSurface (boolean enabled) {
     if (floatingSurface != enabled) {
       floatingSurface = enabled;
-      int verticalPadding = Screen.dp(enabled ? 6f : 12f);
-      setPadding(getPaddingLeft(), verticalPadding, getPaddingRight(), verticalPadding);
-      // Keep short drafts centred in the existing 49dp minimum touch target.
-      setGravity(Lang.gravity() | (enabled ? Gravity.CENTER_VERTICAL : Gravity.TOP));
+      requestLayout();
       // NoClipEditText deliberately draws through compound padding; native
       // fading edges use that padding and leave an unfaded strip behind them.
       setVerticalFadingEdgeEnabled(false);
@@ -1353,6 +1350,13 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   @Override
   protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
     super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    // Keep the original placeholder/first-line baseline. Only a wrapped draft
+    // needs compact edge spacing; gravity must stay TOP for NoClipEditText.
+    int verticalPadding = Screen.dp(floatingSurface && getLineCount() > 1 ? 3f : 12f);
+    if (getPaddingTop() != verticalPadding || getPaddingBottom() != verticalPadding) {
+      setPadding(getPaddingLeft(), verticalPadding, getPaddingRight(), verticalPadding);
+      super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    }
     checkPlaceholderWidth();
     layoutSuffix();
   }
