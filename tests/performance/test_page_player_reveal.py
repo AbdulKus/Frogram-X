@@ -37,7 +37,7 @@ FIXTURE = '''public class PlayerRevealTest {
  static class Screen {static int dp(float value){return Math.round(value);}}
  static class Helper {Filling filling;MotionEvent received;boolean onTouchEvent(View view,MotionEvent event){received=event;return filling.needClickAt(view,15,event.y);}}
  static class ViewController<T> {boolean glass=true;boolean usesGlassPageHeader(){return glass;}boolean hasFloatingPlayer(){return false;}}
- static class Navigation {ViewController<?> owner=new ViewController<>();boolean animating;ViewController<?> getCurrentStackItem(){return owner;}boolean isAnimating(){return animating;}}
+ static class Navigation {ViewController<?> owner=new ViewController<>();boolean animating;ViewController<?> getCurrentStackItem(){return owner;}ViewController<?> getVisibleSurfaceOwner(){return owner;}boolean isAnimating(){return animating;}}
  static class Filling {
   int width=1080,playerTop,playerBottom;float fillingBottom=100,hideFactor,dropShadowAlpha=1,showFactor=1,playerAllowance=1,touchDownX,touchDownY;
   boolean showOngoingBar=true,handlingFloatingPlayerTouch;Navigation navigationController=new Navigation();

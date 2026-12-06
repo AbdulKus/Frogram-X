@@ -118,7 +118,17 @@ This is the reference for new and existing floating UI. Shared implementation:
   thin contour at 9% glass text opacity. Separate each whole group from its
   background without adding borders or shadow seams between joined rows. Dark
   themes retain the quiet existing filling. This separation also applies to
-  profile groups. Chat/message lists and modal option sheets keep their layouts.
+  profile groups. Chat/message lists keep their layouts.
+- Modal bottom option and settings sheets (`OptionsLayout`, `showSettings`,
+  `ColumnDataPicker`) float in a shared `SettingsCardSurface` card (`8dp` side
+  and bottom margins above system navigation insets, `26dp` rounded outer contour
+  and `6dp` internal vertical padding, extending reveal/hide slide distance by the
+  card's bottom margin so it clears the viewport cleanly). Omit legacy top and
+  separator `ShadowView` bands and footer `filling` slabs in favour of `16dp`-inset
+  hairline dividers, `16dp` rounded `GlassMenuStyle` row/footer press pills (`50dp`
+  option rows with `6dp` horizontal margins, `44dp` footer pills, and `20dp`
+  concentric `48dp` commit buttons in `ColumnDataPicker`), and aligned `ProfileCardBackground`
+  list rows inside expandable settings sheets.
   Group management uses those same settings cards, including its editable fields
   and action rows; retain the profile header and its own scroll geometry.
   Both the base list and its participant pages preserve their original padding:

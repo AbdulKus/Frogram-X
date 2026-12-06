@@ -15,9 +15,7 @@
 package org.thunderdog.challegram.navigation;
 
 import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.ColorFilter;
-import android.graphics.PixelFormat;
+import android.graphics.Outline;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
@@ -26,6 +24,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -50,7 +49,10 @@ import org.thunderdog.challegram.tool.Views;
 import org.thunderdog.challegram.util.text.TextEntity;
 import org.thunderdog.challegram.widget.CustomTextView;
 import org.thunderdog.challegram.widget.EmojiTextView;
+import org.thunderdog.challegram.widget.GlassMenuStyle;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.RootFrameLayout;
+import org.thunderdog.challegram.widget.SettingsCardSurface;
 
 import me.vkryl.android.ViewUtils;
 import me.vkryl.android.animator.Animated;
@@ -62,16 +64,33 @@ public class OptionsLayout extends LinearLayout implements Animated, RootFrameLa
   private final ViewController<?> parent;
   private final @Nullable ThemeDelegate forcedTheme;
 
+  public static int cardVerticalPadding () {
+    return Screen.dp(GlassMenuStyle.PADDING_DP);
+  }
+
+  public static int sideMargin () {
+    return Screen.dp(GlassStyle.SIDE_DP);
+  }
+
   public OptionsLayout (Context context, ViewController<?> parent, @Nullable ThemeDelegate forcedTheme) {
     super(context);
     this.parent = parent;
     this.forcedTheme = forcedTheme;
 
     setOrientation(LinearLayout.VERTICAL);
+    int padV = cardVerticalPadding();
+    setPadding(0, padV, 0, padV);
+    setOutlineProvider(new ViewOutlineProvider() {
+      @Override
+      public void getOutline (View view, Outline outline) {
+        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Screen.dp(GlassStyle.RADIUS_DP));
+      }
+    });
+    setClipToOutline(true);
 
     headerView = new CustomTextView(context, parent.tdlib());
     headerView.setTextSize(18f);
-    headerView.setPadding(Screen.dp(16f), Screen.dp(18f), Screen.dp(16f), Screen.dp(6f));
+    headerView.setPadding(Screen.dp(18f), Screen.dp(12f), Screen.dp(18f), Screen.dp(4f));
     headerView.setTextColorId(ColorId.text);
     headerView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     headerView.setMaxLineCount(1);
@@ -79,32 +98,12 @@ public class OptionsLayout extends LinearLayout implements Animated, RootFrameLa
     addView(headerView);
 
     textView = new CustomTextView(context, parent.tdlib());
-    textView.setPadding(Screen.dp(16f), Screen.dp(14f), Screen.dp(16f), Screen.dp(6f));
+    textView.setPadding(Screen.dp(18f), Screen.dp(10f), Screen.dp(18f), Screen.dp(8f));
     textView.setTextColorId(ColorId.textLight);
     textView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     addView(textView);
 
-    ViewUtils.setBackground(this, new Drawable() {
-      @Override
-      public void draw (@NonNull Canvas c) {
-        View view = getChildAt(0);
-        int height = view != null ? view.getMeasuredHeight() : 0;
-        if (height > 0)
-          c.drawRect(0, height, getMeasuredWidth(), getMeasuredHeight(), Paints.fillingPaint(forcedTheme != null ? forcedTheme.getColor(ColorId.filling) : Theme.getColor(ColorId.filling)));
-      }
-
-      @Override
-      public void setAlpha (int alpha) { }
-
-      @Override
-      public void setColorFilter (@Nullable ColorFilter colorFilter) { }
-
-      @Override
-      @SuppressWarnings("deprecation")
-      public int getOpacity () {
-        return PixelFormat.UNKNOWN;
-      }
-    });
+    ViewUtils.setBackground(this, SettingsCardSurface.newCardDrawable(forcedTheme));
 
     if (forcedTheme != null) {
       textView.setForcedTheme(forcedTheme);
@@ -119,8 +118,8 @@ public class OptionsLayout extends LinearLayout implements Animated, RootFrameLa
 
   @Override
   public void onApplyMarginInsets (View child, FrameLayout.LayoutParams params, Rect legacyInsets, Rect insets, Rect insetsWithoutIme) {
-    Views.setMargins(params, insets.left, 0, insets.right, 0);
-    Views.setPaddingBottom(this, insetsWithoutIme.bottom);
+    int side = sideMargin();
+    Views.setMargins(params, insets.left + side, 0, insets.right + side, insetsWithoutIme.bottom + side);
   }
 
   @Override
@@ -128,7 +127,7 @@ public class OptionsLayout extends LinearLayout implements Animated, RootFrameLa
     super.onMeasure(widthMeasureSpec, heightMeasureSpec);
 
     int currentHeight = getMeasuredHeight();
-    int actualHeight = 0;
+    int actualHeight = getPaddingTop() + getPaddingBottom();
     for (int i = 0; i < getChildCount(); i++) {
       View view = getChildAt(i);
       if (view != null) {

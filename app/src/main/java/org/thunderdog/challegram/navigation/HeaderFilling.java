@@ -230,7 +230,7 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
   }
 
   public boolean isGlassPageHeader () {
-    ViewController<?> current = navigationController != null ? navigationController.getCurrentStackItem() : null;
+    ViewController<?> current = navigationController != null ? navigationController.getVisibleSurfaceOwner() : null;
     return current != null && current.usesGlassPageHeader();
   }
 
@@ -417,7 +417,7 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
     if (headerView.drawFloatingHeaderTransition(c, width, (int) fillingBottom)) return;
     // Surface ownership is independent of legacy popup/reveal animation flags.
     // In particular, returning from the expanded player must not restore a second bar.
-    ViewController<?> surfaceOwner = navigationController != null ? navigationController.getCurrentStackItem() : null;
+    ViewController<?> surfaceOwner = navigationController != null ? navigationController.getVisibleSurfaceOwner() : null;
     if (surfaceOwner != null && surfaceOwner.hasFloatingHeader() &&
         surfaceOwner.drawHeaderBackground(c, headerView, width, (int) fillingBottom, color)) {
       if (surfaceOwner.usesGlassPageHeader() && hasVisibleOngoingBar(true) && pagePlayerAlpha() > 0f) {
@@ -451,6 +451,9 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
     if (hasVisibleOngoingBar()) {
       drawOngoingBar(c);
     }
+    if (surfaceOwner != null && surfaceOwner.hasFloatingHeader()) {
+      return;
+    }
     if (fillFactor == 1f && hideFactor == 0f) {
       c.drawRect(0f, 0f, width, fillingBottom, Paints.fillingPaint(color));
       if (radiusFactor != 0f && radiusColor != 0) {
@@ -474,7 +477,7 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
       }
     }
     if (navigationController != null) {
-      ViewController<?> current = navigationController.getCurrentStackItem();
+      ViewController<?> current = navigationController.getVisibleSurfaceOwner();
       if (current != null) {
         current.drawTransform(c, width, (int) fillingBottom);
       }
@@ -526,7 +529,7 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
 
   private boolean isFloatingPlayerContext () {
     if (handlingFloatingPlayerTouch) return true;
-    ViewController<?> current = navigationController != null ? navigationController.getCurrentStackItem() : null;
+    ViewController<?> current = navigationController != null ? navigationController.getVisibleSurfaceOwner() : null;
     return current != null && current.usesGlassPageHeader();
   }
 
@@ -1382,7 +1385,7 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
   }
 
   public boolean onTouchEvent (MotionEvent e) {
-    ViewController<?> current = navigationController != null ? navigationController.getCurrentStackItem() : null;
+    ViewController<?> current = navigationController != null ? navigationController.getVisibleSurfaceOwner() : null;
     if (current != null && current.hasFloatingPlayer()) return false;
     if (helper != null && current != null && current.usesGlassPageHeader()) {
       MotionEvent translated = MotionEvent.obtain(e);
@@ -1396,7 +1399,7 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
   public boolean needClickAt (View view, float x, float y) {
     touchDownX = x;
     touchDownY = y;
-    ViewController<?> current = navigationController != null ? navigationController.getCurrentStackItem() : null;
+    ViewController<?> current = navigationController != null ? navigationController.getVisibleSurfaceOwner() : null;
     if (isFloatingPlayerContext()) {
       int side = Screen.dp(org.thunderdog.challegram.widget.GlassStyle.SIDE_DP);
       if (x < side || x > width - side) return false;
@@ -1408,7 +1411,7 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
 
   private boolean hasFloatingPlayerUi () {
     if (isFloatingPlayerContext()) return true;
-    ViewController<?> current = navigationController != null ? navigationController.getCurrentStackItem() : null;
+    ViewController<?> current = navigationController != null ? navigationController.getVisibleSurfaceOwner() : null;
     return current != null && current.hasFloatingPlayer();
   }
 

@@ -66,9 +66,11 @@ import org.thunderdog.challegram.tool.Views;
 import org.thunderdog.challegram.util.CustomTypefaceSpan;
 import org.thunderdog.challegram.util.NoUnderlineClickableSpan;
 import org.thunderdog.challegram.widget.CircleButton;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.MaterialEditTextGroup;
 import org.thunderdog.challegram.widget.NoScrollTextView;
 import org.thunderdog.challegram.widget.ProgressComponentView;
+import org.thunderdog.challegram.widget.SettingsCardSurface;
 
 import java.util.concurrent.TimeUnit;
 
@@ -197,6 +199,8 @@ public class PasswordController extends ViewController<PasswordController.Args> 
   public PasswordController (Context context, Tdlib tdlib) {
     super(context, tdlib);
   }
+
+  @Override protected boolean usesGlassPageHeader () { return true; }
 
   @Override
   public boolean isUnauthorized () {
@@ -381,16 +385,27 @@ public class PasswordController extends ViewController<PasswordController.Args> 
   @Override
   protected View onCreateView (Context context) {
     final FrameLayoutFix contentView = new FrameLayoutFix(context);
-    ViewSupport.setThemedBackground(contentView, ColorId.filling, this);
+    ViewSupport.setThemedBackground(contentView, ColorId.background, this);
 
-    final int topMargin = (Screen.smallestActualSide() - HeaderView.getSize(false) - Screen.dp(175f)) / 2;
+    final int topMargin = Math.max(Screen.dp(GlassStyle.PAGE_CLEARANCE_DP), (Screen.smallestActualSide() - HeaderView.getSize(false) - Screen.dp(175f)) / 2);
 
     FrameLayoutFix.LayoutParams params;
 
+    android.widget.LinearLayout formWrap = new android.widget.LinearLayout(context);
+    formWrap.setOrientation(android.widget.LinearLayout.VERTICAL);
     params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP);
     params.topMargin = topMargin;
-    params.leftMargin = Screen.dp(16f);
-    params.rightMargin = Screen.dp(16f);
+    formWrap.setLayoutParams(params);
+
+    android.widget.LinearLayout card = new android.widget.LinearLayout(context);
+    card.setOrientation(android.widget.LinearLayout.VERTICAL);
+    card.setBackground(SettingsCardSurface.newCardDrawable());
+    addThemeInvalidateListener(card);
+    int side = Screen.dp(GlassStyle.SIDE_DP);
+    android.widget.LinearLayout.LayoutParams cardParams = new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    cardParams.leftMargin = cardParams.rightMargin = side;
+    card.setPadding(Screen.dp(16f), Screen.dp(8f), Screen.dp(16f), Screen.dp(14f));
+    card.setLayoutParams(cardParams);
 
     editText = new MaterialEditTextGroup(context, tdlib);
     editText.getEditText().setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_DONE);
@@ -453,8 +468,10 @@ public class PasswordController extends ViewController<PasswordController.Args> 
         break;
       }
     }
-    editText.setLayoutParams(params);
-    contentView.addView(editText);
+    editText.setLayoutParams(new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    card.addView(editText);
+    formWrap.addView(card);
+    contentView.addView(formWrap);
 
     int padding = Screen.dp(4f);
     params = FrameLayoutFix.newParams(Screen.dp(56f) + padding * 2, Screen.dp(56f) + padding * 2, Gravity.RIGHT | Gravity.BOTTOM);
@@ -604,9 +621,10 @@ public class PasswordController extends ViewController<PasswordController.Args> 
       contentView.addView(forgotView);
     }
 
-    params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    params.leftMargin = params.rightMargin = Screen.dp(16f);
-    params.topMargin = topMargin + Screen.dp(60f) + Screen.dp(14f);
+    android.widget.LinearLayout.LayoutParams hintParams = new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    int hintSide = Screen.dp(GlassStyle.SIDE_DP + 16f);
+    hintParams.leftMargin = hintParams.rightMargin = hintSide;
+    hintParams.topMargin = Screen.dp(12f);
 
     hintView = new NoScrollTextView(context);
     hintView.setMovementMethod(LinkMovementMethod.getInstance());
@@ -616,16 +634,16 @@ public class PasswordController extends ViewController<PasswordController.Args> 
     addThemeHighlightColorListener(hintView, ColorId.textLinkPressHighlight);
     hintView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f);
     hintView.setTextColor(Theme.textDecentColor());
-    addThemeTextColorListener(hintView, ColorId.textLight);
+    addThemeTextColorListener(hintView, ColorId.background_textLight);
     hintView.setTypeface(Fonts.getRobotoRegular());
-    hintView.setLayoutParams(params);
+    hintView.setLayoutParams(hintParams);
 
     if (hint != null) {
       hintView.setText(hint);
     } else {
       hintView.setAlpha(0f);
     }
-    contentView.addView(hintView);
+    formWrap.addView(hintView);
 
     setLockFocusView(editText.getEditText());
 

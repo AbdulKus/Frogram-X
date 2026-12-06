@@ -3229,11 +3229,10 @@ public class ProfileController extends ViewController<ProfileController.Args> im
         baseAdapter.addItems(bestIndex + 1,
           new ListItem(ListItem.TYPE_SHADOW_TOP),
           new ListItem(ListItem.TYPE_RADIO_SETTING, R.id.btn_toggleJoinByRequest, 0, R.string.ApproveNewMembers, supergroup != null && supergroup.joinByRequest),
-          new ListItem(ListItem.TYPE_SHADOW_BOTTOM),
-          new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, R.string.ApproveNewMembersInfo)
+          new ListItem(ListItem.TYPE_SHADOW_BOTTOM)
         );
       } else {
-        baseAdapter.removeRange(existingPosition - 1, 4);
+        baseAdapter.removeRange(existingPosition - 1, 3);
       }
     } else if (canToggle) {
       baseAdapter.updateValuedSettingByPosition(existingPosition);
@@ -3557,16 +3556,15 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       if (needConvertToBroadcastGroup) {
         index = baseAdapter.indexOfView(aggressiveAntiSpamItem);
         if (index != -1) {
-          index += 3;
+          index += 2;
           baseAdapter.addItems(index,
             new ListItem(ListItem.TYPE_SHADOW_TOP),
             new ListItem(ListItem.TYPE_SETTING, R.id.btn_convertToBroadcastGroup, 0, R.string.ConvertToBroadcastGroup),
-            new ListItem(ListItem.TYPE_SHADOW_BOTTOM),
-            new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, Lang.pluralBold(R.string.ConvertToBroadcastGroupDesc, tdlib.supergroupSizeMax()))
+            new ListItem(ListItem.TYPE_SHADOW_BOTTOM)
           );
         }
       } else {
-        baseAdapter.removeRange(index - 1, 4);
+        baseAdapter.removeRange(index - 1, 3);
       }
     }
   }
@@ -4265,7 +4263,6 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
       items.add(toggleJoinByRequestItem = new ListItem(ListItem.TYPE_RADIO_SETTING, R.id.btn_toggleJoinByRequest, 0, R.string.ApproveNewMembers, supergroup != null && supergroup.joinByRequest));
       items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
-      items.add(new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, R.string.ApproveNewMembersInfo));
     }
 
     boolean added = false;
@@ -4284,7 +4281,6 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       items.add(new ListItem(added ? ListItem.TYPE_SEPARATOR_FULL : ListItem.TYPE_SHADOW_TOP));
       items.add(toggleHasProtectionItem = new ListItem(ListItem.TYPE_RADIO_SETTING, R.id.btn_toggleProtection, 0, R.string.RestrictSaving, chat.hasProtectedContent));
       items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
-      items.add(new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, mode == Mode.EDIT_CHANNEL ? R.string.RestrictSavingChannelHint : R.string.RestrictSavingGroupHint));
       added = false;
     }
     if (tdlib.canToggleAllHistory(chat)) {
@@ -4332,19 +4328,15 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_viewStatistics, 0, R.string.ViewStats));
       added = true;
     }
-    boolean hasActions = false;
 
     if (supergroup != null && TD.isAdmin(myStatus) && !supergroup.isDirectMessagesGroup) { // TODO server: recent actions for basic groups?
       items.add(new ListItem(added ? ListItem.TYPE_SEPARATOR_FULL : ListItem.TYPE_SHADOW_TOP));
       items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_recentActions, 0, R.string.EventLog));
       added = true;
-      hasActions = true;
     }
     if (added)
       items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM, R.id.belowRecentActions));
-    if (hasActions) {
-      items.add(new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, mode == Mode.EDIT_CHANNEL ? R.string.RecentActionsChannelHint : R.string.RecentActionsGroupHint));
-    } else if (mode == Mode.EDIT_BOT_USER) {
+    if (mode == Mode.EDIT_BOT_USER) {
       items.add(new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, TD.makeClickable(Lang.getMarkdownStringSecure(this, R.string.EditBotHint)), false));
     }
 
@@ -4353,14 +4345,12 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
       items.add(aggressiveAntiSpamItem = new ListItem(ListItem.TYPE_RADIO_SETTING, R.id.btn_toggleAggressiveAntiSpam, 0, R.string.AggressiveAntiSpam, aggressiveAntiSpamEnabled));
       items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
-      items.add(new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, R.string.AggressiveAntiSpamDesc));
     }
 
     if (tdlib.suggestConvertToBroadcastGroup(chat.id)) {
       items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
       items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_convertToBroadcastGroup, 0, R.string.ConvertToBroadcastGroup));
       items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
-      items.add(new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, Lang.pluralBold(R.string.ConvertToBroadcastGroupDesc, tdlib.supergroupSizeMax())));
     }
 
     if ((supergroupFull != null && supergroupFull.canHideMembers) || (groupFull != null && groupFull.canHideMembers && tdlib.canUpgradeChat(chat.id))) {
@@ -4368,7 +4358,6 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
       items.add(hideMembersItem = new ListItem(ListItem.TYPE_RADIO_SETTING, R.id.btn_toggleHideMembers, 0, R.string.HideMembers, membersHidden));
       items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
-      items.add(new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, R.string.HideMembersDesc));
     }
 
     if (tdlib.canEditSlowMode(chat.id)) {

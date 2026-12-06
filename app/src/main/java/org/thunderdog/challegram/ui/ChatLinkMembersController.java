@@ -40,7 +40,7 @@ import java.util.concurrent.TimeUnit;
 import me.vkryl.core.ArrayUtils;
 import tgx.td.ChatId;
 
-public class ChatLinkMembersController extends RecyclerViewController<ChatLinkMembersController.Args> implements View.OnClickListener, Client.ResultHandler, TdlibCache.UserDataChangeListener {
+public class ChatLinkMembersController extends SettingsPageController<ChatLinkMembersController.Args> implements View.OnClickListener, Client.ResultHandler, TdlibCache.UserDataChangeListener {
   private ArrayList<TGUser> senders;
   private ArrayList<TdApi.ChatInviteLinkMember> sendersTdlib = new ArrayList<>();
 

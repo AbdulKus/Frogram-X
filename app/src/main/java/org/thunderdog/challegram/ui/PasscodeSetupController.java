@@ -17,10 +17,12 @@ package org.thunderdog.challegram.ui;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.content.Context;
+import android.graphics.Outline;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -36,6 +38,7 @@ import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.navigation.BackHeaderButton;
 import org.thunderdog.challegram.navigation.DoubleHeaderView;
 import org.thunderdog.challegram.navigation.ViewController;
+import org.thunderdog.challegram.support.RippleSupport;
 import org.thunderdog.challegram.support.ViewSupport;
 import org.thunderdog.challegram.telegram.ChatPasscode;
 import org.thunderdog.challegram.telegram.Tdlib;
@@ -48,9 +51,10 @@ import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.tool.Views;
 import org.thunderdog.challegram.unsorted.Passcode;
 import org.thunderdog.challegram.util.StringList;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.NoScrollTextView;
 import org.thunderdog.challegram.widget.SeparatorView;
-import org.thunderdog.challegram.widget.ShadowView;
+import org.thunderdog.challegram.widget.SettingsCardSurface;
 
 import me.vkryl.android.AnimatorUtils;
 import me.vkryl.android.widget.FrameLayoutFix;
@@ -80,10 +84,34 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
   private @Nullable SettingView screenshotView, notificationsView, notificationActionsView;
   private SettingView biometricsView;
   private SeparatorView biometricsSeparator;
-  private ShadowView topShadowView, bottomShadowView;
+  private LinearLayout biometricsCard;
 
   public PasscodeSetupController (Context context, Tdlib tdlib) {
     super(context, tdlib);
+  }
+
+  @Override protected boolean usesGlassPageHeader () { return true; }
+
+  private LinearLayout newCardContainer (Context context, int topMargin) {
+    LinearLayout card = new LinearLayout(context);
+    card.setOrientation(LinearLayout.VERTICAL);
+    card.setBackground(SettingsCardSurface.newCardDrawable());
+    card.setClipToOutline(true);
+    card.setOutlineProvider(new ViewOutlineProvider() {
+      @Override public void getOutline (View view, Outline outline) {
+        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Screen.dp(GlassStyle.RADIUS_DP));
+      }
+    });
+    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    int side = Screen.dp(GlassStyle.SIDE_DP);
+    params.setMargins(side, topMargin, side, 0);
+    card.setLayoutParams(params);
+    addThemeInvalidateListener(card);
+    return card;
+  }
+
+  private void styleCardRow (SettingView row) {
+    RippleSupport.setTransparentSelector(row);
   }
 
   @Override
@@ -99,7 +127,8 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
   private static TextView newDescription (ViewController<?> context) {
     TextView textView = new NoScrollTextView(context.context());
     textView.setGravity(Lang.gravity() | Gravity.CENTER_VERTICAL);
-    textView.setPadding(Screen.dp(16f), Screen.dp(6f), Screen.dp(16f), Screen.dp(12f));
+    int side = Screen.dp(GlassStyle.SIDE_DP + 16f);
+    textView.setPadding(side, Screen.dp(10f), side, Screen.dp(14f));
     textView.setTypeface(Fonts.getRobotoRegular());
     textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f);
     textView.setTextColor(Theme.textDecent2Color());
@@ -116,14 +145,8 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
     if (visibilitySeparator != null) {
       visibilitySeparator.setVisibility(canChangeVisibility ? View.VISIBLE : View.GONE);
     }
-    if (specificChat != null) {
-      int shadowVisibility = isAvailable || canChangeVisibility ? View.VISIBLE : View.GONE;
-      if (topShadowView != null) {
-        topShadowView.setVisibility(shadowVisibility);
-      }
-      if (bottomShadowView != null) {
-        bottomShadowView.setVisibility(shadowVisibility);
-      }
+    if (specificChat != null && biometricsCard != null) {
+      biometricsCard.setVisibility(isAvailable || canChangeVisibility ? View.VISIBLE : View.GONE);
     }
   }
 
@@ -156,9 +179,16 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
     }
 
     contentView = new ScrollView(context);
+    contentView.setClipToPadding(false);
+    contentView.setClipChildren(false);
 
     settingsList = new LinearLayout(context);
     settingsList.setOrientation(LinearLayout.VERTICAL);
+    settingsList.setClipToPadding(false);
+    settingsList.setClipChildren(false);
+    settingsList.setPadding(0, Screen.dp(GlassStyle.PAGE_CLEARANCE_DP), 0, Screen.dp(16f));
+
+    LinearLayout mainCard = newCardContainer(context, 0);
 
     passcodeView = new SettingView(context, tdlib);
     passcodeView.setId(R.id.btn_passcode);
@@ -167,11 +197,12 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
     passcodeView.setName(R.string.PasscodeItem);
     passcodeView.setOnClickListener(this);
     passcodeView.addThemeListeners(this);
-    settingsList.addView(passcodeView);
+    styleCardRow(passcodeView);
+    mainCard.addView(passcodeView);
 
     SeparatorView view = SeparatorView.simpleSeparator(context, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(1f)), true);
     addThemeInvalidateListener(view);
-    settingsList.addView(view);
+    mainCard.addView(view);
 
     changeView = new SettingView(context, tdlib);
     changeView.setId(R.id.btn_passcode_change);
@@ -179,13 +210,10 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
     changeView.setName(R.string.ChangePasscode);
     changeView.setOnClickListener(this);
     changeView.addThemeListeners(this);
-    settingsList.addView(changeView);
+    styleCardRow(changeView);
+    mainCard.addView(changeView);
 
-    ShadowView shadow;
-    shadow = new ShadowView(context);
-    addThemeInvalidateListener(shadow);
-    shadow.setSimpleBottomTransparentShadow(true);
-    settingsList.addView(shadow);
+    settingsList.addView(mainCard);
 
     TextView textView;
     textView = newDescription(this);
@@ -200,15 +228,10 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
 
     autoLockWrap = new LinearLayout(context);
     autoLockWrap.setOrientation(LinearLayout.VERTICAL);
+    autoLockWrap.setClipToPadding(false);
+    autoLockWrap.setClipChildren(false);
 
-    shadow = new ShadowView(context);
-    addThemeInvalidateListener(shadow);
-    shadow.setSimpleTopShadow(true, this);
-    autoLockWrap.addView(shadow);
-
-    if (specificChat != null) {
-      topShadowView = shadow;
-    }
+    biometricsCard = newCardContainer(context, 0);
 
     // Biometrics
 
@@ -226,11 +249,12 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
     biometricsView.setData(Lang.getMarkdownString(this, useStrongBiometrics(biometricsEnabled) ? R.string.BiometricsStrong : R.string.BiometricsWeak));
     biometricsView.setOnClickListener(this);
     biometricsView.addThemeListeners(this);
-    autoLockWrap.addView(biometricsView);
+    styleCardRow(biometricsView);
+    biometricsCard.addView(biometricsView);
 
     biometricsSeparator = SeparatorView.simpleSeparator(context, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(1f)), true);
     addThemeInvalidateListener(biometricsSeparator);
-    autoLockWrap.addView(biometricsSeparator);
+    biometricsCard.addView(biometricsSeparator);
 
     // Visibility
 
@@ -241,12 +265,13 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
     visibilityView.getToggler().setRadioEnabled(!isPasscodeVisible(), false);
     visibilityView.setOnClickListener(this);
     visibilityView.addThemeListeners(this);
-    autoLockWrap.addView(visibilityView);
+    styleCardRow(visibilityView);
+    biometricsCard.addView(visibilityView);
 
     if (specificChat == null) {
       visibilitySeparator = SeparatorView.simpleSeparator(context, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(1f)), true);
       addThemeInvalidateListener(visibilitySeparator);
-      autoLockWrap.addView(visibilitySeparator);
+      biometricsCard.addView(visibilitySeparator);
 
       // Autolock
 
@@ -258,21 +283,16 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
       updateAutoLockInfo();
       autoLockView.setOnClickListener(this);
       autoLockView.addThemeListeners(this);
-      autoLockWrap.addView(autoLockView);
+      styleCardRow(autoLockView);
+      biometricsCard.addView(autoLockView);
 
-      shadow = new ShadowView(context);
-      addThemeInvalidateListener(shadow);
-      shadow.setSimpleBottomTransparentShadow(true);
-      autoLockWrap.addView(shadow);
+      autoLockWrap.addView(biometricsCard);
 
       textView = newDescription(this);
       textView.setText(Lang.getString(R.string.passcode_auto_hint));
       autoLockWrap.addView(textView);
 
-      shadow = new ShadowView(context);
-      addThemeInvalidateListener(shadow);
-      shadow.setSimpleTopShadow(true, this);
-      autoLockWrap.addView(shadow);
+      LinearLayout notificationsCard = newCardContainer(context, 0);
 
       notificationsView = new SettingView(context, tdlib);
       notificationsView.setId(R.id.btn_notificationContent);
@@ -281,11 +301,12 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
       notificationsView.getToggler().setRadioEnabled(Passcode.instance().displayNotifications(), false);
       notificationsView.setOnClickListener(this);
       notificationsView.addThemeListeners(this);
-      autoLockWrap.addView(notificationsView);
+      styleCardRow(notificationsView);
+      notificationsCard.addView(notificationsView);
 
       SeparatorView notificationsSeparator = SeparatorView.simpleSeparator(context, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(1f)), true);
       addThemeInvalidateListener(notificationsSeparator);
-      autoLockWrap.addView(notificationsSeparator);
+      notificationsCard.addView(notificationsSeparator);
 
       notificationActionsView = new SettingView(context, tdlib);
       notificationActionsView.setId(R.id.btn_passcodeNotificationActions);
@@ -294,21 +315,16 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
       notificationActionsView.getToggler().setRadioEnabled(Passcode.instance().allowNotificationActions(), false);
       notificationActionsView.setOnClickListener(this);
       notificationActionsView.addThemeListeners(this);
-      autoLockWrap.addView(notificationActionsView);
+      styleCardRow(notificationActionsView);
+      notificationsCard.addView(notificationActionsView);
 
-      shadow = new ShadowView(context);
-      addThemeInvalidateListener(shadow);
-      shadow.setSimpleBottomTransparentShadow(true);
-      autoLockWrap.addView(shadow);
+      autoLockWrap.addView(notificationsCard);
 
       textView = newDescription(this);
       textView.setText(Lang.getString(R.string.PasscodeNotificationsInfo));
       autoLockWrap.addView(textView);
 
-      shadow = new ShadowView(context);
-      addThemeInvalidateListener(shadow);
-      shadow.setSimpleTopShadow(true, this);
-      autoLockWrap.addView(shadow);
+      LinearLayout screenshotCard = newCardContainer(context, 0);
 
       screenshotView = new SettingView(context, tdlib);
       screenshotView.setId(R.id.btn_screenCapture);
@@ -317,23 +333,16 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
       screenshotView.getToggler().setRadioEnabled(Passcode.instance().allowScreenshots(), false);
       screenshotView.setOnClickListener(this);
       screenshotView.addThemeListeners(this);
-      autoLockWrap.addView(screenshotView);
+      styleCardRow(screenshotView);
+      screenshotCard.addView(screenshotView);
 
-
-      shadow = new ShadowView(context);
-      addThemeInvalidateListener(shadow);
-      shadow.setSimpleBottomTransparentShadow(true);
-      autoLockWrap.addView(shadow);
+      autoLockWrap.addView(screenshotCard);
 
       textView = newDescription(this);
       textView.setText(Lang.getString(R.string.ScreenCaptureInfo));
       autoLockWrap.addView(textView);
     } else {
-      shadow = new ShadowView(context);
-      addThemeInvalidateListener(shadow);
-      shadow.setSimpleBottomTransparentShadow(true);
-      autoLockWrap.addView(shadow);
-      bottomShadowView = shadow;
+      autoLockWrap.addView(biometricsCard);
     }
 
     // Setup
@@ -682,6 +691,8 @@ public class PasscodeSetupController extends ViewController<PasscodeSetupControl
         } else if (view instanceof SettingView) {
           ((SettingView) view).checkRtl(true);
           view.invalidate();
+        } else if (view instanceof ViewGroup) {
+          updateRtl((ViewGroup) view);
         }
       }
     }

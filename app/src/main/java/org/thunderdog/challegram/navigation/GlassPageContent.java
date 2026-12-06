@@ -28,6 +28,7 @@ public final class GlassPageContent extends FrameLayoutFix implements RootFrameL
   private boolean capturing, notifying;
   private final Rect pageClip = new Rect();
   private final java.util.Set<RecyclerView> lists = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+  private final java.util.Set<ViewGroup> observedGroups = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
   private final java.util.Map<View, Integer> viewportInsets = new java.util.IdentityHashMap<>();
 
   /** Opening the list's clip must not let a row's drawColor erase other rows. */
@@ -96,10 +97,30 @@ public final class GlassPageContent extends FrameLayoutFix implements RootFrameL
     updateInset(effective.top);
   }
 
+  private int ancestorTopMargin (View view) {
+    int extra = 0;
+    Object parent = view.getParent();
+    while (parent instanceof View && parent != this) {
+      View parentView = (View) parent;
+      ViewGroup.LayoutParams lp = parentView.getLayoutParams();
+      if (lp instanceof ViewGroup.MarginLayoutParams) {
+        extra += Math.max(0, ((ViewGroup.MarginLayoutParams) lp).topMargin);
+      }
+      parent = parentView.getParent();
+    }
+    return extra;
+  }
+
   public static int extraLayoutSpace (View view) {
-    while (view != null) {
-      if (view instanceof GlassPageContent) return ((GlassPageContent) view).overflow;
-      view = view.getParent() instanceof View ? (View) view.getParent() : null;
+    View current = view;
+    while (current != null) {
+      if (current instanceof GlassPageContent) {
+        GlassPageContent page = (GlassPageContent) current;
+        Integer inset = page.viewportInsets.get(view);
+        if (inset != null) return Math.max(page.overflow, inset);
+        return page.overflow + (view != null ? page.ancestorTopMargin(view) : 0);
+      }
+      current = current.getParent() instanceof View ? (View) current.getParent() : null;
     }
     return 0;
   }
@@ -124,12 +145,13 @@ public final class GlassPageContent extends FrameLayoutFix implements RootFrameL
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
     if (!(getTag() instanceof ViewController) || !((ViewController<?>) getTag()).usesSettingsCards()) return;
     if (!(list.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) || list.getLayoutParams().height != ViewGroup.LayoutParams.MATCH_PARENT) return;
+    int targetInset = overflow + ancestorTopMargin(list);
     Integer previous = viewportInsets.get(list);
-    int delta = overflow - (previous != null ? previous : 0);
+    int delta = targetInset - (previous != null ? previous : 0);
     if (delta == 0) return;
     ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) list.getLayoutParams();
     params.topMargin -= delta;
-    viewportInsets.put(list, overflow);
+    viewportInsets.put(list, targetInset);
     list.setLayoutParams(params);
     list.setPadding(list.getPaddingLeft(), list.getPaddingTop() + delta, list.getPaddingRight(), list.getPaddingBottom());
     // A list already laid out keeps its anchor relative to its old physical
@@ -154,6 +176,17 @@ public final class GlassPageContent extends FrameLayoutFix implements RootFrameL
     }
     if (!(view instanceof ViewGroup)) return false;
     ViewGroup group = (ViewGroup) view;
+    if (group instanceof androidx.viewpager.widget.ViewPager && observedGroups.add(group)) {
+      group.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+        @Override public void onChildViewAdded (View parent, View child) {
+          if (openScrollClipping(child)) {
+            if (group.getClipChildren()) group.setClipChildren(false);
+            if (group.getClipToPadding()) group.setClipToPadding(false);
+          }
+        }
+        @Override public void onChildViewRemoved (View parent, View child) { }
+      });
+    }
     boolean scrolls = false;
     for (int i = 0; i < group.getChildCount(); i++) scrolls |= openScrollClipping(group.getChildAt(i));
     if (scrolls) {

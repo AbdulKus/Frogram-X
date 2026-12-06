@@ -59,7 +59,7 @@ import me.vkryl.core.ArrayUtils;
 import me.vkryl.core.collection.IntList;
 import tgx.td.Td;
 
-public class ChatStatisticsController extends RecyclerViewController<ChatStatisticsController.Args> implements View.OnClickListener, View.OnLongClickListener {
+public class ChatStatisticsController extends SettingsPageController<ChatStatisticsController.Args> implements View.OnClickListener, View.OnLongClickListener {
   public static class Args {
     public final long chatId;
 
@@ -172,7 +172,9 @@ public class ChatStatisticsController extends RecyclerViewController<ChatStatist
           view.setTextSize(16f);
           view.setPadding(Screen.dp(16f), Screen.dp(16f), Screen.dp(16f), Screen.dp(16f));
           view.setTextColorId(ColorId.text);
-          ViewSupport.setThemedBackground(view, ColorId.filling, ChatStatisticsController.this);
+          if (!usesSettingsCards()) {
+            ViewSupport.setThemedBackground(view, ColorId.filling, ChatStatisticsController.this);
+          }
         }
       }
 

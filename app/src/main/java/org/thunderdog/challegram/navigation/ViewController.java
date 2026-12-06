@@ -22,9 +22,11 @@ import android.content.DialogInterface;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -40,6 +42,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.ViewParent;
 import android.view.WindowManager;
 import android.view.animation.Interpolator;
@@ -115,6 +118,8 @@ import org.thunderdog.challegram.util.text.TextEntity;
 import org.thunderdog.challegram.v.HeaderEditText;
 import org.thunderdog.challegram.widget.CustomTextView;
 import org.thunderdog.challegram.widget.ForceTouchView;
+import org.thunderdog.challegram.widget.GlassMenuStyle;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.InfiniteRecyclerView;
 import org.thunderdog.challegram.widget.MaterialEditText;
 import org.thunderdog.challegram.widget.MaterialEditTextGroup;
@@ -122,9 +127,8 @@ import org.thunderdog.challegram.widget.NoScrollTextView;
 import org.thunderdog.challegram.widget.PopupLayout;
 import org.thunderdog.challegram.widget.RootFrameLayout;
 import org.thunderdog.challegram.widget.SeparatorView;
-import org.thunderdog.challegram.widget.ShadowView;
+import org.thunderdog.challegram.widget.SettingsCardSurface;
 import org.thunderdog.challegram.widget.TimerView;
-import org.thunderdog.challegram.widget.decoration.BottomInsetFillingDecoration;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -759,7 +763,7 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
   }
 
   public @ColorId int getRootColorId () {
-    return ColorId.filling;
+    return usesGlassPageHeader() || usesSettingsCards() ? ColorId.background : ColorId.filling;
   }
 
   protected final void closeSearchMode (Runnable after) {
@@ -2000,38 +2004,105 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
   }
 
   private static class SettingsWrapLayout extends FrameLayoutFix implements RootFrameLayout.MarginModifier {
+    private static final int FOOTER_HEIGHT_DP = 56;
+    private final SettingsCardSurface cardSurface = new SettingsCardSurface();
+    private final RectF cardRect = new RectF();
+    private int cardTop = -1;
+
     public SettingsWrapLayout (@NonNull Context context) {
       super(context);
+      setWillNotDraw(false);
+      setOutlineProvider(new ViewOutlineProvider() {
+        @Override
+        public void getOutline (View view, Outline outline) {
+          int w = view.getWidth();
+          int h = view.getHeight();
+          if (w <= 0 || h <= 0) {
+            outline.setEmpty();
+            return;
+          }
+          int top = cardTop >= 0 ? Math.min(cardTop, h) : 0;
+          outline.setRoundRect(0, top, w, h, Screen.dp(GlassStyle.RADIUS_DP));
+        }
+      });
+      setClipToOutline(true);
     }
 
     @Override
     public void onApplyMarginInsets (View child, LayoutParams params, Rect legacyInsets, Rect insets, Rect insetsWithoutIme) {
-      Views.setMargins(params, insets.left, 0, insets.right, 0);
+      int side = Screen.dp(GlassStyle.SIDE_DP);
+      Views.setMargins(params, insets.left + side, 0, insets.right + side, side + insetsWithoutIme.bottom);
       setBottomInset(insetsWithoutIme.bottom);
     }
-
-    private int bottomInset;
 
     private void setBottomInset (int extraBottomInsetWithoutIme) {
       if (this.bottomInset != extraBottomInsetWithoutIme) {
         this.bottomInset = extraBottomInsetWithoutIme;
-        if (footerView != null) {
-          footerView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(56f) + extraBottomInsetWithoutIme, Gravity.BOTTOM));
-          Views.setPaddingBottom(footerView, extraBottomInsetWithoutIme);
-        }
-        Views.applyBottomInset(recyclerView, footerView == null ? extraBottomInsetWithoutIme : 0);
-        Views.setBottomMargin(shadowView, Screen.dp(56f) + extraBottomInsetWithoutIme);
+        invalidateCardGeometry();
       }
     }
 
-    private RecyclerView recyclerView;
-    private FrameLayout footerView;
-    private SeparatorView shadowView;
+    private int computeCardTop () {
+      if (recyclerView == null || recyclerView.getVisibility() != View.VISIBLE) {
+        return 0;
+      }
+      RecyclerView.LayoutManager lm = recyclerView.getLayoutManager();
+      if (lm instanceof LinearLayoutManager) {
+        int first = ((LinearLayoutManager) lm).findFirstVisibleItemPosition();
+        if (first == 0) {
+          View firstChild = lm.findViewByPosition(0);
+          if (firstChild != null) {
+            return Math.max(0, recyclerView.getTop() + firstChild.getTop() - recyclerView.getPaddingTop());
+          }
+        }
+      }
+      return Math.max(0, recyclerView.getTop());
+    }
 
-    private void setBottomInsetTargets (RecyclerView recyclerView, FrameLayout footerView, SeparatorView shadowView, int inset) {
+    private void invalidateCardGeometry () {
+      int nextTop = computeCardTop();
+      if (nextTop != cardTop) {
+        cardTop = nextTop;
+        invalidateOutline();
+        invalidate();
+      }
+    }
+
+    @Override
+    protected void onLayout (boolean changed, int left, int top, int right, int bottom) {
+      super.onLayout(changed, left, top, right, bottom);
+      invalidateCardGeometry();
+    }
+
+    @Override
+    protected void onDraw (Canvas canvas) {
+      int w = getWidth();
+      int h = getHeight();
+      int top = cardTop >= 0 ? cardTop : computeCardTop();
+      if (w > 0 && h > top) {
+        cardRect.set(0, top, w, h);
+        cardSurface.drawGroup(canvas, cardRect, false);
+      }
+      super.onDraw(canvas);
+    }
+
+    @Override
+    protected void dispatchDraw (Canvas canvas) {
+      super.dispatchDraw(canvas);
+      int w = getWidth();
+      int h = getHeight();
+      int top = cardTop >= 0 ? cardTop : computeCardTop();
+      if (w > 0 && h > top) {
+        cardRect.set(0, top, w, h);
+        cardSurface.drawGroup(canvas, cardRect, true);
+      }
+    }
+
+    private int bottomInset;
+    private RecyclerView recyclerView;
+
+    private void setBottomInsetTargets (RecyclerView recyclerView, int inset) {
       this.recyclerView = recyclerView;
-      this.footerView = footerView;
-      this.shadowView = shadowView;
       this.bottomInset = inset;
     }
   }
@@ -2043,10 +2114,9 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
       return null;
     }
 
-    final ArrayList<ListItem> items = new ArrayList<>(b.rawItems.length * 2 + 1 + (b.headerItems != null && !b.headerItems.isEmpty() ? b.headerItems.size() + 1 : 0));
+    final ArrayList<ListItem> items = new ArrayList<>(b.rawItems.length * 2 + (b.headerItems != null && !b.headerItems.isEmpty() ? b.headerItems.size() + 1 : 0));
     boolean first = true;
 
-    items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
     if (b.headerItems != null && !b.headerItems.isEmpty()) {
       items.addAll(b.headerItems);
       items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
@@ -2069,8 +2139,13 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
       Collections.addAll(items, b.rawItems);
     }
 
+    final int cardSide = Screen.dp(GlassStyle.SIDE_DP);
+    final int cardPadV = Screen.dp(GlassMenuStyle.PADDING_DP);
     final SettingsWrapLayout settingsLayout = new SettingsWrapLayout(context);
-    settingsLayout.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    FrameLayoutFix.LayoutParams wrapLayoutParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+    Views.setMargins(wrapLayoutParams, cardSide, 0, cardSide, cardSide + extraBottomInsetWithoutIme);
+    settingsLayout.setLayoutParams(wrapLayoutParams);
+    addThemeInvalidateListener(settingsLayout);
 
     final SettingsWrap settings = new SettingsWrap();
 
@@ -2104,7 +2179,14 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
         }
       }
     };
-    recyclerView.addItemDecoration(new BottomInsetFillingDecoration(ColorId.filling));
+    recyclerView.setPadding(0, cardPadV, 0, b.disableFooter ? cardPadV : 0);
+    recyclerView.setClipToPadding(false);
+    recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
+      @Override
+      public void onScrolled (@NonNull RecyclerView recyclerView, int dx, int dy) {
+        settingsLayout.invalidateCardGeometry();
+      }
+    });
     settings.recyclerView = recyclerView;
     if (b.allowResize) {
       recyclerView.addItemDecoration(new RecyclerView.ItemDecoration() {
@@ -2114,7 +2196,7 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
 
           if (position == 0) {
             int contentHeight = settings.adapter.measureHeight(-1);
-            int controlsHeight = context.getRootView().getSystemInsetsWithoutIme().bottom + (b.disableFooter ? 0 : Screen.dp(56f));
+            int controlsHeight = cardSide + context.getRootView().getSystemInsetsWithoutIme().bottom + (b.disableFooter ? cardPadV * 2 : cardPadV + Screen.dp(SettingsWrapLayout.FOOTER_HEIGHT_DP));
             outRect.top = Math.max((Screen.currentHeight() - controlsHeight) / 2, Screen.currentHeight() - contentHeight - controlsHeight);
           } else {
             outRect.top = 0;
@@ -2130,10 +2212,11 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
     popupLayout.setPopupHeightProvider(() -> {
       LinearLayoutManager manager = (LinearLayoutManager) recyclerView.getLayoutManager();
       int firstPosition = manager.findFirstVisibleItemPosition();
+      int chromeHeight = b.disableFooter ? cardPadV * 2 : cardPadV + Screen.dp(SettingsWrapLayout.FOOTER_HEIGHT_DP);
       if (firstPosition == 0) {
         View view = manager.findViewByPosition(0);
         if (view != null) {
-          return Math.min(Screen.currentHeight(), Math.min(settingsLayout.getMeasuredHeight() - view.getTop(), settings.adapter.measureHeight(-1)) + Screen.dp(56f) + extraBottomInsetWithoutIme);
+          return Math.min(Screen.currentHeight(), Math.min(settingsLayout.getMeasuredHeight() - Math.max(0, view.getTop() - cardPadV), settings.adapter.measureHeight(-1) + chromeHeight));
         }
       }
       return Screen.currentHeight();
@@ -2219,20 +2302,19 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
         return tag instanceof ListItem && b.onSettingItemLongClick.onLongClick(view, (ListItem) tag, settings.adapter);
       });
     }
+    settings.adapter.setCardStyle();
     final int checkedIndex = settings.adapter.setItems(items, true);
 
     FrameLayoutFix footerView = null;
     if (!b.disableFooter) {
-       footerView = new FrameLayoutFix(context) {
+      footerView = new FrameLayoutFix(context) {
         @Override
         public boolean onTouchEvent (MotionEvent event) {
           super.onTouchEvent(event);
           return true;
         }
       };
-      ViewSupport.setThemedBackground(footerView, ColorId.filling, this);
-      footerView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(56f) + extraBottomInsetWithoutIme, Gravity.BOTTOM));
-      Views.setPaddingBottom(footerView, extraBottomInsetWithoutIme);
+      footerView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(SettingsWrapLayout.FOOTER_HEIGHT_DP), Gravity.BOTTOM));
 
       for (int i = 0; i < 2; i++) {
         TextView button = new NoScrollTextView(context);
@@ -2240,24 +2322,28 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
         int colorId = i == 1 ? b.saveColorId : b.cancelColorId;
         button.setTextColor(Theme.getColor(colorId));
         addThemeTextColorListener(button, colorId);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f);
         button.setOnClickListener(onClickListener);
-        button.setBackgroundResource(R.drawable.bg_btn_header);
+        ViewUtils.setBackground(button, GlassMenuStyle.rowBackground(false));
+        addThemeInvalidateListener(button);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(Screen.dp(16f), 0, Screen.dp(16f), 0);
+        button.setPadding(Screen.dp(14f), 0, Screen.dp(14f), 0);
 
         CharSequence text;
+        FrameLayoutFix.LayoutParams buttonParams;
         if (i == 0) {
           button.setId(R.id.btn_cancel);
           button.setText(text = b.cancelStr.toUpperCase());
-          button.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(55f), (Lang.rtl() ? Gravity.RIGHT : Gravity.LEFT) | Gravity.BOTTOM));
+          buttonParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(44f), (Lang.rtl() ? Gravity.RIGHT : Gravity.LEFT) | Gravity.BOTTOM);
           settings.cancelButton = button;
         } else {
           button.setId(R.id.btn_save);
           button.setText(text = b.saveStr.toUpperCase());
-          button.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(55f), (Lang.rtl() ? Gravity.LEFT : Gravity.RIGHT) | Gravity.BOTTOM));
+          buttonParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(44f), (Lang.rtl() ? Gravity.LEFT : Gravity.RIGHT) | Gravity.BOTTOM);
           settings.doneButton = button;
         }
+        Views.setMargins(buttonParams, cardPadV, 0, cardPadV, cardPadV);
+        button.setLayoutParams(buttonParams);
         Views.updateMediumTypeface(button, text);
 
         Views.setClickable(button);
@@ -2266,33 +2352,27 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
     }
 
     FrameLayoutFix.LayoutParams params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-    params.bottomMargin = footerView != null ? Screen.dp(56f) + extraBottomInsetWithoutIme : 0;
+    params.bottomMargin = footerView != null ? Screen.dp(SettingsWrapLayout.FOOTER_HEIGHT_DP) : 0;
 
-    Views.applyBottomInset(recyclerView, footerView == null ? extraBottomInsetWithoutIme : 0);
     recyclerView.setAdapter(settings.adapter);
     recyclerView.setLayoutParams(params);
     addThemeInvalidateListener(recyclerView);
 
-    SeparatorView shadowView = null;
-
     settingsLayout.addView(recyclerView);
     if (footerView != null) {
       settingsLayout.addView(footerView);
-    }
-
-    if (footerView != null) {
       params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(1f), Gravity.BOTTOM);
-      params.bottomMargin = Screen.dp(56f) + extraBottomInsetWithoutIme;
-      shadowView = SeparatorView.simpleSeparator(context, params, true);
+      Views.setMargins(params, Screen.dp(16f), 0, Screen.dp(16f), Screen.dp(SettingsWrapLayout.FOOTER_HEIGHT_DP));
+      SeparatorView shadowView = SeparatorView.simpleSeparator(context, params, true);
       shadowView.setAlignBottom();
       addThemeInvalidateListener(shadowView);
       settingsLayout.addView(shadowView);
     }
 
-    settingsLayout.setBottomInsetTargets(recyclerView, footerView, shadowView, extraBottomInset);
+    settingsLayout.setBottomInsetTargets(recyclerView, extraBottomInset);
 
     final int height = settings.adapter.measureHeight(-1);
-    final int desiredHeight = height + (footerView != null ? Screen.dp(56f) : 0) + extraBottomInsetWithoutIme;
+    final int desiredHeight = height + cardPadV * (footerView == null ? 2 : 1) + (footerView != null ? Screen.dp(SettingsWrapLayout.FOOTER_HEIGHT_DP) : 0);
     final int popupHeight = Math.min(Screen.currentHeight(), desiredHeight);
 
     if (desiredHeight > Screen.currentActualHeight() && checkedIndex != -1) {
@@ -2649,12 +2729,11 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
     }
 
     optionsWrap.setInfo(this, tdlib(), options.info, false, options.maxLineCount);
-    optionsWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-
-    ShadowView shadowView = new ShadowView(context);
-    shadowView.setSimpleTopShadow(true);
-    optionsWrap.addView(shadowView, 0);
-    addThemeInvalidateListener(shadowView);
+    final int cardSide = OptionsLayout.sideMargin();
+    final int cardPadV = OptionsLayout.cardVerticalPadding();
+    FrameLayoutFix.LayoutParams optionsParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+    Views.setMargins(optionsParams, cardSide, 0, cardSide, extraBottomInsetWithoutIme + cardSide);
+    optionsWrap.setLayoutParams(optionsParams);
 
     // Item generation
     View.OnClickListener onClickListener;
@@ -2672,35 +2751,40 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
         }
       };
     }
-    int totalHeight = shadowView.getLayoutParams().height + optionsWrap.getTextHeight() + extraBottomInsetWithoutIme;
+    int totalHeight = cardPadV * 2 + optionsWrap.getTextHeight();
     int index = 0;
     for (OptionItem item : options.items) {
       if (item == OptionItem.SEPARATOR) {
-        ShadowView shadowViewBottom = new ShadowView(context);
-        shadowViewBottom.setSimpleBottomTransparentShadow(false);
-        ViewSupport.setThemedBackground(shadowViewBottom, ColorId.background, this);
-        addThemeInvalidateListener(shadowViewBottom);
-        optionsWrap.addView(shadowViewBottom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(6f)));
-
-        ShadowView shadowViewTop = new ShadowView(context);
-        shadowViewTop.setSimpleTopShadow(true, this);
-        addThemeInvalidateListener(shadowViewTop);
-        optionsWrap.addView(shadowViewTop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(6f)));
+        View dividerView = new View(context);
+        if (forcedTheme != null) {
+          dividerView.setBackgroundColor(forcedTheme.getColor(ColorId.separator));
+        } else {
+          ViewSupport.setThemedBackground(dividerView, ColorId.separator, this);
+        }
+        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Screen.dp(.75f)));
+        Views.setMargins(dividerParams, Screen.dp(16f), Screen.dp(5f), Screen.dp(16f), Screen.dp(5f));
+        optionsWrap.addView(dividerView, dividerParams);
         index++;
-        totalHeight += shadowViewBottom.getLayoutParams().height + shadowViewTop.getLayoutParams().height;
+        totalHeight += dividerParams.height + dividerParams.topMargin + dividerParams.bottomMargin;
         continue;
       }
       TextView text = OptionsLayout.genOptionView(context, item.id, item.name, item.textColor, item.icon, item.iconColor, onClickListener, getThemeListeners(), forcedTheme);
-      RippleSupport.setTransparentSelector(text);
-      if (forcedTheme != null)
+      text.setPadding(Screen.dp(12f), Screen.dp(1f), Screen.dp(12f), 0);
+      ViewUtils.setBackground(text, GlassMenuStyle.rowBackground(false, forcedTheme));
+      if (forcedTheme == null) {
+        addThemeInvalidateListener(text);
+      } else {
         Theme.forceTheme(text, forcedTheme);
-      text.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(54f)));
+      }
+      LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(50f));
+      Views.setMargins(itemParams, cardPadV, 0, cardPadV, 0);
+      text.setLayoutParams(itemParams);
       if (delegate != null) {
         text.setTag(delegate.getTagForItem(index));
       }
       optionsWrap.addView(text);
       index++;
-      totalHeight += text.getLayoutParams().height;
+      totalHeight += itemParams.height;
     }
 
     // Window
@@ -2725,17 +2809,14 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
 
     OptionsLayout optionsWrap = new OptionsLayout(context(), this, forcedTheme);
     optionsWrap.setInfo(this, tdlib(), title, isTitle, maxLineCount);
-    optionsWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-    totalHeight += optionsWrap.getTextHeight();
-
-    ShadowView shadowView = new ShadowView(context);
-    shadowView.setSimpleTopShadow(true);
-    optionsWrap.addView(shadowView, 0);
-    addThemeInvalidateListener(shadowView);
-    totalHeight += shadowView.getLayoutParams().height;
+    final int cardSide = OptionsLayout.sideMargin();
+    final int cardPadV = OptionsLayout.cardVerticalPadding();
+    FrameLayoutFix.LayoutParams optionsParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+    Views.setMargins(optionsParams, cardSide, 0, cardSide, extraBottomInsetWithoutIme + cardSide);
+    optionsWrap.setLayoutParams(optionsParams);
+    totalHeight += cardPadV * 2 + optionsWrap.getTextHeight();
 
     totalHeight += popUpBuilder.onBuildPopUp(popupLayout, optionsWrap);
-    totalHeight += extraBottomInsetWithoutIme;
 
     popupLayout.showSimplePopupView(optionsWrap, totalHeight);
     onCreatePopupLayout(popupLayout);

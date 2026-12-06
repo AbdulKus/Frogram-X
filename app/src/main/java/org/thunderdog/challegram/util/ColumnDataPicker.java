@@ -16,6 +16,7 @@ package org.thunderdog.challegram.util;
 
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
@@ -23,6 +24,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
@@ -39,6 +41,8 @@ import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.Views;
 import org.thunderdog.challegram.util.text.Text;
 import org.thunderdog.challegram.widget.EmojiTextView;
+import org.thunderdog.challegram.widget.GlassMenuStyle;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.InfiniteRecyclerView;
 import org.thunderdog.challegram.widget.PopupLayout;
 
@@ -179,7 +183,7 @@ public final class ColumnDataPicker implements Destroyable {
       }
 
       optionsWrap.addView(commitButton);
-      contentHeight += Screen.dp(56f);
+      contentHeight += Screen.dp(48f) + Screen.dp(GlassMenuStyle.PADDING_DP);
 
       if (commitListener != null) {
         commitButton.setOnClickListener(v -> {
@@ -198,7 +202,17 @@ public final class ColumnDataPicker implements Destroyable {
     Views.setClickable(buttonView);
     buttonView.setGravity(Gravity.CENTER);
     buttonView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f);
-    buttonView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(56f)));
+    LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(48f));
+    int inset = Screen.dp(GlassMenuStyle.PADDING_DP);
+    buttonParams.setMargins(inset, inset, inset, 0);
+    buttonView.setLayoutParams(buttonParams);
+    buttonView.setOutlineProvider(new ViewOutlineProvider() {
+      @Override
+      public void getOutline (View view, Outline outline) {
+        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Screen.dp(GlassStyle.RADIUS_DP - GlassMenuStyle.PADDING_DP));
+      }
+    });
+    buttonView.setClipToOutline(true);
     FillingDrawable drawable = ViewSupport.setThemedBackground(buttonView, ColorId.fillingPositive, forcedTheme != null ? null : c);
     drawable.setForcedTheme(forcedTheme);
     if (forcedTheme != null) {

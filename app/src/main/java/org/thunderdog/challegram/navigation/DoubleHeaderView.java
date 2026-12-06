@@ -156,6 +156,14 @@ public class DoubleHeaderView extends FrameLayoutFix implements RtlCheckListener
     super.setPadding(left, top, right, bottom);
   }
 
+  public void setHeaderControlInsets (int startInset, int endInset) {
+    int left = Lang.rtl() ? endInset : startInset;
+    int right = Lang.rtl() ? startInset : endInset;
+    if (getPaddingLeft() != left || getPaddingRight() != right) {
+      setPadding(left, getPaddingTop(), right, getPaddingBottom());
+    }
+  }
+
   public void initWithMargin (int marginRight, boolean transparentHeaderColor) {
     setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, HeaderView.getSize(false), Lang.gravity(), Lang.rtl() ? marginRight : Screen.dp(68f), 0, Lang.rtl() ? Screen.dp(68f) : marginRight, 0));
     if (transparentHeaderColor) {

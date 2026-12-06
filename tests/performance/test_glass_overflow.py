@@ -15,7 +15,7 @@ class GlassOverflowTest(unittest.TestCase):
         content = (JAVA / 'GlassPageContent.java').read_text()
         manager = (JAVA / 'GlassLayoutManager.java').read_text()
         code = FIXTURE.replace('CONTENT_METHODS', '\n'.join(method(content, name) for name in [
-            'private void updateInset (', 'public static int extraLayoutSpace ('
+            'private void updateInset (', 'private int ancestorTopMargin (', 'public static int extraLayoutSpace ('
         ])).replace('MANAGER_METHOD', method(manager, 'protected void calculateExtraLayoutSpace (').replace('@Override', ''))
         with tempfile.TemporaryDirectory(prefix='frogram-header-overflow-') as directory:
             path = Path(directory) / 'OverflowTest.java'
@@ -44,12 +44,13 @@ class GlassOverflowTest(unittest.TestCase):
 FIXTURE = '''public class OverflowTest {
  @interface NonNull {}
  static void check(boolean v,String message){if(!v)throw new AssertionError(message);}
- static class ViewGroup {static class MarginLayoutParams {}}
- static class View {Object parent;int margin,padding;Object getParent(){return parent;}Object getLayoutParams(){return new ViewGroup.MarginLayoutParams();}}
+ static class ViewGroup {static class LayoutParams {} static class MarginLayoutParams extends LayoutParams {int topMargin;}}
+ static class View {Object parent;int margin,padding;Object getParent(){return parent;}ViewGroup.LayoutParams getLayoutParams(){return new ViewGroup.MarginLayoutParams();}}
  static class HeaderView {static int size;static int getSize(boolean offset){return size;}}
  static class Views {static void setTopMargin(View view,int n){view.margin=n;}}
  static class GlassPageContent extends View {
   int overflow,changes;Runnable invalidation=()->changes++;
+  java.util.Map<View,Integer> viewportInsets=new java.util.IdentityHashMap<>();
   void setPadding(int l,int t,int r,int b){padding=t;}
   CONTENT_METHODS
  }

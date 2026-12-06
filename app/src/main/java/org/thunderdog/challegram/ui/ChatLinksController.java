@@ -54,7 +54,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-public class ChatLinksController extends RecyclerViewController<ChatLinksController.Args> implements View.OnClickListener, TGLegacyManager.EmojiLoadListener {
+public class ChatLinksController extends SettingsPageController<ChatLinksController.Args> implements View.OnClickListener, TGLegacyManager.EmojiLoadListener {
   private SettingsAdapter adapter;
   private static final String UTYAN_EMOJI = "\uD83E\uDD73";
 
@@ -726,6 +726,7 @@ public class ChatLinksController extends RecyclerViewController<ChatLinksControl
     boolean primaryHeaderCreated = false;
 
     if (viewingOtherAdmin) {
+      items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
       items.add(new ListItem(ListItem.TYPE_CHAT_SMALL, R.id.btn_openChat).setLongId(adminUserId).setIntValue(inviteLinks.size()));
       items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
     } else {

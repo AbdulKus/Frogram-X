@@ -122,7 +122,9 @@ public class StickersTrendingController extends ViewController<Void> implements 
     // recyclerView.setItemAnimator(null);
     recyclerView.setLayoutManager(manager);
     recyclerView.setAdapter(adapter);
-    ViewSupport.setThemedBackground(recyclerView, ColorId.background, this);
+    if (getParentOrSelf() == this || !getParentOrSelf().hasFloatingHeader()) {
+      ViewSupport.setThemedBackground(recyclerView, ColorId.background, this);
+    }
     recyclerView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     adapter.setManager(recyclerView.getLayoutManager());
     adapter.setItem(new MediaStickersAdapter.StickerItem(MediaStickersAdapter.StickerHolder.TYPE_PROGRESS));

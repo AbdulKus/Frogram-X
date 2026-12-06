@@ -175,7 +175,18 @@ public abstract class ViewPagerController<T> extends TelegramViewController<T> i
     }
   }
 
-  protected int getContentTopOverflow () { return usesGlassPageHeader() && !isInForceTouchMode() ? Size.getHeaderPortraitSize() + context().getRootView().getTopInset() : 0; }
+  protected int getPagerTopMargin () {
+    switch (getTitleStyle()) {
+      case TITLE_STYLE_BIG:
+      case TITLE_STYLE_COMPACT_BIG:
+        return Size.getHeaderDrawerSize();
+      case TITLE_STYLE_COMPACT:
+      default:
+        return 0;
+    }
+  }
+
+  protected int getContentTopOverflow () { return usesGlassPageHeader() && !isInForceTouchMode() ? Size.getHeaderPortraitSize() + getPagerTopMargin() + context().getRootView().getTopInset() : 0; }
 
   @Override
   protected View onCreateView (Context context) {
@@ -265,21 +276,17 @@ public abstract class ViewPagerController<T> extends TelegramViewController<T> i
     }
 
     FrameLayoutFix.LayoutParams params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-    switch (getTitleStyle()) {
-      case TITLE_STYLE_BIG:
-      case TITLE_STYLE_COMPACT_BIG:
-        params.topMargin = Size.getHeaderDrawerSize();
-        break;
-      case TITLE_STYLE_COMPACT:
-        params.topMargin = 0;
-        break;
-    }
+    params.topMargin = getPagerTopMargin();
 
     adapter = new ViewPagerAdapter(context, this);
     addAttachStateListener(attachListener);
     addFocusListener(focusListener);
     pager = new RtlViewPager(context);
     pager.setLayoutParams(params);
+    if (getContentTopOverflow() > 0) {
+      pager.setClipChildren(false);
+      pager.setClipToPadding(false);
+    }
     pager.setOverScrollMode(Config.HAS_NICE_OVER_SCROLL_EFFECT ? View.OVER_SCROLL_IF_CONTENT_SCROLLS : View.OVER_SCROLL_NEVER);
     pager.addOnPageChangeListener(new androidx.viewpager.widget.ViewPager.OnPageChangeListener() {
       @Override

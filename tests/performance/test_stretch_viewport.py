@@ -12,7 +12,7 @@ SOURCE = Path(__file__).resolve().parents[2] / 'app/src/main/java/org/thunderdog
 class StretchViewportTest(unittest.TestCase):
     def test_inset_changes_preserve_row_origin_extent_and_header_touches(self):
         source = SOURCE.read_text()
-        methods = method(source, 'private void extendViewport (') + '\n' + method(source, 'public boolean dispatchTouchEvent (').replace('@Override', '')
+        methods = method(source, 'private int ancestorTopMargin (') + '\n' + method(source, 'private void extendViewport (') + '\n' + method(source, 'public boolean dispatchTouchEvent (').replace('@Override', '')
         with tempfile.TemporaryDirectory(prefix='frogram-stretch-') as directory:
             target = Path(directory) / 'StretchTest.java'
             target.write_text(FIXTURE.replace('METHODS', methods))
@@ -39,9 +39,9 @@ FIXTURE = '''import java.util.*;
 public class StretchTest {
  static void check(boolean value){if(!value)throw new AssertionError();}
  static class Build {static class VERSION{static int SDK_INT=36;}static class VERSION_CODES{static final int S=31;}}
- static class View {}
+ static class View {Object getParent(){return null;}ViewGroup.LayoutParams getLayoutParams(){return null;}}
  static class ViewGroup {static class LayoutParams {static final int MATCH_PARENT=-1;int height=-1;}static class MarginLayoutParams extends LayoutParams {int topMargin=17,bottomMargin=12;}}
- static class RecyclerView extends View {ViewGroup.LayoutParams params=new ViewGroup.MarginLayoutParams();int padding=12,bottom=24,layouts,childTop=12;ViewGroup.LayoutParams getLayoutParams(){return params;}void setLayoutParams(ViewGroup.LayoutParams p){params=p;layouts++;}void offsetChildrenVertical(int delta){childTop+=delta;}int getPaddingLeft(){return 8;}int getPaddingRight(){return 8;}int getPaddingTop(){return padding;}int getPaddingBottom(){return bottom;}void setPadding(int l,int t,int r,int b){padding=t;bottom=b;}}
+ static class RecyclerView extends View {ViewGroup.LayoutParams params=new ViewGroup.MarginLayoutParams();int padding=12,bottom=24,layouts,childTop=12;public ViewGroup.LayoutParams getLayoutParams(){return params;}void setLayoutParams(ViewGroup.LayoutParams p){params=p;layouts++;}void offsetChildrenVertical(int delta){childTop+=delta;}int getPaddingLeft(){return 8;}int getPaddingRight(){return 8;}int getPaddingTop(){return padding;}int getPaddingBottom(){return bottom;}void setPadding(int l,int t,int r,int b){padding=t;bottom=b;}}
  static class ViewController<T> {boolean cards=true;boolean usesSettingsCards(){return cards;}}
  static class MotionEvent {static final int ACTION_DOWN=0;int action;float y;MotionEvent(int a,float y){action=a;this.y=y;}int getActionMasked(){return action;}float getY(){return y;}}
  static class Parent {int touches;boolean dispatchTouchEvent(MotionEvent e){touches++;return true;}}

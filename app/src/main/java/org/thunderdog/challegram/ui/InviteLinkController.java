@@ -15,48 +15,29 @@
 package org.thunderdog.challegram.ui;
 
 import android.content.Context;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.UiThread;
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
 
 import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.component.base.SettingView;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.navigation.BackHeaderButton;
-import org.thunderdog.challegram.navigation.ViewController;
-import org.thunderdog.challegram.support.ViewSupport;
 import org.thunderdog.challegram.telegram.Tdlib;
-import org.thunderdog.challegram.theme.ColorId;
-import org.thunderdog.challegram.theme.Theme;
-import org.thunderdog.challegram.tool.Fonts;
-import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.util.Unlockable;
-import org.thunderdog.challegram.widget.NoScrollTextView;
-import org.thunderdog.challegram.widget.SeparatorView;
-import org.thunderdog.challegram.widget.ShadowView;
+import org.thunderdog.challegram.v.CustomRecyclerView;
 
-import java.util.ArrayList;
-
-import me.vkryl.android.widget.FrameLayoutFix;
-
-public class InviteLinkController extends ViewController<InviteLinkController.Arguments> implements View.OnClickListener, Unlockable {
+public class InviteLinkController extends SettingsPageController<InviteLinkController.Arguments> implements View.OnClickListener, Unlockable {
   private static final int FLAG_GETTING_LINK = 0x01;
 
   private long chatId;
   private @Nullable TdApi.ChatInviteLink inviteLink;
   private Callback callback;
-  private LinkAdapter adapter;
+  private SettingsAdapter adapter;
   private boolean isChannel;
   private int flags;
 
@@ -88,31 +69,36 @@ public class InviteLinkController extends ViewController<InviteLinkController.Ar
     return R.id.controller_inviteLink;
   }
 
-  RecyclerView contentView;
-
   @Override
-  public View getViewForApplyingOffsets () {
-    return contentView;
-  }
-
-  @Override
-  protected View onCreateView (Context context) {
-    contentView = new RecyclerView(context);
-    ViewSupport.setThemedBackground(contentView, ColorId.background, this);
-    contentView.setLayoutManager(new LinearLayoutManager(context, RecyclerView.VERTICAL, false));
-    contentView.setAdapter(adapter = new LinkAdapter(context, this));
+  protected void onCreateView (Context context, CustomRecyclerView recyclerView) {
+    adapter = new SettingsAdapter(this) {
+      @Override
+      protected void setValuedSetting (ListItem item, SettingView view, boolean isUpdate) {
+        if (item.getId() == R.id.btn_inviteLink) {
+          view.setData(inviteLink != null ? inviteLink.inviteLink : Lang.getString(R.string.GeneratingLink));
+        }
+      }
+    };
+    adapter.setItems(new ListItem[] {
+      new ListItem(ListItem.TYPE_SHADOW_TOP),
+      new ListItem(ListItem.TYPE_VALUED_SETTING, R.id.btn_inviteLink, R.drawable.baseline_link_24, R.string.InviteLink),
+      new ListItem(ListItem.TYPE_SHADOW_BOTTOM),
+      new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, isChannel ? R.string.ChannelLinkInfo : R.string.LinkInfo),
+      new ListItem(ListItem.TYPE_SHADOW_TOP),
+      new ListItem(ListItem.TYPE_SETTING, R.id.btn_copyLink, 0, R.string.CopyLink),
+      new ListItem(ListItem.TYPE_SEPARATOR_FULL),
+      new ListItem(ListItem.TYPE_SETTING, R.id.btn_revokeLink, 0, R.string.RevokeLink),
+      new ListItem(ListItem.TYPE_SEPARATOR_FULL),
+      new ListItem(ListItem.TYPE_SETTING, R.id.btn_share, 0, R.string.ShareLink),
+      new ListItem(ListItem.TYPE_SHADOW_BOTTOM)
+    }, false);
+    recyclerView.setAdapter(adapter);
 
     if (inviteLink == null) {
       tdlib.getPrimaryChatInviteLink(chatId, (inviteLink, error) -> runOnUiThread(() ->
         processInviteLink(inviteLink, error)
       ));
     }
-
-    FrameLayoutFix wrapper = new FrameLayoutFix(context);
-    wrapper.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-    wrapper.addView(contentView);
-
-    return wrapper;
   }
 
   @UiThread
@@ -129,7 +115,7 @@ public class InviteLinkController extends ViewController<InviteLinkController.Ar
     }
     if (!isDestroyed()) {
       inviteLink = newInviteLink;
-      adapter.notifyItemChanged(0);
+      adapter.updateValuedSettingById(R.id.btn_inviteLink);
       flags &= ~FLAG_GETTING_LINK;
     }
   }
@@ -156,7 +142,7 @@ public class InviteLinkController extends ViewController<InviteLinkController.Ar
   @Override
   public void onClick (View v) {
     final int viewId = v.getId();
-    if (viewId == R.id.btn_copyLink) {
+    if (viewId == R.id.btn_copyLink || viewId == R.id.btn_inviteLink) {
       if (inviteLink != null) {
         UI.copyText(inviteLink.inviteLink, R.string.CopiedLink);
       } else {
@@ -178,172 +164,6 @@ public class InviteLinkController extends ViewController<InviteLinkController.Ar
       } else {
         UI.showToast(R.string.GeneratingLink, Toast.LENGTH_SHORT);
       }
-    }
-  }
-
-  private static class LinkCell {
-    public int type;
-
-    public LinkCell (int type) {
-      this.type = type;
-    }
-  }
-
-  private static class LinkAdapter extends RecyclerView.Adapter<LinkHolder> {
-    private final Context context;
-    private final InviteLinkController controller;
-    private ArrayList<LinkCell> cells;
-
-    public LinkAdapter (Context context, InviteLinkController controller) {
-      this.context = context;
-      this.controller = controller;
-      this.cells = new ArrayList<>(8);
-      buildCells();
-    }
-
-    private void buildCells () {
-      cells.add(new LinkCell(LinkHolder.LINK));
-      cells.add(new LinkCell(LinkHolder.SHADOW_BOTTOM));
-      cells.add(new LinkCell(LinkHolder.HINT));
-      cells.add(new LinkCell(LinkHolder.SHADOW_TOP));
-      LinkCell actionCell = new LinkCell(LinkHolder.ACTION);
-      LinkCell separator = new LinkCell(LinkHolder.SEPARATOR);
-      cells.add(actionCell); // Copy
-      cells.add(separator);
-      cells.add(actionCell); // Revoke
-      cells.add(separator);
-      cells.add(actionCell); // Share
-      cells.add(new LinkCell(LinkHolder.SHADOW_BOTTOM));
-    }
-
-    @Override
-    public LinkHolder onCreateViewHolder (ViewGroup parent, int viewType) {
-      return LinkHolder.create(context, controller.tdlib(), viewType, controller);
-    }
-
-    @Override
-    public void onBindViewHolder (LinkHolder holder, int position) {
-      switch (getItemViewType(position)) {
-        case LinkHolder.LINK: {
-          ((TextView) holder.itemView).setText(controller.inviteLink != null ? controller.inviteLink.inviteLink : Lang.getString(R.string.GeneratingLink));
-          break;
-        }
-        case LinkHolder.HINT: {
-          ((TextView) holder.itemView).setText(Lang.getString(controller.isChannel ? R.string.ChannelLinkInfo : R.string.LinkInfo));
-          break;
-        }
-        case LinkHolder.ACTION: {
-          int id, string;
-          switch (position) {
-            case 4: id = R.id.btn_copyLink; string = R.string.CopyLink; break;
-            case 6: id = R.id.btn_revokeLink; string = R.string.RevokeLink; break;
-            case 8: id = R.id.btn_share; string = R.string.ShareLink; break;
-            default: id = 0; string = 0; break;
-          }
-          holder.itemView.setId(id);
-          ((SettingView) holder.itemView).setName(string);
-          break;
-        }
-      }
-    }
-
-    @Override
-    public int getItemViewType (int position) {
-      return cells.get(position).type;
-    }
-
-    @Override
-    public int getItemCount () {
-      return cells.size();
-    }
-  }
-
-  private static class LinkHolder extends RecyclerView.ViewHolder {
-    public static final int SHADOW_TOP = 0;
-    public static final int SHADOW_BOTTOM = 1;
-    public static final int LINK = 2;
-    public static final int HINT = 3;
-    public static final int ACTION = 4;
-    public static final int SEPARATOR = 5;
-
-    public LinkHolder (View itemView) {
-      super(itemView);
-    }
-
-    public static LinkHolder create (Context context, Tdlib tdlib, int viewType, InviteLinkController controller) {
-      switch (viewType) {
-        case SHADOW_TOP: {
-          ShadowView view;
-
-          view = new ShadowView(context);
-          view.setSimpleTopShadow(true, controller);
-          controller.addThemeInvalidateListener(view);
-
-          return new LinkHolder(view);
-        }
-        case SHADOW_BOTTOM: {
-          ShadowView view;
-
-          view = new ShadowView(context);
-          view.setSimpleBottomTransparentShadow(true);
-          controller.addThemeInvalidateListener(view);
-
-          return new LinkHolder(view);
-        }
-        case HINT: {
-          TextView view;
-
-          view = new NoScrollTextView(context);
-          view.setTextColor(Theme.textDecent2Color());
-          view.setTypeface(Fonts.getRobotoRegular());
-          view.setGravity(Lang.gravity());
-          view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f);
-          view.setPadding(Screen.dp(16f), Screen.dp(4f), Screen.dp(16f), Screen.dp(9f));
-          controller.addThemeTextColorListener(view, ColorId.background_textLight);
-
-          return new LinkHolder(view);
-        }
-        case SEPARATOR: {
-          SeparatorView view;
-
-          view = new SeparatorView(context);
-          view.setUseFilling();
-          view.setOffsets(Screen.dp(16f), 0);
-          view.setSeparatorHeight(Screen.dp(1f));
-          view.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(1f)));
-          controller.addThemeInvalidateListener(view);
-
-          return new LinkHolder(view);
-        }
-        case LINK: {
-          final TextView view;
-
-          view = new NoScrollTextView(context);
-          view.setGravity(Lang.gravity() | Gravity.CENTER_VERTICAL);
-          view.setTypeface(Fonts.getRobotoRegular());
-          view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f);
-          view.setTextColor(Theme.textAccentColor());
-          controller.addThemeTextAccentColorListener(view);
-          ViewSupport.setThemedBackground(view, ColorId.filling, controller);
-          view.setPadding(Screen.dp(16f), Screen.dp(17f), Screen.dp(16f), Screen.dp(17f));
-          view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-          return new LinkHolder(view);
-        }
-        case ACTION: {
-          SettingView view;
-
-          view = new SettingView(context, tdlib);
-          view.setId(R.id.btn_inviteLink);
-          view.setType(SettingView.TYPE_SETTING);
-          view.setName(R.string.InviteLink);
-          view.setOnClickListener(controller);
-          controller.addThemeInvalidateListener(view);
-
-          return new LinkHolder(view);
-        }
-      }
-      throw new IllegalArgumentException("viewType == " + viewType);
     }
   }
 

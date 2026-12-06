@@ -263,7 +263,7 @@ public abstract class RecyclerViewController<T> extends TelegramViewController<T
   }
 
   protected boolean needContentBackground () {
-    return true;
+    return getParentOrSelf() == this || !getParentOrSelf().hasFloatingHeader();
   }
 
   @Override

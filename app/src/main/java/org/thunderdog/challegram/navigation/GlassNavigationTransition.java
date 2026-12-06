@@ -120,13 +120,14 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
     private boolean prepare (View root) {
       if (prepared) return true;
       if (surface.getWidth() == 0 || surface.getHeight() == 0) return false;
+      if (page != null && (page.getWidth() == 0 || page.getHeight() == 0)) return false;
       // View backgrounds acquire their bounds during draw; prepare them before freezing.
       if (!sharedHeader && surface.getBackground() != null) surface.getBackground().setBounds(0, 0, surface.getWidth(), surface.getHeight());
       if (player != null && player.view.getBackground() != null) player.view.getBackground().setBounds(0, 0, player.view.getWidth(), player.view.getHeight());
       for (Surface entry : bottomSurfaces) entry.update(this, root);
-      for (ChatGlassDrawable drawable : drawables) drawable.freezeForNavigation(true);
       updateBounds(root);
       refresh(root);
+      for (ChatGlassDrawable drawable : drawables) drawable.freezeForNavigation(true);
       // RecyclerView already reuses its children's hardware display lists.
       // A temporary layer for the entire list allocates/uploads a full-screen
       // texture at the first frame and rebuilds it for every animated row.
@@ -348,6 +349,7 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
   }
 
   public boolean isActive () { return from != null; }
+  public boolean isReady () { return isActive() && prepared; }
   public float getProgress () { return progress; }
 
   public void setProgress (float progress) {

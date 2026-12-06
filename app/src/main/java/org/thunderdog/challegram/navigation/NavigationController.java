@@ -192,6 +192,26 @@ public class NavigationController implements Future<View>, ThemeChangeListener, 
     return getStack().getPrevious();
   }
 
+  /** Returns the controller currently owning the visible header surface on screen. */
+  public @Nullable ViewController<?> getVisibleSurfaceOwner () {
+    ViewController<?> current = getCurrentStackItem();
+    if (current != null) {
+      boolean pendingForward = !animatorRunning && (current.getScheduledAnimation() != null || current.getValue().getParent() == null);
+      boolean awaitingGlassPrepare = isAnimating && translatingForward && glassTransition != null && glassTransition.isActive() && !glassTransition.isReady();
+      if (pendingForward || awaitingGlassPrepare) {
+        ViewController<?> previous = getPreviousStackItem();
+        if (previous != null) {
+          return previous;
+        }
+      }
+    }
+    return current;
+  }
+
+  public boolean isGlassTransitionReady () {
+    return glassTransition != null && glassTransition.isReady();
+  }
+
   public boolean isAnimating () {
     return isAnimating;
   }

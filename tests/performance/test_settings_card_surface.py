@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class SettingsSurfaceTest(unittest.TestCase):
     def test_light_group_edges_do_not_create_internal_borders(self):
         source = (ROOT / 'app/src/main/java/org/thunderdog/challegram/widget/SettingsCardSurface.java').read_text()
-        draw = method(source, 'public void draw (') + '\n' + method(source, 'public void drawRows (') + '\n' + method(source, 'private void paintSurface (')
+        draw = method(source, 'public void draw (') + '\n' + method(source, 'public void drawRows (') + '\n' + method(source, 'private void paintSurface (Canvas canvas, float alpha, boolean foreground, float radius)') + '\n' + method(source, 'private void paintSurface (Canvas canvas, float alpha, boolean foreground, float radius,') + '\n' + method(source, 'private static int fillingColor (')
         with tempfile.TemporaryDirectory(prefix='frogram-settings-surface-') as directory:
             path = Path(directory) / 'SurfaceTest.java'
             path.write_text(FIXTURE.replace('DRAW', draw))
@@ -51,10 +51,11 @@ FIXTURE = '''public class SurfaceTest {
  static class Canvas {int draws,saves;float top,bottom,clipTop,clipBottom,radius,blur,dy;Paint.Style style;int save(){return ++saves;}void clipRect(float l,float t,float r,float b){clipTop=t;clipBottom=b;}void drawRoundRect(RectF r,float x,float y,Paint p){draws++;top=r.top;bottom=r.bottom;radius=x;style=p.style;blur=p.blur;dy=p.dy;}void restoreToCount(int n){saves--;}}
  static class View {float alpha=1,y=100;float getAlpha(){return alpha;}float getX(){return 8;}float getY(){return y;}int getWidth(){return 384;}int getHeight(){return 68;}}
  static class Theme {static boolean dark;static boolean isDark(){return dark;}static int getColor(int id){return 0xff202020;}}
- static class ColorId {static final int glassText=1;}
+ static class ThemeDelegate {boolean isDark(){return false;}int getColor(int id){return 0xff202020;}}
+ static class ColorId {static final int glassText=1, filling=2, glassActive=3;}
  static class Screen {static float dp(float v){return v;}}
  static class GlassStyle {static final float RADIUS_DP=26;}
- static class ColorUtils {static int alphaColor(float alpha,int color){return color;}}
+ static class ColorUtils {static int alphaColor(float alpha,int color){return color;}static int fromToArgb(int a,int b,float f){return a;}}
  static class ProfileCardBackground {static int fillingColor(){return 0xfffafafa;}}
  static class Surface {final RectF bounds=new RectF();final Paint paint=new Paint(1);DRAW}
  public static void main(String[] args){

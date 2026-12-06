@@ -516,9 +516,19 @@ public class PopupLayout extends RootFrameLayout implements FactorAnimator.Targe
     }
 
     animationType = ANIMATION_TYPE_SIMPLE;
-    view.setTranslationY(currentHeight = height);
+    view.setTranslationY(currentHeight = slideDistance(view, height));
     addView(boundView = view);
     ((BaseActivity) getContext()).showPopupWindow(this);
+  }
+
+  private static int slideDistance (@Nullable View view, int height) {
+    if (view != null && view.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+      int bottomMargin = ((ViewGroup.MarginLayoutParams) view.getLayoutParams()).bottomMargin;
+      if (bottomMargin > 0) {
+        return height + bottomMargin;
+      }
+    }
+    return height;
   }
 
   public View getBoundView () {
@@ -785,10 +795,10 @@ public class PopupLayout extends RootFrameLayout implements FactorAnimator.Targe
             animationType = ANIMATION_TYPE_SIMPLE;
           }
           if (popupHeightProvider != null) {
-            currentHeight = popupHeightProvider.getCurrentPopupHeight();
+            currentHeight = slideDistance(getContentChild(), popupHeightProvider.getCurrentPopupHeight());
           } else {
             View view = getContentChild();
-            currentHeight = view != null ? view.getMeasuredHeight() : 0;
+            currentHeight = slideDistance(view, view != null ? view.getMeasuredHeight() : 0);
           }
           animateRevealFactor(0f);
           break;
@@ -796,10 +806,10 @@ public class PopupLayout extends RootFrameLayout implements FactorAnimator.Targe
         case ANIMATION_TYPE_CUSTOM: {
           if (!customAnimatorProvider.launchHideAnimation(this, animator)) {
             if (popupHeightProvider != null) {
-              currentHeight = popupHeightProvider.getCurrentPopupHeight();
+              currentHeight = slideDistance(getContentChild(), popupHeightProvider.getCurrentPopupHeight());
             } else {
               View view = getContentChild();
-              currentHeight = view != null ? view.getMeasuredHeight() : 0;
+              currentHeight = slideDistance(view, view != null ? view.getMeasuredHeight() : 0);
             }
             animationType = ANIMATION_TYPE_SIMPLE;
             animateRevealFactor(0f);

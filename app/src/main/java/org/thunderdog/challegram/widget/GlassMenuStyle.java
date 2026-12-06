@@ -3,8 +3,11 @@ package org.thunderdog.challegram.widget;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 
+import androidx.annotation.Nullable;
+
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
+import org.thunderdog.challegram.theme.ThemeDelegate;
 import org.thunderdog.challegram.tool.Screen;
 
 import me.vkryl.core.ColorUtils;
@@ -15,7 +18,11 @@ public final class GlassMenuStyle {
   private GlassMenuStyle () { }
 
   public static Drawable rowBackground (boolean selected) {
-    int accent = Theme.getColor(ColorId.glassActive);
+    return rowBackground(selected, null);
+  }
+
+  public static Drawable rowBackground (boolean selected, @Nullable ThemeDelegate forcedTheme) {
+    int accent = forcedTheme != null ? forcedTheme.getColor(ColorId.glassActive) : Theme.getColor(ColorId.glassActive);
     return Theme.createSimpleSelectorRoundRectDrawable(Screen.dp(16f),
       selected ? ColorUtils.alphaColor(.12f, accent) : Color.TRANSPARENT,
       ColorUtils.alphaColor(.14f, accent), Color.WHITE);

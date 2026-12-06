@@ -1431,9 +1431,31 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
     setControlMargins(menu, 0, getEffectiveTopOffset() + base, endControlsInset(baseController));
     setControlMargins(menuPreview, 0, getEffectiveTopOffset() + next, endControlsInset(previewController));
     if (title == textTitle) Views.setTopMargin(title, Screen.dp(15f) + getCurrentHeaderOffset() + base);
-    else updateSearchInsets(title, baseController);
+    else updateCustomTitleInsets(title, baseController);
     if (preview == textPreview && preview != null) Views.setTopMargin(preview, Screen.dp(15f) + getCurrentHeaderOffset() + next);
-    else updateSearchInsets(preview, previewController);
+    else updateCustomTitleInsets(preview, previewController);
+  }
+
+  private void updateCustomTitleInsets (View view, ViewController<?> controller) {
+    if (view == null) return;
+    int headerOffset = getCurrentHeaderOffset();
+    int inset = controlsInset(controller);
+    if (view instanceof HeaderEditText) {
+      updateSearchInsets(view, controller);
+    } else if (view instanceof DoubleHeaderView) {
+      Views.setTopMargin(view, headerOffset + inset);
+      ((DoubleHeaderView) view).setHeaderControlInsets(startControlsInset(controller), endControlsInset(controller));
+    } else if (view instanceof ToggleHeaderView) {
+      int top = Screen.dp(15f) + headerOffset + inset;
+      if (view.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+        int start = Screen.dp(68f) + startControlsInset(controller);
+        int end = endControlsInset(controller);
+        if (Lang.rtl()) Views.setMargins((FrameLayout.LayoutParams) view.getLayoutParams(), end, top, start, 0);
+        else Views.setMargins((FrameLayout.LayoutParams) view.getLayoutParams(), start, top, end, 0);
+      } else {
+        Views.setTopMargin(view, top);
+      }
+    }
   }
 
   private static void setControlMargins (View view, int start, int top, int end) {
@@ -1453,7 +1475,7 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
   private final int[] surfaceLocation = new int[2], headerLocation = new int[2];
 
   public boolean drawFloatingHeaderTransition (Canvas canvas, int width, int height) {
-    if (glassNavigationActive) return true;
+    if (glassNavigationActive && navigation != null && navigation.isGlassTransitionReady()) return true;
     if (navigation == null || !navigation.isAnimating() || !previewOpened ||
         !((baseItem != null && baseItem.hasFloatingHeader()) || (previewItem != null && previewItem.hasFloatingHeader()))) return false;
     ViewController<?> front = translateForward ? previewItem : baseItem;
@@ -1525,8 +1547,8 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
     int headerOffset = getCurrentHeaderOffset();
     if (view instanceof OffsetChangeListener) {
       ((OffsetChangeListener) view).onHeaderOffsetChanged(this, headerOffset);
-    } else if (view instanceof ToggleHeaderView) {
-      Views.setTopMargin(view, Screen.dp(15f) + headerOffset);
+    } else if (view instanceof ToggleHeaderView || view instanceof DoubleHeaderView || view instanceof HeaderEditText) {
+      updateCustomTitleInsets(view, controller);
     } else {
       Views.setTopMargin(view, headerOffset);
       updateSearchInsets(view, controller);
