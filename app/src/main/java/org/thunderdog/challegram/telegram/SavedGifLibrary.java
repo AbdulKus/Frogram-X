@@ -290,7 +290,6 @@ public final class SavedGifLibrary {
       if (isCurrent(account)) {
         if (added >= 0) {
           if (added > 0) changed();
-          UI.showToast(Lang.getString(R.string.FrogramGifArchived, added), Toast.LENGTH_LONG);
           backupToSavedMessages(true);
         } else {
           UI.showToast(R.string.FrogramGifBackupFailed, Toast.LENGTH_SHORT);
@@ -533,14 +532,26 @@ public final class SavedGifLibrary {
       }
       long selfChatId = ((TdApi.Chat) chatResult).id;
       tdlib.client().send(new TdApi.SearchChatMessages(selfChatId, null, BACKUP_TAG, null, 0, 0, 50, new TdApi.SearchMessagesFilterDocument()), result -> {
-        if (!(result instanceof TdApi.Messages)) {
+        if (!(result instanceof TdApi.FoundChatMessages)) {
           UI.post(() -> UI.showToast(R.string.FrogramGifBackupFailed, Toast.LENGTH_SHORT));
           return;
         }
-        TdApi.Message[] messages = ((TdApi.Messages) result).messages;
+        TdApi.Message[] messages = ((TdApi.FoundChatMessages) result).messages;
         List<TdApi.Document> docs = collectLatestBackupBatch(messages);
         if (docs.isEmpty()) {
-          UI.post(() -> UI.showToast(R.string.FrogramGifNotesNotFound, Toast.LENGTH_SHORT));
+          // Fallback: search recent documents in Saved Messages in case hashtag index isn't populated yet
+          tdlib.client().send(new TdApi.SearchChatMessages(selfChatId, null, null, null, 0, 0, 50, new TdApi.SearchMessagesFilterDocument()), fallbackResult -> {
+            if (!(fallbackResult instanceof TdApi.FoundChatMessages)) {
+              UI.post(() -> UI.showToast(R.string.FrogramGifBackupFailed, Toast.LENGTH_SHORT));
+              return;
+            }
+            List<TdApi.Document> fallbackDocs = collectLatestBackupBatch(((TdApi.FoundChatMessages) fallbackResult).messages);
+            if (fallbackDocs.isEmpty()) {
+              UI.post(() -> UI.showToast(R.string.FrogramGifNotesNotFound, Toast.LENGTH_SHORT));
+              return;
+            }
+            downloadAndImportDocuments(account, fallbackDocs);
+          });
           return;
         }
         downloadAndImportDocuments(account, docs);
@@ -668,10 +679,55 @@ public final class SavedGifLibrary {
         }
         String hash = computeEntriesHash(entries);
         String previousHash = readSavedNoteHash(account);
-        if (!forceToast && hash.equals(previousHash)) {
-          UI.post(() -> finishNoteBackup());
+        if (hash.equals(previousHash)) {
+          if (!forceToast) {
+            UI.post(() -> finishNoteBackup());
+            return;
+          }
+          // Manual save with unchanged hash: verify if backup still exists in Saved Messages
+          UI.post(() -> {
+            if (!isCurrent(account)) {
+              finishNoteBackup();
+              return;
+            }
+            tdlib.client().send(new TdApi.CreatePrivateChat(account, false), chatObj -> {
+              if (!(chatObj instanceof TdApi.Chat)) {
+                UI.post(() -> {
+                  UI.showToast(R.string.FrogramGifBackupFailed, Toast.LENGTH_SHORT);
+                  finishNoteBackup();
+                });
+                return;
+              }
+              long selfChatId = ((TdApi.Chat) chatObj).id;
+              tdlib.client().send(new TdApi.SearchChatMessages(selfChatId, null, BACKUP_TAG, null, 0, 0, 20, new TdApi.SearchMessagesFilterDocument()), searchRes -> {
+                if (searchRes instanceof TdApi.FoundChatMessages && !collectLatestBackupBatch(((TdApi.FoundChatMessages) searchRes).messages).isEmpty()) {
+                  UI.post(() -> {
+                    if (isCurrent(account)) {
+                      UI.showToast(Lang.getString(R.string.FrogramGifAlreadyInNotes, entries.size()), Toast.LENGTH_SHORT);
+                    }
+                    finishNoteBackup();
+                  });
+                } else {
+                  uploadNoteBackup(account, hash, entries, true);
+                }
+              });
+            });
+          });
           return;
         }
+        uploadNoteBackup(account, hash, entries, forceToast);
+      } catch (RuntimeException error) {
+        UI.post(() -> {
+          if (forceToast) UI.showToast(R.string.FrogramGifBackupFailed, Toast.LENGTH_SHORT);
+          finishNoteBackup();
+        });
+      }
+    }));
+  }
+
+  private void uploadNoteBackup (long account, String hash, List<Entry> entries, boolean forceToast) {
+    IO.execute(() -> {
+      try {
         long now = System.currentTimeMillis();
         Date date = new Date(now);
         String fileDate = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(date);
@@ -704,7 +760,7 @@ public final class SavedGifLibrary {
           finishNoteBackup();
         });
       }
-    }));
+    });
   }
 
   private void sendNotePartsSequentially (long selfChatId, long account, String hash, int totalCount, String captionDate, List<File> partFiles, int index, boolean forceToast) {

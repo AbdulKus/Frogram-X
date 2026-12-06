@@ -72,7 +72,8 @@
   <string name="FrogramGifArchive">Back up current GIFs locally</string>
   <string name="FrogramGifRestoreFromNotes">Restore from Saved Messages</string>
   <string name="FrogramGifArchived">GIFs added to this device: %1$d. Auto-backup to Saved Messages enabled.</string>
-  <string name="FrogramGifSavedToNotes">GIF backup saved to Saved Messages (%1$d items).</string>
+  <string name="FrogramGifSavedToNotes">Saved to device and Saved Messages (%1$d GIFs).</string>
+  <string name="FrogramGifAlreadyInNotes">Up-to-date backup (%1$d GIFs) is already in Saved Messages.</string>
   <string name="FrogramGifNotesNotFound">No GIF backup found in Saved Messages.</string>
   <string name="FrogramGifNoteCaption">%1$s\nSaved GIFs database (%2$d items). Do not delete this message.\nTap the file to download and restore your library.</string>
   <string name="FrogramGifNoteCaptionPart">%1$s\nSaved GIFs database (%2$d items, part %3$d of %4$d). Do not delete this message.\nTap the file to restore this part or restore all parts in Settings → Saved GIFs.</string>
