@@ -23,6 +23,7 @@ import android.os.Build;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.WindowManager;
@@ -352,6 +353,7 @@ public class PopupLayout extends RootFrameLayout implements FactorAnimator.Targe
             // WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);?
             context.getWindowManager().updateViewLayout(rootView, rootView.getLayoutParams());
           }
+          context.notifyBackPressAvailabilityChanged();
           return;
         } catch (Throwable t) {
           Log.e("Cannot show window", t);
@@ -471,14 +473,39 @@ public class PopupLayout extends RootFrameLayout implements FactorAnimator.Targe
     this.touchDownInterceptor = touchDownInterceptor;
   }
 
+  private boolean pendingOutsideTap;
+  private float outsideDownX, outsideDownY;
+
   @Override
   public boolean onTouchEvent (MotionEvent e) {
-    if (e.getAction() == MotionEvent.ACTION_DOWN) {
+    final int action = e.getActionMasked();
+    if (action == MotionEvent.ACTION_DOWN) {
+      pendingOutsideTap = false;
       if (factor == 1f && !disableCancelOnTouchDown) {
-        if (touchDownInterceptor == null || !touchDownInterceptor.onBackgroundTouchDown(this, e))
-          hideWindow(true);
+        if (touchDownInterceptor != null && touchDownInterceptor.onBackgroundTouchDown(this, e)) {
+          return true;
+        }
+        pendingOutsideTap = true;
+        outsideDownX = e.getX();
+        outsideDownY = e.getY();
       } else {
         return !(touchSectionProvider == null || touchSectionProvider.shouldTouchOutside(e.getX(), e.getY()));
+      }
+    } else if (action == MotionEvent.ACTION_MOVE) {
+      if (pendingOutsideTap) {
+        int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        if (Math.hypot(e.getX() - outsideDownX, e.getY() - outsideDownY) > slop) {
+          pendingOutsideTap = false;
+        }
+      }
+    } else if (action == MotionEvent.ACTION_CANCEL) {
+      pendingOutsideTap = false;
+    } else if (action == MotionEvent.ACTION_UP) {
+      if (pendingOutsideTap) {
+        pendingOutsideTap = false;
+        if (factor == 1f && !disableCancelOnTouchDown) {
+          hideWindow(true);
+        }
       }
     }
     return true;

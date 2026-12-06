@@ -342,12 +342,18 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
     // RecordingCanvas reports the list's original viewport, not the overflow
     // shown by HWUI below an unclipped ancestor. Let HWUI cull those child nodes.
     if (!canvas.isHardwareAccelerated() && canvas.quickReject(bounds, Canvas.EdgeType.AA)) return false;
-    float radius = Math.min(Screen.dp(GlassStyle.RADIUS_DP), view.getHeight() / 2f);
-    java.util.Arrays.fill(radii, 0, 4, !reactionTile(position) && partAt(position - 1) ? 0 : radius);
-    java.util.Arrays.fill(radii, 4, 8, !reactionTile(position) && partAt(position + 1) ? 0 : radius);
-    clip.reset();
-    clip.addRoundRect(bounds, radii, Path.Direction.CW);
-    canvas.clipPath(clip);
+    boolean roundTop = reactionTile(position) || !partAt(position - 1);
+    boolean roundBottom = reactionTile(position) || !partAt(position + 1);
+    if (!roundTop && !roundBottom) {
+      canvas.clipRect(bounds);
+    } else {
+      float radius = Math.min(Screen.dp(GlassStyle.RADIUS_DP), view.getHeight() / 2f);
+      java.util.Arrays.fill(radii, 0, 4, roundTop ? radius : 0);
+      java.util.Arrays.fill(radii, 4, 8, roundBottom ? radius : 0);
+      clip.reset();
+      clip.addRoundRect(bounds, radii, Path.Direction.CW);
+      canvas.clipPath(clip);
+    }
     if (view instanceof SeparatorView) {
       SeparatorView separator = (SeparatorView) view;
       separator.setCardStyle();

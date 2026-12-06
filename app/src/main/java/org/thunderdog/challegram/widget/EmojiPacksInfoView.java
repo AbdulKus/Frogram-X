@@ -49,7 +49,7 @@ public class EmojiPacksInfoView extends CustomTextView {
 
     setTextColorId(ColorId.textLight);
     setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(40f)));
-    setPadding(Screen.dp(16f), Screen.dp(14f), Screen.dp(16f), Screen.dp(6f));
+    setPadding(Screen.dp(18f), Screen.dp(14f), Screen.dp(18f), Screen.dp(6f));
   }
 
   public void update (long firstEmojiId, long[] emojiPacksIds, ClickableSpan onClickListener, boolean animated) {

@@ -21,7 +21,6 @@ import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.navigation.OptionsLayout;
 import org.thunderdog.challegram.navigation.ViewController;
-import org.thunderdog.challegram.support.RippleSupport;
 import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
@@ -36,6 +35,7 @@ import org.thunderdog.challegram.v.CustomRecyclerView;
 import org.thunderdog.challegram.widget.CustomTextView;
 import org.thunderdog.challegram.widget.EmojiPacksInfoView;
 import org.thunderdog.challegram.widget.EmojiTextView;
+import org.thunderdog.challegram.widget.GlassMenuStyle;
 
 import me.vkryl.core.StringUtils;
 
@@ -90,6 +90,8 @@ public class MessageOptionsController extends BottomSheetViewController.BottomSh
     LinearLayoutManager manager = new LinearLayoutManager(context);
     addThemeInvalidateListener(recyclerView);
     recyclerView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    recyclerView.setPadding(0, 0, 0, Screen.dp(GlassMenuStyle.PADDING_DP));
+    recyclerView.setClipToPadding(false);
     recyclerView.setLayoutManager(manager);
     recyclerView.setAdapter(adapter);
     recyclerView.setItemAnimator(null);
@@ -124,6 +126,8 @@ public class MessageOptionsController extends BottomSheetViewController.BottomSh
 
     public static OptionHolder create (Context context, ViewController<?> parent, int viewType, View.OnClickListener onClickListener) {
       if (viewType == OptionsAdapter.TYPE_OPTION) {
+        int horizontalMargin = Screen.dp(GlassMenuStyle.PADDING_DP);
+        int innerPadding = Screen.dp(12f);
         EmojiTextView text = new EmojiTextView(context);
         text.setScrollDisabled(true);
         text.setTypeface(Fonts.getRobotoRegular());
@@ -132,11 +136,15 @@ public class MessageOptionsController extends BottomSheetViewController.BottomSh
         text.setSingleLine(true);
         text.setEllipsize(TextUtils.TruncateAt.END);
         text.setGravity(Lang.rtl() ? Gravity.RIGHT | Gravity.CENTER_VERTICAL : Gravity.LEFT | Gravity.CENTER_VERTICAL);
-        text.setPadding(Screen.dp(17f), Screen.dp(1f), Screen.dp(17f), 0);
+        text.setPadding(innerPadding, 0, innerPadding, 0);
         text.setCompoundDrawablePadding(Screen.dp(18f));
-        text.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(54f)));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(50f));
+        params.leftMargin = horizontalMargin;
+        params.rightMargin = horizontalMargin;
+        text.setLayoutParams(params);
         Views.setClickable(text);
-        RippleSupport.setTransparentSelector(text);
+        text.setBackground(GlassMenuStyle.rowBackground(false));
+        parent.addThemeInvalidateListener(text);
         return new OptionHolder(text);
       } else if (viewType == OptionsAdapter.TYPE_EMOJI_PACK_INFO) {
         EmojiPacksInfoView textView = new EmojiPacksInfoView(context, parent, parent.tdlib());
@@ -148,7 +156,7 @@ public class MessageOptionsController extends BottomSheetViewController.BottomSh
         CustomTextView textView = new CustomTextView(context, parent.tdlib());
         textView.setTextColorId(ColorId.textLight);
         textView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        textView.setPadding(Screen.dp(16f), Screen.dp(14f), Screen.dp(16f), Screen.dp(6f));
+        textView.setPadding(Screen.dp(18f), Screen.dp(14f), Screen.dp(18f), Screen.dp(6f));
         return new OptionHolder(textView);
       }
     }
@@ -334,7 +342,7 @@ public class MessageOptionsController extends BottomSheetViewController.BottomSh
 
   @Override
   public int getItemsHeight (RecyclerView recyclerView) {
-    int totalHeight = (options.items.length + 2) * Screen.dp(54);
+    int totalHeight = (options.items.length + 2) * Screen.dp(50f) + Screen.dp(GlassMenuStyle.PADDING_DP);
     if (adapter.textInfoPosition >= 0) {
       View view = recyclerView.getLayoutManager().findViewByPosition(adapter.textInfoPosition);
       int hintHeight =
@@ -343,7 +351,7 @@ public class MessageOptionsController extends BottomSheetViewController.BottomSh
       if (hintHeight > 0) {
         totalHeight += hintHeight;
       } else {
-        int availWidth = recyclerView.getMeasuredWidth() - Screen.dp(16f) * 2;
+        int availWidth = recyclerView.getMeasuredWidth() - Screen.dp(18f) * 2;
         if (availWidth > 0) {
           totalHeight += CustomTextView.measureHeight(this, options.info, 0, 15f, availWidth) + Screen.dp(14f) + Screen.dp(6f);
         } else {

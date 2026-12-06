@@ -94,8 +94,13 @@ This is the reference for new and existing floating UI. Shared implementation:
   when insets change; profiles/chat media keep their own viewport geometry.
 - Sample only rows intersecting the small glass capture. The page paints the
   neutral background beneath these rows; the header must not paint an opaque
-  rectangle over them. Invalidate on descendant/scroll/theme changes, disable
-  sampling for inactive pages and release closed-menu backdrops.
+  rectangle over them. Invalidate on descendant/scroll/theme changes (ignoring
+  self-invalidations of `CustomRecyclerView` such as scrollbar fades), disable
+  sampling for inactive pages and release closed-menu backdrops. During scroll and
+  glass-overflow capture, cull off-bounds children before per-row clipping and use
+  rectangular row clips when a row has no rounded corners. Light themes draw card
+  shadows from a cached hardware 9-patch texture strip rather than per-frame
+  `setShadowLayer` blur rasterization.
 - Profile and settings information/action rows form rounded groups with 8dp side
   margins and 26dp outer corners. Use a quiet accent-derived filling, 14% accent
   press feedback and inset separators at 10% glass text opacity. Profile values
@@ -128,7 +133,19 @@ This is the reference for new and existing floating UI. Shared implementation:
   hairline dividers, `16dp` rounded `GlassMenuStyle` row/footer press pills (`50dp`
   option rows with `6dp` horizontal margins, `44dp` footer pills, and `20dp`
   concentric `48dp` commit buttons in `ColumnDataPicker`), and aligned `ProfileCardBackground`
-  list rows inside expandable settings sheets.
+  and aligned `ProfileCardBackground` list rows inside expandable settings sheets.
+  Draggable bottom sheets (`BottomSheetViewController` including message
+  options/reactions sheets, plus `StickerSetWrap` pack sheets) round their top
+  edge up to `26dp` when floating below `HeaderView.getTopOffset()`, stroke the
+  light-theme `0.75dp` (`9% glassText`) top contour, and transition smoothly to `0dp`
+  at the full-height top offset; message options rows use `50dp` height, `6dp`
+  horizontal margins, `12dp` inner horizontal padding (`18dp` visual start), and
+  `16dp` `GlassMenuStyle` feedback pills, while `StickerSetWrap` replaces legacy
+  footer/top shadows with a `16dp`-inset separator and a `44dp` `GlassMenuStyle`
+  footer pill. Header-anchored filter/toggle popups on glass screens attach the
+  same floating glass surface, dismiss outside touches on `ACTION_UP` past touch
+  slop rather than `ACTION_DOWN`, and lock system predictive-back gestures that begin
+  while an overlay window is open so one swipe dismisses only the overlay.
   Group management uses those same settings cards, including its editable fields
   and action rows; retain the profile header and its own scroll geometry.
   Both the base list and its participant pages preserve their original padding:

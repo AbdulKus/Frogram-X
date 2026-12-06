@@ -224,6 +224,7 @@ public final class GlassPageContent extends FrameLayoutFix implements RootFrameL
 
   @Override public void onDescendantInvalidated (View child, View target) {
     super.onDescendantInvalidated(child, target);
+    if (child instanceof CustomRecyclerView && target == child) return;
     if (!insideGlassPanel(target)) invalidateBackdropFromContent();
   }
 

@@ -1402,12 +1402,20 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
   };
 
   private final OnBackPressedCallback backPressedCallback = new OnBackPressedCallback(false) {
+    private boolean backBlockedByOverlay;
+
     @Override
     public void handleOnBackPressed () {
+      boolean blockedByOverlay = backBlockedByOverlay;
+      backBlockedByOverlay = false;
       boolean handled = false;
       if (backPressTarget != null) {
         handled = backPressTarget.onSystemBackPressed();
         backPressTarget = null;
+      }
+      if (blockedByOverlay) {
+        performOverlayOnlyBackPress();
+        return;
       }
       if (!handled) {
         performBackPress(false);
@@ -1415,6 +1423,7 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
     }
 
     private boolean cancelBackPressTarget () {
+      backBlockedByOverlay = false;
       if (backPressTarget != null) {
         backPressTarget.onSystemBackCancelled();
         backPressTarget = null;
@@ -1432,13 +1441,14 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
       }
       notifyBackPressAvailabilityChanged();
       @BackPressMode int mode = backPressMode;
+      backBlockedByOverlay = hasBackBlockingOverlay();
       SystemBackEventListener target;
       switch (mode) {
         case BackPressMode.NAVIGATE_BACK_IN_STACK:
-          target = navigation;
+          target = backBlockedByOverlay ? null : navigation;
           break;
         case BackPressMode.CLOSE_NAVIGATION_DRAWER:
-          target = navigation;
+          target = backBlockedByOverlay ? null : navigation;
           break;
         case BackPressMode.CUSTOM_ACTION_PERFORMED:
         case BackPressMode.SYSTEM_ACTION_REQUIRED:
@@ -1466,6 +1476,31 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
       }
     }
   };
+
+  private boolean hasBackBlockingOverlay () {
+    if (isProgressShowing) return true;
+    if (tooltipOverlayView != null && tooltipOverlayView.handleOnBackPress(false)) return true;
+    for (int i = windows.size() - 1; i >= 0; i--) {
+      PopupLayout window = windows.get(i);
+      if (window.isBoundWindowShowing() || !window.isDestroyed()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private void performOverlayOnlyBackPress () {
+    if (isProgressShowing) {
+      if (progressListener != null) {
+        hideProgress(true);
+      }
+      return;
+    }
+    if (tooltipOverlayView != null && tooltipOverlayView.handleOnBackPress(true)) {
+      return;
+    }
+    dismissLastOpenWindow(false, true, false, true);
+  }
 
   private static boolean isBackPressActionAvailable (@BackPressMode int backPressMode) {
     return backPressMode != BackPressMode.SYSTEM_ACTION_REQUIRED;

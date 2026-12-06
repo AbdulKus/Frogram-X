@@ -57,7 +57,7 @@ FIXTURE = '''public class SurfaceTest {
  static class GlassStyle {static final float RADIUS_DP=26;}
  static class ColorUtils {static int alphaColor(float alpha,int color){return color;}static int fromToArgb(int a,int b,float f){return a;}}
  static class ProfileCardBackground {static int fillingColor(){return 0xfffafafa;}}
- static class Surface {final RectF bounds=new RectF();final Paint paint=new Paint(1);DRAW}
+ static class Surface {final RectF bounds=new RectF();final Paint paint=new Paint(1);boolean drawCachedShadow(Canvas c,RectF b,float r,float a){return false;}DRAW}
  public static void main(String[] args){
   Surface surface=new Surface();Canvas canvas=new Canvas();View row=new View();
   surface.draw(canvas,row,true,true,false);check(canvas.draws==1&&canvas.top==100&&canvas.bottom==168&&canvas.blur==2&&canvas.dy==1&&canvas.clipTop<100&&canvas.clipBottom>168&&canvas.saves==0);

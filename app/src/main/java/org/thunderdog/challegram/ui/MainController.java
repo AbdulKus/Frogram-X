@@ -256,13 +256,30 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
     if (mainGlass != null) mainGlass.invalidateBackdrop(changed);
     if (mainPlayerGlass != null) mainPlayerGlass.invalidateBackdrop(changed);
     for (org.thunderdog.challegram.widget.ChatGlassDrawable glass : composeGlass) glass.invalidateBackdrop(changed);
+    for (int i = extraMenuGlass.size() - 1; i >= 0; i--) {
+      org.thunderdog.challegram.widget.ChatGlassDrawable glass = extraMenuGlass.get(i).get();
+      if (glass == null) {
+        extraMenuGlass.remove(i);
+      } else {
+        glass.invalidateBackdrop(changed);
+      }
+    }
   }
 
   private final java.util.ArrayList<org.thunderdog.challegram.widget.ChatGlassDrawable> composeGlass = new java.util.ArrayList<>();
+  private final java.util.ArrayList<java.lang.ref.WeakReference<org.thunderdog.challegram.widget.ChatGlassDrawable>> extraMenuGlass = new java.util.ArrayList<>();
 
   public org.thunderdog.challegram.widget.ChatGlassDrawable createComposeGlass (View host) {
     org.thunderdog.challegram.widget.ChatGlassDrawable glass = new org.thunderdog.challegram.widget.ChatGlassDrawable(mainWrap, host, ColorId.filling, this::drawMainBackdrop);
     composeGlass.add(glass);
+    return glass;
+  }
+
+  @Override
+  public @Nullable org.thunderdog.challegram.widget.ChatGlassDrawable createMenuGlassSurface (View host) {
+    if (!hasFloatingHeader() || mainWrap == null) return null;
+    org.thunderdog.challegram.widget.ChatGlassDrawable glass = new org.thunderdog.challegram.widget.ChatGlassDrawable(mainWrap, host, ColorId.filling, this::drawMainBackdrop);
+    extraMenuGlass.add(new java.lang.ref.WeakReference<>(glass));
     return glass;
   }
 
@@ -3529,6 +3546,7 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
     if (headerView == null) return;
     MenuMoreWrap menu = new MenuMoreWrap(context, /* scrollable */ true);
     menu.init(getThemeListeners());
+    menu.setGlassSurface(this);
     View.OnClickListener onFilterClickListener = v -> {
       PopupLayout popupLayout = PopupLayout.parentOf(v);
       popupLayout.hideWindow(true);

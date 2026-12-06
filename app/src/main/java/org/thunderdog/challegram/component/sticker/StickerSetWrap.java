@@ -17,6 +17,8 @@ package org.thunderdog.challegram.component.sticker;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.os.Build;
 import android.text.TextUtils;
@@ -55,10 +57,13 @@ import org.thunderdog.challegram.ui.MessagesController;
 import org.thunderdog.challegram.ui.ShareController;
 import org.thunderdog.challegram.ui.StickersListController;
 import org.thunderdog.challegram.unsorted.Size;
+import org.thunderdog.challegram.widget.GlassMenuStyle;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.NoScrollTextView;
 import org.thunderdog.challegram.widget.PopupLayout;
 import org.thunderdog.challegram.widget.ProgressComponentView;
 import org.thunderdog.challegram.widget.RootFrameLayout;
+import org.thunderdog.challegram.widget.SeparatorView;
 import org.thunderdog.challegram.widget.ShadowView;
 
 import java.util.ArrayList;
@@ -69,6 +74,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import me.vkryl.android.AnimatorUtils;
 import me.vkryl.android.animator.FactorAnimator;
 import me.vkryl.android.widget.FrameLayoutFix;
+import me.vkryl.core.ColorUtils;
 import me.vkryl.core.collection.LongList;
 import me.vkryl.core.lambda.CancellableRunnable;
 import me.vkryl.core.lambda.RunnableBool;
@@ -128,21 +134,31 @@ public class StickerSetWrap extends FrameLayoutFix implements StickersListContro
 
     setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.BOTTOM));
 
+    int horizontalMargin = Screen.dp(GlassMenuStyle.PADDING_DP);
     bottomWrap = new FrameLayoutFix(context);
-    bottomWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(56f) + Screen.dp(7f), Gravity.BOTTOM));
-    ShadowView shadowView = new ShadowView(context);
-    shadowView.setSimpleTopShadow(true);
-    bottomWrap.addView(shadowView);
-    themeListener.addThemeInvalidateListener(shadowView);
+    bottomWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(56f), Gravity.BOTTOM));
 
     buttonWrap = new FrameLayoutFix(context);
     ViewSupport.setThemedBackground(buttonWrap, ColorId.filling);
     themeListener.addThemeInvalidateListener(buttonWrap);
     buttonWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(56f), Gravity.BOTTOM));
 
+    SeparatorView separatorView = new SeparatorView(context);
+    separatorView.setColorId(ColorId.separator);
+    separatorView.setNoAlign();
+    separatorView.setOffsets(Screen.dp(16f), 0f);
+    separatorView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(1f), Gravity.TOP));
+    buttonWrap.addView(separatorView);
+    themeListener.addThemeInvalidateListener(separatorView);
+
     button = new RelativeLayout(context);
-    button.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-    button.setBackgroundResource(R.drawable.bg_btn_header);
+    FrameLayoutFix.LayoutParams buttonParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(44f), Gravity.TOP);
+    buttonParams.leftMargin = horizontalMargin;
+    buttonParams.rightMargin = horizontalMargin;
+    buttonParams.topMargin = horizontalMargin;
+    button.setLayoutParams(buttonParams);
+    button.setBackground(GlassMenuStyle.rowBackground(false));
+    themeListener.addThemeInvalidateListener(button);
     button.setOnClickListener(this);
     Views.setClickable(button);
 
@@ -207,7 +223,7 @@ public class StickerSetWrap extends FrameLayoutFix implements StickersListContro
   public void onInsetsChanged (RootFrameLayout viewGroup, Rect effectiveInsets, Rect effectiveInsetsWithoutIme, Rect systemInsets, Rect systemInsetsWithoutIme, boolean isUpdate) {
     Views.setLayoutHeight(buttonWrap, Screen.dp(56f) + effectiveInsetsWithoutIme.bottom);
     buttonWrap.setPadding(0, 0, 0, effectiveInsetsWithoutIme.bottom);
-    Views.setLayoutHeight(bottomWrap, Screen.dp(56f) + Screen.dp(7f) + effectiveInsetsWithoutIme.bottom);
+    Views.setLayoutHeight(bottomWrap, Screen.dp(56f) + effectiveInsetsWithoutIme.bottom);
     stickersController.setBottomInset(systemInsets.bottom, systemInsetsWithoutIme.bottom);
   }
 
@@ -300,6 +316,8 @@ public class StickerSetWrap extends FrameLayoutFix implements StickersListContro
       topLick.setTranslationY(top - HeaderView.getTopOffset());
     }
     this.topShadow.setTranslationY(top - Screen.dp(6f));
+    float topRadius = Math.min(Screen.dp(GlassStyle.RADIUS_DP), Math.max(0f, top - topOffset));
+    this.topShadow.setVisibility(topRadius > 0f ? View.GONE : View.VISIBLE);
     top -= topOffset;
     float factor = top > topOffset ? 0f : 1f - ((float) top / (float) topOffset);
 
@@ -573,10 +591,40 @@ public class StickerSetWrap extends FrameLayoutFix implements StickersListContro
     addView(bottomWrap);
   }
 
+  private Path sheetClipPath;
+  private Paint sheetContourPaint;
+
   @Override
   protected void dispatchDraw (Canvas canvas) {
-    canvas.drawRect(0, provideOffset() - stickersController.getOffsetScroll(), getMeasuredWidth(), getMeasuredHeight(), Paints.fillingPaint(Theme.fillingColor()));
+    int headerTop = getHeaderTop();
+    int topOffset = HeaderView.getTopOffset();
+    int visualTop = Math.max(topOffset, headerTop);
+    float topRadius = Math.min(Screen.dp(GlassStyle.RADIUS_DP), Math.max(0f, visualTop - topOffset));
+    int width = getMeasuredWidth();
+    int height = getMeasuredHeight();
+    int save = canvas.save();
+    if (topRadius > 0f && width > 0 && height > headerTop) {
+      if (sheetClipPath == null) {
+        sheetClipPath = new Path();
+      }
+      sheetClipPath.reset();
+      sheetClipPath.addRoundRect(0f, headerTop, width, height + topRadius, topRadius, topRadius, Path.Direction.CW);
+      canvas.clipPath(sheetClipPath);
+    }
+    canvas.drawRect(0, headerTop, width, height, Paints.fillingPaint(Theme.fillingColor()));
     super.dispatchDraw(canvas);
+    if (topRadius > 0f && !Theme.isDark() && width > 0 && height > headerTop) {
+      if (sheetContourPaint == null) {
+        sheetContourPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        sheetContourPaint.setStyle(Paint.Style.STROKE);
+        sheetContourPaint.setStrokeWidth(Screen.dp(.75f));
+      }
+      sheetContourPaint.setColor(ColorUtils.alphaColor(.09f, Theme.getColor(ColorId.glassText)));
+      float halfStroke = sheetContourPaint.getStrokeWidth() * .5f;
+      canvas.clipRect(0f, headerTop, width, headerTop + topRadius + sheetContourPaint.getStrokeWidth());
+      canvas.drawRoundRect(halfStroke, headerTop + halfStroke, width - halfStroke, height + topRadius, topRadius, topRadius, sheetContourPaint);
+    }
+    canvas.restoreToCount(save);
   }
 
   private int getHeaderTop () {

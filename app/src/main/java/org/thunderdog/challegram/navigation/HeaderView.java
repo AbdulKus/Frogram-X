@@ -1177,7 +1177,7 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
         }
       };
     }
-    moreWrap.setGlassSurface(null);
+    moreWrap.setGlassSurface(stack != null ? stack.getCurrent() : null);
     moreWrap.setAnchorMode(MenuMoreWrap.ANCHOR_MODE_HEADER);
     moreWrap.setTranslationY(getTranslationY() + getCurrentHeaderOffset());
     showMore(null, options, null, onToggleItemClick, false, getThemeListeners());

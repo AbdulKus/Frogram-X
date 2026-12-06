@@ -3,6 +3,8 @@ package org.thunderdog.challegram.ui;
 import android.animation.Animator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.view.MotionEvent;
 import android.view.View;
@@ -30,10 +32,12 @@ import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.tool.Views;
 import org.thunderdog.challegram.unsorted.Settings;
 import org.thunderdog.challegram.v.CustomRecyclerView;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.LickView;
 import org.thunderdog.challegram.widget.PopupLayout;
 
 import me.vkryl.android.widget.FrameLayoutFix;
+import me.vkryl.core.ColorUtils;
 
 public abstract class BottomSheetViewController<T> extends ViewPagerController<T> implements
   PopupLayout.TouchSectionProvider, PopupLayout.PopupHeightProvider {
@@ -107,6 +111,52 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
     fixView.setLayoutParams(fp);
 
     wrapView = new FrameLayoutFix(context) {
+      private Path sheetClipPath;
+      private Paint sheetContourPaint;
+
+      private float getSheetTopRadius () {
+        return Math.min(Screen.dp(GlassStyle.RADIUS_DP), Math.max(0f, headerTranslationY - HeaderView.getTopOffset()));
+      }
+
+      @Override
+      protected boolean drawChild (Canvas canvas, View child, long drawingTime) {
+        if (child == fixView || child == contentView || child == headerView) {
+          float topRadius = getSheetTopRadius();
+          if (topRadius > 0f && getMeasuredWidth() > 0 && getMeasuredHeight() > headerTranslationY) {
+            if (sheetClipPath == null) {
+              sheetClipPath = new Path();
+            }
+            sheetClipPath.reset();
+            sheetClipPath.addRoundRect(0f, headerTranslationY, getMeasuredWidth(), getMeasuredHeight() + topRadius, topRadius, topRadius, Path.Direction.CW);
+            int save = canvas.save();
+            canvas.clipPath(sheetClipPath);
+            boolean result = super.drawChild(canvas, child, drawingTime);
+            canvas.restoreToCount(save);
+            return result;
+          }
+        }
+        return super.drawChild(canvas, child, drawingTime);
+      }
+
+      @Override
+      protected void dispatchDraw (Canvas canvas) {
+        super.dispatchDraw(canvas);
+        float topRadius = getSheetTopRadius();
+        if (topRadius > 0f && !Theme.isDark() && getMeasuredWidth() > 0 && getMeasuredHeight() > headerTranslationY) {
+          if (sheetContourPaint == null) {
+            sheetContourPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            sheetContourPaint.setStyle(Paint.Style.STROKE);
+            sheetContourPaint.setStrokeWidth(Screen.dp(.75f));
+          }
+          sheetContourPaint.setColor(ColorUtils.alphaColor(.09f, Theme.getColor(ColorId.glassText)));
+          float halfStroke = sheetContourPaint.getStrokeWidth() * .5f;
+          int save = canvas.save();
+          canvas.clipRect(0f, headerTranslationY, getMeasuredWidth(), headerTranslationY + topRadius + sheetContourPaint.getStrokeWidth());
+          canvas.drawRoundRect(halfStroke, headerTranslationY + halfStroke, getMeasuredWidth() - halfStroke, getMeasuredHeight() + topRadius, topRadius, topRadius, sheetContourPaint);
+          canvas.restoreToCount(save);
+        }
+      }
+
       @Override
       public boolean onInterceptTouchEvent (MotionEvent e) {
         boolean b = (e.getAction() == MotionEvent.ACTION_DOWN && e.getY() < (getTopEdge() + HeaderView.getTopOffset()));

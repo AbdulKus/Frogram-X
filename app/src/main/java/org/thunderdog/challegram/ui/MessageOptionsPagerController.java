@@ -279,16 +279,40 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
           return y > a && y < b;
         }
 
+        private android.graphics.Path pickerClipPath;
+        private android.graphics.Paint pickerContourPaint;
+
         @Override
         protected void dispatchDraw (Canvas canvas) {
           float top = getPickerTop();
           float bottom = getPickerBottom();
           if (bottom <= top) return;
 
+          float topRadius = Math.min(Screen.dp(org.thunderdog.challegram.widget.GlassStyle.RADIUS_DP), Math.max(0f, top - HeaderView.getTopOffset()));
           canvas.save();
-          canvas.clipRect(0, top, getMeasuredWidth(), bottom);
+          if (topRadius > 0f && getMeasuredWidth() > 0) {
+            if (pickerClipPath == null) {
+              pickerClipPath = new android.graphics.Path();
+            }
+            pickerClipPath.reset();
+            pickerClipPath.addRoundRect(0f, top, getMeasuredWidth(), bottom + topRadius, topRadius, topRadius, android.graphics.Path.Direction.CW);
+            canvas.clipPath(pickerClipPath);
+          } else {
+            canvas.clipRect(0, top, getMeasuredWidth(), bottom);
+          }
           canvas.drawRect(0, top, getMeasuredWidth(), bottom, Paints.fillingPaint(Theme.backgroundColor()));
           super.dispatchDraw(canvas);
+          if (topRadius > 0f && !Theme.isDark() && getMeasuredWidth() > 0) {
+            if (pickerContourPaint == null) {
+              pickerContourPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+              pickerContourPaint.setStyle(android.graphics.Paint.Style.STROKE);
+              pickerContourPaint.setStrokeWidth(Screen.dp(.75f));
+            }
+            pickerContourPaint.setColor(ColorUtils.setAlphaComponent(Theme.getColor(ColorId.glassText), Math.round(.09f * 255f)));
+            float halfStroke = pickerContourPaint.getStrokeWidth() * .5f;
+            canvas.clipRect(0f, top, getMeasuredWidth(), top + topRadius + pickerContourPaint.getStrokeWidth());
+            canvas.drawRoundRect(halfStroke, top + halfStroke, getMeasuredWidth() - halfStroke, bottom + topRadius, topRadius, topRadius, pickerContourPaint);
+          }
           canvas.restore();
         }
       };
@@ -426,10 +450,10 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
   private int cachedHintHeight, cachedHintAvailWidth;
 
   private int getOptionItemsHeight () {
-    int optionItemsHeight = state.options.items != null ? Screen.dp(54) * state.options.items.length : 0;
+    int optionItemsHeight = state.options.items != null ? Screen.dp(50f) * state.options.items.length + Screen.dp(org.thunderdog.challegram.widget.GlassMenuStyle.PADDING_DP) : 0;
     int hintHeight;
     if (!StringUtils.isEmpty(state.options.info)) {
-      int availWidth = Screen.currentWidth() - Screen.dp(16f) * 2; // FIXME: rely on parent view width
+      int availWidth = Screen.currentWidth() - Screen.dp(18f) * 2; // FIXME: rely on parent view width
       if (cachedHint != null && cachedHintAvailWidth == availWidth && cachedHint.equals(state.options.info)) {
         hintHeight = cachedHintHeight;
       } else {

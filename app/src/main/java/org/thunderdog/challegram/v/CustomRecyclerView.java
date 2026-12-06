@@ -117,6 +117,10 @@ public class CustomRecyclerView extends RecyclerView implements Animated {
       if (getBackground() != null) getBackground().draw(canvas);
       for (int i = 0; i < getChildCount(); i++) {
         View child = getChildAt(i);
+        if (child.getVisibility() != View.VISIBLE || child.getAlpha() <= 0f ||
+            canvas.quickReject(child.getLeft(), child.getTop(), child.getRight(), child.getBottom(), android.graphics.Canvas.EdgeType.AA)) {
+          continue;
+        }
         if (settingsCards == null) { drawGlassChild(canvas, child); continue; }
         int save = canvas.save();
         if (settingsCards.clipChild(canvas, child, this)) drawGlassChild(canvas, child);

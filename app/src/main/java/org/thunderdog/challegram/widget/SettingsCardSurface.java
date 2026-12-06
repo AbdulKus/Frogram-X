@@ -1,9 +1,13 @@
 package org.thunderdog.challegram.widget;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.view.View;
@@ -75,10 +79,70 @@ public final class SettingsCardSurface {
       paint.setStyle(Paint.Style.FILL);
       paint.setColor(fillingColor(forcedTheme, false));
       paint.setAlpha(Math.round(255 * alpha));
-      paint.setShadowLayer(Screen.dp(2f), 0, Screen.dp(1f), ColorUtils.alphaColor(.10f * alpha, 0xff000000));
-      canvas.drawRoundRect(bounds, radius, radius, paint);
-      paint.clearShadowLayer();
+      if (!drawCachedShadow(canvas, bounds, radius, alpha)) {
+        paint.setShadowLayer(Screen.dp(2f), 0, Screen.dp(1f), ColorUtils.alphaColor(.10f * alpha, 0xff000000));
+        canvas.drawRoundRect(bounds, radius, radius, paint);
+        paint.clearShadowLayer();
+      } else {
+        paint.clearShadowLayer();
+        canvas.drawRoundRect(bounds, radius, radius, paint);
+      }
     }
+  }
+
+  private static Bitmap shadowBitmap;
+  private static int shadowRadiusPx, shadowPadPx;
+  private final Rect shadowSrc = new Rect();
+  private final RectF shadowDst = new RectF();
+  private final Paint shadowBitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+  private boolean drawCachedShadow (Canvas canvas, RectF rect, float radius, float alpha) {
+    if (!canvas.isHardwareAccelerated() || alpha <= 0f) return false;
+    int rPx = Math.round(radius);
+    if (rPx <= 0 || rect.width() < rPx * 2f || rect.height() < rPx * 2f) return false;
+    float blur = Screen.dp(2f);
+    float dy = Screen.dp(1f);
+    int padPx = Math.max(1, (int) Math.ceil(blur * 2f + dy));
+    if (shadowBitmap == null || shadowRadiusPx != rPx || shadowPadPx != padPx) {
+      int inner = rPx * 2 + 4;
+      int size = inner + padPx * 2;
+      Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+      Canvas sc = new Canvas(bmp);
+      Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
+      sp.setStyle(Paint.Style.FILL);
+      sp.setColor(0xffffffff);
+      sp.setShadowLayer(blur, 0f, dy, ColorUtils.alphaColor(.10f, 0xff000000));
+      sc.drawRoundRect(padPx, padPx, padPx + inner, padPx + inner, rPx, rPx, sp);
+      sp.clearShadowLayer();
+      sp.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+      sc.drawRoundRect(padPx, padPx, padPx + inner, padPx + inner, rPx, rPx, sp);
+      shadowBitmap = bmp;
+      shadowRadiusPx = rPx;
+      shadowPadPx = padPx;
+    }
+    int c = padPx + rPx;
+    int cEnd = c + 4;
+    int sz = shadowBitmap.getWidth();
+    shadowBitmapPaint.setAlpha(Math.round(255f * alpha));
+    float dx0 = rect.left - padPx, dx1 = rect.left + rPx, dx2 = rect.right - rPx, dx3 = rect.right + padPx;
+    float dy0 = rect.top - padPx, dy1 = rect.top + rPx, dy2 = rect.bottom - rPx, dy3 = rect.bottom + padPx;
+    for (int row = 0; row < 3; row++) {
+      int sy0 = row == 0 ? 0 : row == 1 ? c : cEnd;
+      int sy1 = row == 0 ? c : row == 1 ? cEnd : sz;
+      float top = row == 0 ? dy0 : row == 1 ? dy1 : dy2;
+      float bottom = row == 0 ? dy1 : row == 1 ? dy2 : dy3;
+      for (int col = 0; col < 3; col++) {
+        if (row == 1 && col == 1) continue;
+        int sx0 = col == 0 ? 0 : col == 1 ? c : cEnd;
+        int sx1 = col == 0 ? c : col == 1 ? cEnd : sz;
+        float left = col == 0 ? dx0 : col == 1 ? dx1 : dx2;
+        float right = col == 0 ? dx1 : col == 1 ? dx2 : dx3;
+        shadowSrc.set(sx0, sy0, sx1, sy1);
+        shadowDst.set(left, top, right, bottom);
+        canvas.drawBitmap(shadowBitmap, shadowSrc, shadowDst, shadowBitmapPaint);
+      }
+    }
+    return true;
   }
 
   private static int fillingColor (@Nullable ThemeDelegate forcedTheme, boolean dark) {

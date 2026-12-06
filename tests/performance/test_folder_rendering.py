@@ -69,7 +69,7 @@ CLIPPING = '''import java.util.Arrays;
 public class Regression {
  static void check(boolean v){if(!v)throw new AssertionError();}
  static class NonNull {}
- static class Canvas {enum EdgeType{AA}boolean hardware;int rejected,clips;boolean isHardwareAccelerated(){return hardware;}boolean quickReject(RectF r,EdgeType t){rejected++;return true;}void clipPath(Path p){clips++;}}
+ static class Canvas {enum EdgeType{AA}boolean hardware;int rejected,clips;boolean isHardwareAccelerated(){return hardware;}boolean quickReject(RectF r,EdgeType t){rejected++;return true;}void clipRect(RectF r){clips++;}void clipPath(Path p){clips++;}}
  static class RectF {void set(float l,float t,float r,float b){}}
  static class Path {enum Direction{CW}void reset(){}void addRoundRect(RectF r,float[] radii,Direction d){}}
  static class View {float getX(){return 8;}float getY(){return -80;}int getWidth(){return 384;}int getHeight(){return 68;}}
