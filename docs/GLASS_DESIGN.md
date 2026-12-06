@@ -207,6 +207,9 @@ This is the reference for new and existing floating UI. Shared implementation:
   Empty and single-line composer text retain the original 12dp vertical padding,
   top gravity and baseline inside the existing 49dp minimum input height. Wrapped
   drafts use compact 3dp top/bottom padding, measured before laying out the glass.
+  The composer glass pins its corner radius to its single-line `49dp` capsule radius
+  so expanding onto multiple lines or revealing a reply header keeps identical corner
+  curvature with no radius jump.
   Preserve horizontal button gutters. Scrollable composer text has a short
   10dp alpha fade at the top and bottom
   where text continues outside the viewport. Anchor masks at the exact visible

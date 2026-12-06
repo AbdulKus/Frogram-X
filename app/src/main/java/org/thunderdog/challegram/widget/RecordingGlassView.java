@@ -17,7 +17,8 @@ public final class RecordingGlassView extends View {
 
   public void setGeometry (RectF island, float cx, float cy, float radius, RectF lock) {
     shape.reset();
-    shape.addRoundRect(island, Screen.dp(26f), Screen.dp(26f), Path.Direction.CW);
+    float corner = glass != null ? Math.min(glass.getRadius(), island.height() / 2f) : Math.min(Screen.dp(26f), island.height() / 2f);
+    shape.addRoundRect(island, corner, corner, Path.Direction.CW);
     if (radius > 0f) {
       part.reset(); part.addCircle(cx, cy, radius, Path.Direction.CW); shape.op(part, Path.Op.UNION);
       float gap = island.top - (cy + radius);

@@ -205,6 +205,7 @@ public class RecordAudioVideoController implements
       if (inputGlass != null) inputGlass.release();
       glassController = controller;
       inputGlass = controller != null ? controller.createGlassSurface(recordingSurface, ColorId.filling) : null;
+      if (inputGlass != null) inputGlass.setRadius(org.thunderdog.challegram.widget.ChatGlassDrawable.composerRadius());
       inputOverlayView.setBackground(null);
       recordingSurface.setGlass(inputGlass);
       recordingSurface.setVisibility(inputGlass != null ? View.VISIBLE : View.GONE);

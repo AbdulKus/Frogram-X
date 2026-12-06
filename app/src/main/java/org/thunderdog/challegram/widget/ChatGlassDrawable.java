@@ -306,6 +306,10 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     }
   }
 
+  public static float composerRadius () {
+    return Math.min(Screen.dp(26f), (Screen.dp(49f) - Screen.dp(.5f) * 2f) / 2f);
+  }
+
   public float getRadius () {
     return customRadius >= 0f ? Math.min(customRadius, panel.height() / 2f) : Math.min(Screen.dp(26f), panel.height() / 2f);
   }

@@ -829,6 +829,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     boolean hasComposer = inputView != null || actionShowing;
     if (inputGlass == null && (inputView != null || isGlassPreviewMode())) {
       inputGlass = new ChatGlassDrawable(wallpaperView, composerGlassView, ColorId.filling);
+      inputGlass.setRadius(ChatGlassDrawable.composerRadius());
       inputGlass.setMessages(messagesView);
       inputGlass.setVideoLayer(this::drawVideoForGlass);
     }
