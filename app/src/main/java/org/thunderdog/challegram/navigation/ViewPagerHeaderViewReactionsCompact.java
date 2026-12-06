@@ -206,14 +206,29 @@ public class ViewPagerHeaderViewReactionsCompact extends FrameLayoutFix implemen
 
   private float getReactionPickerHiddenZoneLeft () {
     final int x = (int) (reactionsSelectorRecyclerView != null ? reactionsSelectorRecyclerView.getTranslationX() : 0);
-    final float width = MessageOptionsPagerController.getReactionsPickerRightHiddenWidth(state);
+    final int widthPx = getMeasuredWidth() > 0 ? getMeasuredWidth() : Screen.currentWidth();
+    final float width = MessageOptionsPagerController.getReactionsPickerRightHiddenWidth(state, widthPx);
     return getMeasuredWidth() - width + x;
+  }
+
+  private int cardFillColor;
+
+  public void setCardFillColor (int color) {
+    if (this.cardFillColor != color) {
+      this.cardFillColor = color;
+      updatePaints(color != 0 ? color : Theme.backgroundColor());
+      if (reactionsSelectorRecyclerView != null) {
+        reactionsSelectorRecyclerView.setForcedGradientColor(color);
+      }
+      invalidate();
+    }
   }
 
   @Override
   protected void dispatchDraw (Canvas c) {
     if (state.needShowReactionsPopupPicker) {
-      c.drawRect(getReactionPickerHiddenZoneLeft(), 0, getMeasuredWidth(), getMeasuredHeight(), Paints.fillingPaint(Theme.backgroundColor()));
+      int bgColor = cardFillColor != 0 ? cardFillColor : Theme.backgroundColor();
+      c.drawRect(getReactionPickerHiddenZoneLeft(), 0, getMeasuredWidth(), getMeasuredHeight(), Paints.fillingPaint(bgColor));
     }
     super.dispatchDraw(c);
   }

@@ -36,6 +36,7 @@ import org.thunderdog.challegram.widget.CustomTextView;
 import org.thunderdog.challegram.widget.EmojiPacksInfoView;
 import org.thunderdog.challegram.widget.EmojiTextView;
 import org.thunderdog.challegram.widget.GlassMenuStyle;
+import org.thunderdog.challegram.widget.GlassStyle;
 
 import me.vkryl.core.StringUtils;
 
@@ -75,8 +76,27 @@ public class MessageOptionsController extends BottomSheetViewController.BottomSh
   }
 
   @Override
-  protected int getRecyclerBackground () {
-    return ColorId.filling;
+  protected boolean needContentBackground () {
+    return false;
+  }
+
+  @Override
+  protected boolean needRecyclerBottomInset () {
+    return false;
+  }
+
+  @Override
+  protected void onBottomInsetChanged (int extraBottomInset, int extraBottomInsetWithoutIme, boolean isImeInset) {
+    super.onBottomInsetChanged(extraBottomInset, extraBottomInsetWithoutIme, isImeInset);
+    applyRecyclerPadding();
+  }
+
+  private void applyRecyclerPadding () {
+    if (getRecyclerView() != null) {
+      int padV = Screen.dp(GlassMenuStyle.PADDING_DP);
+      int cardBottom = Screen.dp(GlassStyle.SIDE_DP);
+      getRecyclerView().setPadding(0, padV, 0, extraBottomInset + cardBottom + padV);
+    }
   }
 
   @Override
@@ -90,11 +110,11 @@ public class MessageOptionsController extends BottomSheetViewController.BottomSh
     LinearLayoutManager manager = new LinearLayoutManager(context);
     addThemeInvalidateListener(recyclerView);
     recyclerView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-    recyclerView.setPadding(0, 0, 0, Screen.dp(GlassMenuStyle.PADDING_DP));
     recyclerView.setClipToPadding(false);
     recyclerView.setLayoutManager(manager);
     recyclerView.setAdapter(adapter);
     recyclerView.setItemAnimator(null);
+    applyRecyclerPadding();
   }
 
   @Override
@@ -342,7 +362,8 @@ public class MessageOptionsController extends BottomSheetViewController.BottomSh
 
   @Override
   public int getItemsHeight (RecyclerView recyclerView) {
-    int totalHeight = (options.items.length + 2) * Screen.dp(50f) + Screen.dp(GlassMenuStyle.PADDING_DP);
+    int padTop = recyclerView != null ? recyclerView.getPaddingTop() : Screen.dp(GlassMenuStyle.PADDING_DP);
+    int totalHeight = padTop + options.items.length * Screen.dp(50f);
     if (adapter.textInfoPosition >= 0) {
       View view = recyclerView.getLayoutManager().findViewByPosition(adapter.textInfoPosition);
       int hintHeight =

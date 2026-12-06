@@ -95,11 +95,20 @@ public class ReactionsSelectorRecyclerView extends RecyclerView {
   }
 
   private int lastColor;
+  private int forcedGradientColor;
+
+  public void setForcedGradientColor (int color) {
+    if (this.forcedGradientColor != color) {
+      this.forcedGradientColor = color;
+      checkGradients();
+      invalidate();
+    }
+  }
 
   private void checkGradients () {
-    int color = Theme.backgroundColor();
+    int color = forcedGradientColor != 0 ? forcedGradientColor : Theme.backgroundColor();
     if (color != lastColor) {
-      gradientDrawableRight.setColors(new int[]{ 0, lastColor = Theme.backgroundColor() });
+      gradientDrawableRight.setColors(new int[]{ 0, lastColor = color });
     }
   }
 

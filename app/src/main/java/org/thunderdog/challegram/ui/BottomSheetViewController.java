@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -35,9 +36,12 @@ import org.thunderdog.challegram.v.CustomRecyclerView;
 import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.LickView;
 import org.thunderdog.challegram.widget.PopupLayout;
+import org.thunderdog.challegram.widget.ProfileCardBackground;
+import org.thunderdog.challegram.widget.SettingsCardSurface;
 
 import me.vkryl.android.widget.FrameLayoutFix;
 import me.vkryl.core.ColorUtils;
+import me.vkryl.core.MathUtils;
 
 public abstract class BottomSheetViewController<T> extends ViewPagerController<T> implements
   PopupLayout.TouchSectionProvider, PopupLayout.PopupHeightProvider {
@@ -83,7 +87,9 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
     contentView = new RelativeLayout(context) {
       @Override
       protected void onDraw (Canvas canvas) {
-        canvas.drawRect(0, headerTranslationY, getMeasuredWidth(), getMeasuredHeight(), Paints.fillingPaint(Theme.getColor(getBackgroundColorId())));
+        if (getFloatingCardFactor() <= 0f) {
+          canvas.drawRect(0, headerTranslationY, getMeasuredWidth(), getMeasuredHeight(), Paints.fillingPaint(Theme.getColor(getBackgroundColorId())));
+        }
         super.onDraw(canvas);
       }
 
@@ -111,28 +117,64 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
     fixView.setLayoutParams(fp);
 
     wrapView = new FrameLayoutFix(context) {
+      private final SettingsCardSurface cardSurface = new SettingsCardSurface();
+      private final RectF cardRect = new RectF();
+      private final float[] cardRadii = new float[8];
       private Path sheetClipPath;
       private Paint sheetContourPaint;
+      private Paint cardFillPaint;
 
-      private float getSheetTopRadius () {
-        return Math.min(Screen.dp(GlassStyle.RADIUS_DP), Math.max(0f, headerTranslationY - HeaderView.getTopOffset()));
+      private boolean computeCardGeometry (float floating) {
+        int w = getMeasuredWidth(), h = getMeasuredHeight();
+        float side = Screen.dp(GlassStyle.SIDE_DP) * floating;
+        float top = getFloatingSheetTop();
+        int sysBottom = Settings.instance().useEdgeToEdge() ? context().getRootView().getSystemInsetsWithoutIme().bottom : 0;
+        float bottom = floating > 0f ? Math.max(top, h - sysBottom - getBottomCardMargin() * floating) : h;
+        if (w <= side * 2f || bottom <= top) {
+          return false;
+        }
+        cardRect.set(side, top, w - side, bottom);
+        float topR = Math.min(Screen.dp(GlassStyle.RADIUS_DP), Math.max(0f, top - HeaderView.getTopOffset()));
+        float bottomR = Screen.dp(GlassStyle.RADIUS_DP) * floating;
+        cardRadii[0] = cardRadii[1] = cardRadii[2] = cardRadii[3] = topR;
+        cardRadii[4] = cardRadii[5] = cardRadii[6] = cardRadii[7] = bottomR;
+        return true;
       }
 
       @Override
       protected boolean drawChild (Canvas canvas, View child, long drawingTime) {
-        if (child == fixView || child == contentView || child == headerView) {
-          float topRadius = getSheetTopRadius();
-          if (topRadius > 0f && getMeasuredWidth() > 0 && getMeasuredHeight() > headerTranslationY) {
-            if (sheetClipPath == null) {
-              sheetClipPath = new Path();
+        float floating = getFloatingCardFactor();
+        if (child == fixView && floating > 0f) {
+          return true;
+        }
+        if (child == fixView || child == contentView || child == headerView || (floating > 0f && isFloatingSheetChild(child))) {
+          if (floating > 0f) {
+            if (computeCardGeometry(floating)) {
+              if (sheetClipPath == null) {
+                sheetClipPath = new Path();
+              }
+              sheetClipPath.reset();
+              sheetClipPath.addRoundRect(cardRect, cardRadii, Path.Direction.CW);
+              int save = canvas.save();
+              canvas.clipPath(sheetClipPath);
+              boolean result = super.drawChild(canvas, child, drawingTime);
+              canvas.restoreToCount(save);
+              return result;
             }
-            sheetClipPath.reset();
-            sheetClipPath.addRoundRect(0f, headerTranslationY, getMeasuredWidth(), getMeasuredHeight() + topRadius, topRadius, topRadius, Path.Direction.CW);
-            int save = canvas.save();
-            canvas.clipPath(sheetClipPath);
-            boolean result = super.drawChild(canvas, child, drawingTime);
-            canvas.restoreToCount(save);
-            return result;
+          } else {
+            float topRadius = Math.min(Screen.dp(GlassStyle.RADIUS_DP), Math.max(0f, headerTranslationY - HeaderView.getTopOffset()));
+            if (topRadius > 0f && getMeasuredWidth() > 0 && getMeasuredHeight() > headerTranslationY) {
+              if (sheetClipPath == null) {
+                sheetClipPath = new Path();
+              }
+              sheetClipPath.reset();
+              sheetClipPath.addRoundRect(0f, headerTranslationY, getMeasuredWidth(), getMeasuredHeight() + topRadius, topRadius, topRadius, Path.Direction.CW);
+              int save = canvas.save();
+              canvas.clipPath(sheetClipPath);
+              boolean result = super.drawChild(canvas, child, drawingTime);
+              canvas.restoreToCount(save);
+              return result;
+            }
           }
         }
         return super.drawChild(canvas, child, drawingTime);
@@ -140,8 +182,66 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
 
       @Override
       protected void dispatchDraw (Canvas canvas) {
+        float floating = getFloatingCardFactor();
+        boolean hasFloatingCard = floating > 0f && computeCardGeometry(floating);
+        if (hasFloatingCard) {
+          float topR = cardRadii[0], bottomR = cardRadii[4];
+          if (floating >= .999f && Math.abs(topR - bottomR) < 1f) {
+            cardSurface.drawGroup(canvas, cardRect, false);
+          } else {
+            if (cardFillPaint == null) {
+              cardFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+              cardFillPaint.setStyle(Paint.Style.FILL);
+            }
+            cardFillPaint.setColor(ColorUtils.fromToArgb(Theme.getColor(getBackgroundColorId()), ProfileCardBackground.fillingColor(), floating));
+            if (sheetClipPath == null) {
+              sheetClipPath = new Path();
+            }
+            sheetClipPath.reset();
+            sheetClipPath.addRoundRect(cardRect, cardRadii, Path.Direction.CW);
+            canvas.drawPath(sheetClipPath, cardFillPaint);
+          }
+        }
+
         super.dispatchDraw(canvas);
-        float topRadius = getSheetTopRadius();
+
+        if (hasFloatingCard) {
+          if (drawFloatingHeaderSeparator()) {
+            float divY = cardRect.top + getHeaderHeight();
+            if (divY > cardRect.top && divY < cardRect.bottom) {
+              if (cardFillPaint == null) {
+                cardFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+              }
+              cardFillPaint.setStyle(Paint.Style.FILL);
+              cardFillPaint.setColor(ColorUtils.alphaColor(floating * .10f, Theme.getColor(ColorId.glassText)));
+              float inset = Screen.dp(16f);
+              float divH = Math.max(1f, Screen.dp(.75f));
+              if (cardRect.right - inset > cardRect.left + inset) {
+                canvas.drawRect(cardRect.left + inset, divY, cardRect.right - inset, divY + divH, cardFillPaint);
+              }
+            }
+          }
+          float topR = cardRadii[0], bottomR = cardRadii[4];
+          if (floating >= .999f && Math.abs(topR - bottomR) < 1f) {
+            cardSurface.drawGroup(canvas, cardRect, true);
+          } else if (!Theme.isDark()) {
+            if (sheetContourPaint == null) {
+              sheetContourPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+              sheetContourPaint.setStyle(Paint.Style.STROKE);
+              sheetContourPaint.setStrokeWidth(Screen.dp(.75f));
+            }
+            sheetContourPaint.setColor(ColorUtils.alphaColor(floating * .09f, Theme.getColor(ColorId.glassText)));
+            if (sheetClipPath == null) {
+              sheetClipPath = new Path();
+            }
+            sheetClipPath.reset();
+            sheetClipPath.addRoundRect(cardRect, cardRadii, Path.Direction.CW);
+            canvas.drawPath(sheetClipPath, sheetContourPaint);
+          }
+          return;
+        }
+
+        float topRadius = Math.min(Screen.dp(GlassStyle.RADIUS_DP), Math.max(0f, headerTranslationY - HeaderView.getTopOffset()));
         if (topRadius > 0f && !Theme.isDark() && getMeasuredWidth() > 0 && getMeasuredHeight() > headerTranslationY) {
           if (sheetContourPaint == null) {
             sheetContourPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -244,6 +344,26 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
   }
 
 
+  protected float getFloatingCardFactor () {
+    return 0f;
+  }
+
+  protected int getBottomCardMargin () {
+    return 0;
+  }
+
+  protected boolean drawFloatingHeaderSeparator () {
+    return false;
+  }
+
+  protected boolean isFloatingSheetChild (View child) {
+    return false;
+  }
+
+  protected float getFloatingSheetTop () {
+    return headerTranslationY;
+  }
+
   protected int getBackgroundColorId () {
     return ColorId.background;
   }
@@ -274,7 +394,11 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
   protected float lastHeaderPosition;
 
   protected void checkHeaderPosition (RecyclerView recyclerView) {
-    lastHeaderPosition = Math.max(Views.getRecyclerFirstElementTop(recyclerView), 0) + HeaderView.getTopOffset();
+    int firstTop = Views.getRecyclerFirstElementTop(recyclerView);
+    if (recyclerView != null && recyclerView.getPaddingTop() > 0 && recyclerView.getLayoutManager() != null && recyclerView.getLayoutManager().findViewByPosition(0) != null) {
+      firstTop -= recyclerView.getPaddingTop();
+    }
+    lastHeaderPosition = Math.max(firstTop, 0) + HeaderView.getTopOffset();
     setHeaderPosition(lastHeaderPosition);
     /*
     View view = null;

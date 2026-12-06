@@ -65,7 +65,10 @@ import org.thunderdog.challegram.util.text.TextColorSet;
 import org.thunderdog.challegram.v.CustomRecyclerView;
 import org.thunderdog.challegram.widget.CustomTextView;
 import org.thunderdog.challegram.widget.EmojiLayout;
+import org.thunderdog.challegram.widget.GlassMenuStyle;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.PopupLayout;
+import org.thunderdog.challegram.widget.ProfileCardBackground;
 import org.thunderdog.challegram.widget.ViewPager;
 import org.thunderdog.challegram.widget.decoration.ItemDecorationFirstViewTop;
 import org.thunderdog.challegram.widget.emoji.EmojiLayoutRecyclerController;
@@ -204,7 +207,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
     headerView.initWithSingleController(this, false);
     headerView.getFilling().setShadowAlpha(0f);
     headerView.getBackButton().setIsReverse(true);
-    if (state.needShowReactionsPopupPicker) {
+    if (state.needShowReactionsPopupPicker || state.needShowMessageOptions) {
       headerView.setBackground(null);
     } else {
       ViewSupport.setThemedBackground(headerView, ColorId.background, this);
@@ -233,6 +236,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
       public void onThemeInvalidate (boolean isTempUpdate) {
         setHeaderBackgroundFactor(headerBackgroundFactor);
         getBackButton().setColor(Theme.getColor(ColorId.headerLightIcon));
+        setCardFillColor(currentHeaderCardFillColor());
         super.onThemeInvalidate(isTempUpdate);
       }
     };
@@ -284,25 +288,34 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
 
         @Override
         protected void dispatchDraw (Canvas canvas) {
+          float floating = getFloatingCardFactor();
           float top = getPickerTop();
           float bottom = getPickerBottom();
           if (bottom <= top) return;
 
-          float topRadius = Math.min(Screen.dp(org.thunderdog.challegram.widget.GlassStyle.RADIUS_DP), Math.max(0f, top - HeaderView.getTopOffset()));
+          float topRadius = Math.min(Screen.dp(GlassStyle.RADIUS_DP), Math.max(0f, top - HeaderView.getTopOffset()));
           canvas.save();
-          if (topRadius > 0f && getMeasuredWidth() > 0) {
-            if (pickerClipPath == null) {
-              pickerClipPath = new android.graphics.Path();
+          if (floating <= 0f) {
+            if (topRadius > 0f && getMeasuredWidth() > 0) {
+              if (pickerClipPath == null) {
+                pickerClipPath = new android.graphics.Path();
+              }
+              pickerClipPath.reset();
+              pickerClipPath.addRoundRect(0f, top, getMeasuredWidth(), bottom + topRadius, topRadius, topRadius, android.graphics.Path.Direction.CW);
+              canvas.clipPath(pickerClipPath);
+            } else {
+              canvas.clipRect(0, top, getMeasuredWidth(), bottom);
             }
-            pickerClipPath.reset();
-            pickerClipPath.addRoundRect(0f, top, getMeasuredWidth(), bottom + topRadius, topRadius, topRadius, android.graphics.Path.Direction.CW);
-            canvas.clipPath(pickerClipPath);
+            canvas.drawRect(0, top, getMeasuredWidth(), bottom, Paints.fillingPaint(Theme.backgroundColor()));
+          } else if (floating < .999f) {
+            canvas.clipRect(0, top, getMeasuredWidth(), bottom);
+            int blended = ColorUtils.blendARGB(Theme.backgroundColor(), ProfileCardBackground.fillingColor(), floating);
+            canvas.drawRect(0, top, getMeasuredWidth(), bottom, Paints.fillingPaint(blended));
           } else {
             canvas.clipRect(0, top, getMeasuredWidth(), bottom);
           }
-          canvas.drawRect(0, top, getMeasuredWidth(), bottom, Paints.fillingPaint(Theme.backgroundColor()));
           super.dispatchDraw(canvas);
-          if (topRadius > 0f && !Theme.isDark() && getMeasuredWidth() > 0) {
+          if (floating <= 0f && topRadius > 0f && !Theme.isDark() && getMeasuredWidth() > 0) {
             if (pickerContourPaint == null) {
               pickerContourPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
               pickerContourPaint.setStyle(android.graphics.Paint.Style.STROKE);
@@ -319,7 +332,93 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
       vg.addView(reactionsPickerWrapper, 2, FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
       reactionsPickerWrapper.addView(createReactionsPopupPicker());
     }
+    updateFloatingLayout();
     return vg;
+  }
+
+  private int appliedFloatingSideMargin = -1;
+  private float lastFloatingFactor = -1f;
+
+  private int currentHeaderCardFillColor () {
+    float floating = getFloatingCardFactor();
+    if (floating <= 0f) {
+      return 0;
+    }
+    return floating >= .999f
+      ? ProfileCardBackground.fillingColor()
+      : ColorUtils.blendARGB(Theme.backgroundColor(), ProfileCardBackground.fillingColor(), floating);
+  }
+
+  private void setSideMargins (View view, int sideMargin) {
+    if (view == null || !(view.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) {
+      return;
+    }
+    ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+    if (lp.leftMargin != sideMargin || lp.rightMargin != sideMargin) {
+      lp.leftMargin = sideMargin;
+      lp.rightMargin = sideMargin;
+      view.requestLayout();
+    }
+  }
+
+  private void updateFloatingLayout () {
+    float floating = getFloatingCardFactor();
+    int sideMargin = state.needShowMessageOptions ? Math.round(Screen.dp(GlassStyle.SIDE_DP) * floating) : 0;
+    if (appliedFloatingSideMargin != sideMargin) {
+      appliedFloatingSideMargin = sideMargin;
+      setSideMargins(contentView, sideMargin);
+      setSideMargins(headerView, sideMargin);
+      setSideMargins(reactionsPickerWrapper, sideMargin);
+    }
+    if (fixView != null) {
+      int desiredVis = (floating > 0f || (reactionsPickerVisibility != null && reactionsPickerVisibility.getValue())) ? View.GONE : View.VISIBLE;
+      if (fixView.getVisibility() != desiredVis) {
+        fixView.setVisibility(desiredVis);
+      }
+    }
+    if (headerCell != null) {
+      headerCell.setCardFillColor(currentHeaderCardFillColor());
+    }
+    if (Math.abs(floating - lastFloatingFactor) > .001f) {
+      lastFloatingFactor = floating;
+      if (wrapView != null) {
+        wrapView.invalidate();
+      }
+      if (reactionsPickerWrapper != null) {
+        reactionsPickerWrapper.invalidate();
+      }
+    }
+  }
+
+  @Override
+  protected float getFloatingCardFactor () {
+    if (!state.needShowMessageOptions) {
+      return 0f;
+    }
+    float page0 = currentMediaPosition == 0 ? Math.max(0f, 1f - currentPositionOffset) : 0f;
+    float pickerClosed = reactionsPickerVisibility != null ? Math.max(0f, 1f - reactionsPickerVisibility.getFloatValue()) : 1f;
+    float topClearance = MathUtils.clamp((headerTranslationY - HeaderView.getTopOffset() - Screen.dp(12f)) / Screen.dp(24f));
+    return page0 * pickerClosed * topClearance;
+  }
+
+  @Override
+  protected int getBottomCardMargin () {
+    return state.needShowMessageOptions ? Screen.dp(GlassStyle.SIDE_DP) : 0;
+  }
+
+  @Override
+  protected boolean drawFloatingHeaderSeparator () {
+    return state.needShowMessageOptions;
+  }
+
+  @Override
+  protected boolean isFloatingSheetChild (View child) {
+    return child == reactionsPickerWrapper;
+  }
+
+  @Override
+  protected float getFloatingSheetTop () {
+    return Math.min(headerTranslationY, getPickerTop());
   }
 
   private void invalidatePickerWrapper () {
@@ -333,6 +432,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
   protected void setHeaderPosition (float y) {
     super.setHeaderPosition(y);
     checkReactionPickerPosition();
+    updateFloatingLayout();
   }
 
   @Override
@@ -407,6 +507,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
       invalidatePickerWrapper();
     }
 
+    updateFloatingLayout();
     super.onPageScrolled(position, positionOffset, positionOffsetPixels);
   }
 
@@ -450,10 +551,11 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
   private int cachedHintHeight, cachedHintAvailWidth;
 
   private int getOptionItemsHeight () {
-    int optionItemsHeight = state.options.items != null ? Screen.dp(50f) * state.options.items.length + Screen.dp(org.thunderdog.challegram.widget.GlassMenuStyle.PADDING_DP) : 0;
+    int padV = Screen.dp(GlassMenuStyle.PADDING_DP);
+    int optionItemsHeight = state.options.items != null ? padV * 2 + Screen.dp(50f) * state.options.items.length : 0;
     int hintHeight;
     if (!StringUtils.isEmpty(state.options.info)) {
-      int availWidth = Screen.currentWidth() - Screen.dp(18f) * 2; // FIXME: rely on parent view width
+      int availWidth = Screen.currentWidth() - Screen.dp(GlassStyle.SIDE_DP) * 2 - Screen.dp(18f) * 2; // FIXME: rely on parent view width
       if (cachedHint != null && cachedHintAvailWidth == availWidth && cachedHint.equals(state.options.info)) {
         hintHeight = cachedHintHeight;
       } else {
@@ -482,7 +584,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
       return (getTargetHeight()
         - (Screen.dp(54) + HeaderView.getTopOffset())
         - getOptionItemsHeight()
-        - Screen.dp(1)
+        - Screen.dp(GlassStyle.SIDE_DP)
         - (Settings.instance().useEdgeToEdge() ? context().getRootView().getSystemInsetsWithoutIme().bottom : 0)
       );
     } else {
@@ -619,6 +721,12 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
     super.onThemeColorsChanged(areTemp, state);
     if (headerView != null) {
       headerView.resetColors(this, null);
+    }
+    if (headerCell != null) {
+      headerCell.setCardFillColor(currentHeaderCardFillColor());
+    }
+    if (wrapView != null) {
+      wrapView.invalidate();
     }
   }
 
@@ -888,7 +996,19 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
 
   @Override
   public boolean shouldTouchOutside (float x, float y) {
-    return headerView != null && y < getPickerTop() - HeaderView.getSize(true);
+    if (headerView == null) {
+      return false;
+    }
+    float floating = getFloatingCardFactor();
+    if (floating > 0f && wrapView != null && wrapView.getMeasuredWidth() > 0) {
+      float side = Screen.dp(GlassStyle.SIDE_DP) * floating;
+      int sysBottom = Settings.instance().useEdgeToEdge() ? context().getRootView().getSystemInsetsWithoutIme().bottom : 0;
+      float bottom = wrapView.getMeasuredHeight() - sysBottom - getBottomCardMargin() * floating;
+      if (x < side || x > wrapView.getMeasuredWidth() - side || y > bottom) {
+        return true;
+      }
+    }
+    return y < getPickerTop() - HeaderView.getSize(true);
   }
 
   @Override
@@ -915,6 +1035,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
       reactionsPickerBottomHeaderView.setAlpha(alpha);
       reactionsPickerBottomHeaderView.setVisibility(alpha > 0f ? View.VISIBLE: View.GONE);
       checkReactionPickerPosition();
+      updateFloatingLayout();
     }
 
     if (reactionsPickerBottomHeaderView != null) {
@@ -998,9 +1119,13 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
   }
 
   public static float getReactionsPickerRightHiddenWidth (State state) {
+    return getReactionsPickerRightHiddenWidth(state, Screen.currentWidth());
+  }
+
+  public static float getReactionsPickerRightHiddenWidth (State state, int containerWidth) {
     int buttonsWidth = state.getRightViewsWidth();
 
-    int emojiPickerWidthWithoutPadding = Screen.currentWidth() - Screen.dp(ReactionsPickerController.RECYCLER_VIEW_LEFT_RIGHT_PADDING * 2);
+    int emojiPickerWidthWithoutPadding = containerWidth - Screen.dp(ReactionsPickerController.RECYCLER_VIEW_LEFT_RIGHT_PADDING * 2);
     int emojiPickerSpanCount = EmojiLayoutRecyclerController.calculateSpanCount(emojiPickerWidthWithoutPadding, 9, Screen.dp(38));
     float emojiPickerItemSize = (float) emojiPickerWidthWithoutPadding / emojiPickerSpanCount;
     return (float) Math.ceil(((float) buttonsWidth - Screen.dp(12)) / emojiPickerItemSize)

@@ -134,15 +134,19 @@ This is the reference for new and existing floating UI. Shared implementation:
   option rows with `6dp` horizontal margins, `44dp` footer pills, and `20dp`
   concentric `48dp` commit buttons in `ColumnDataPicker`), and aligned `ProfileCardBackground`
   and aligned `ProfileCardBackground` list rows inside expandable settings sheets.
-  Draggable bottom sheets (`BottomSheetViewController` including message
-  options/reactions sheets, plus `StickerSetWrap` pack sheets) round their top
-  edge up to `26dp` when floating below `HeaderView.getTopOffset()`, stroke the
-  light-theme `0.75dp` (`9% glassText`) top contour, and transition smoothly to `0dp`
-  at the full-height top offset; message options rows use `50dp` height, `6dp`
-  horizontal margins, `12dp` inner horizontal padding (`18dp` visual start), and
-  `16dp` `GlassMenuStyle` feedback pills, while `StickerSetWrap` replaces legacy
-  footer/top shadows with a `16dp`-inset separator and a `44dp` `GlassMenuStyle`
-  footer pill. Header-anchored filter/toggle popups on glass screens attach the
+  Draggable bottom sheets (`BottomSheetViewController` and `StickerSetWrap`)
+  round their top edge up to `26dp` when floating below `HeaderView.getTopOffset()`,
+  stroke the light-theme `0.75dp` (`9% glassText`) top contour, and transition
+  smoothly to `0dp` at the full-height top offset. On the message-options page
+  (`MessageOptionsPagerController` with message options shown), the sheet floats in
+  that same `SettingsCardSurface` card (`8dp` side and bottom margins above system
+  navigation insets, `26dp` rounded corners all around, `ProfileCardBackground`
+  filling, `16dp`-inset `0.75dp` divider below the reactions strip, `6dp` vertical
+  list padding, `50dp` option rows with `6dp` horizontal margins, `12dp` inner
+  padding, and `16dp` `GlassMenuStyle` feedback pills), smoothly widening to
+  edge-to-edge when swiping to viewers/reactions tabs or expanding the emoji
+  reaction picker; `StickerSetWrap` replaces legacy footer/top shadows with a
+  `16dp`-inset separator and a `44dp` `GlassMenuStyle` footer pill. Header-anchored filter/toggle popups on glass screens attach the
   same floating glass surface, dismiss outside touches on `ACTION_UP` past touch
   slop rather than `ACTION_DOWN`, and lock system predictive-back gestures that begin
   while an overlay window is open so one swipe dismisses only the overlay.
