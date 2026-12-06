@@ -17,6 +17,10 @@ public final class GlassMenuStyle {
   public static final float PADDING_DP = 6f, RADIUS_DP = 26f, GAP_DP = 8f;
   private GlassMenuStyle () { }
 
+  public static int bottomMargin () {
+    return Math.max(0, Screen.dp(GlassStyle.FLOATING_MENU_BOTTOM_DP) - 2);
+  }
+
   public static Drawable rowBackground (boolean selected) {
     return rowBackground(selected, null);
   }

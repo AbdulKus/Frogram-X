@@ -67,9 +67,15 @@
   <string name="FrogramGifSaveFailed">Could not save these GIFs.</string>
   <string name="FrogramGifRemoveFailed">Could not remove this GIF.</string>
   <item name="btn_frogramGifArchive" type="id" />
+  <item name="btn_frogramGifRestoreFromNotes" type="id" />
   <item name="msg_sendAsFile" type="id" />
   <string name="FrogramGifArchive">Back up current GIFs locally</string>
-  <string name="FrogramGifArchived">GIFs added to this device: %1$d. Automatic backup enabled.</string>
+  <string name="FrogramGifRestoreFromNotes">Restore from Saved Messages</string>
+  <string name="FrogramGifArchived">GIFs added to this device: %1$d. Auto-backup to Saved Messages enabled.</string>
+  <string name="FrogramGifSavedToNotes">GIF backup saved to Saved Messages (%1$d items).</string>
+  <string name="FrogramGifNotesNotFound">No GIF backup found in Saved Messages.</string>
+  <string name="FrogramGifNoteCaption">%1$s\nSaved GIFs database (%2$d items). Do not delete this message.\nTap the file to download and restore your library.</string>
+  <string name="FrogramGifNoteCaptionPart">%1$s\nSaved GIFs database (%2$d items, part %3$d of %4$d). Do not delete this message.\nTap the file to restore this part or restore all parts in Settings → Saved GIFs.</string>
   <string name="FrogramSendAsFileEnabled">Send as a file</string>
   <string name="FrogramSendAsFileHint">Text will be sent as a file</string>
   <string name="FrogramSendAsFileFailed">Could not create the text file</string>

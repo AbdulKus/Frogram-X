@@ -403,7 +403,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
 
   @Override
   protected int getBottomCardMargin () {
-    return state.needShowMessageOptions ? Screen.dp(GlassStyle.SIDE_DP) : 0;
+    return state.needShowMessageOptions ? GlassMenuStyle.bottomMargin() : 0;
   }
 
   @Override
@@ -419,6 +419,11 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
   @Override
   protected float getFloatingSheetTop () {
     return Math.min(headerTranslationY, getPickerTop());
+  }
+
+  @Override
+  protected boolean shouldDrawDefaultTopContour () {
+    return reactionsPickerWrapper == null;
   }
 
   private void invalidatePickerWrapper () {
@@ -584,7 +589,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
       return (getTargetHeight()
         - (Screen.dp(54) + HeaderView.getTopOffset())
         - getOptionItemsHeight()
-        - Screen.dp(GlassStyle.SIDE_DP)
+        - GlassMenuStyle.bottomMargin()
         - (Settings.instance().useEdgeToEdge() ? context().getRootView().getSystemInsetsWithoutIme().bottom : 0)
       );
     } else {
@@ -1090,7 +1095,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
   private int lastReactionPickerOffsetReal;
 
   private int getReactionPickerOffsetTopReal () {
-    int offset = Math.max(0, getContentOffset() - HeaderView.getSize(false) - EmojiLayout.getHeaderPadding() + ((getHeaderHeight() - reactionsPickerController.getItemHeight()) / 2));
+    int offset = Math.max(0, getContentOffset() - HeaderView.getSize(false) + ((getHeaderHeight() - reactionsPickerController.getItemHeight()) / 2));
     if (offset != lastReactionPickerOffsetReal) {
       lastReactionPickerOffsetReal = offset;
       if (reactionsPickerRecyclerView != null) {

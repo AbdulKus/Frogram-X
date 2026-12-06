@@ -2022,7 +2022,7 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
             return;
           }
           int top = cardTop >= 0 ? Math.min(cardTop, h) : 0;
-          outline.setRoundRect(0, top, w, h, Screen.dp(GlassStyle.RADIUS_DP));
+          outline.setRoundRect(0, top, w, h, Screen.dp(GlassStyle.FLOATING_MENU_RADIUS_DP));
         }
       });
       setClipToOutline(true);
@@ -2031,7 +2031,8 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
     @Override
     public void onApplyMarginInsets (View child, LayoutParams params, Rect legacyInsets, Rect insets, Rect insetsWithoutIme) {
       int side = Screen.dp(GlassStyle.SIDE_DP);
-      Views.setMargins(params, insets.left + side, 0, insets.right + side, side + insetsWithoutIme.bottom);
+      int bottom = GlassMenuStyle.bottomMargin();
+      Views.setMargins(params, insets.left + side, 0, insets.right + side, bottom + insetsWithoutIme.bottom);
       setBottomInset(insetsWithoutIme.bottom);
     }
 
@@ -2081,7 +2082,7 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
       int top = cardTop >= 0 ? cardTop : computeCardTop();
       if (w > 0 && h > top) {
         cardRect.set(0, top, w, h);
-        cardSurface.drawGroup(canvas, cardRect, false);
+        cardSurface.drawGroup(canvas, cardRect, false, null, GlassStyle.FLOATING_MENU_RADIUS_DP);
       }
       super.onDraw(canvas);
     }
@@ -2094,7 +2095,7 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
       int top = cardTop >= 0 ? cardTop : computeCardTop();
       if (w > 0 && h > top) {
         cardRect.set(0, top, w, h);
-        cardSurface.drawGroup(canvas, cardRect, true);
+        cardSurface.drawGroup(canvas, cardRect, true, null, GlassStyle.FLOATING_MENU_RADIUS_DP);
       }
     }
 
@@ -2140,10 +2141,11 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
     }
 
     final int cardSide = Screen.dp(GlassStyle.SIDE_DP);
+    final int cardBottom = GlassMenuStyle.bottomMargin();
     final int cardPadV = Screen.dp(GlassMenuStyle.PADDING_DP);
     final SettingsWrapLayout settingsLayout = new SettingsWrapLayout(context);
     FrameLayoutFix.LayoutParams wrapLayoutParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-    Views.setMargins(wrapLayoutParams, cardSide, 0, cardSide, cardSide + extraBottomInsetWithoutIme);
+    Views.setMargins(wrapLayoutParams, cardSide, 0, cardSide, cardBottom + extraBottomInsetWithoutIme);
     settingsLayout.setLayoutParams(wrapLayoutParams);
     addThemeInvalidateListener(settingsLayout);
 
@@ -2196,7 +2198,7 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
 
           if (position == 0) {
             int contentHeight = settings.adapter.measureHeight(-1);
-            int controlsHeight = cardSide + context.getRootView().getSystemInsetsWithoutIme().bottom + (b.disableFooter ? cardPadV * 2 : cardPadV + Screen.dp(SettingsWrapLayout.FOOTER_HEIGHT_DP));
+            int controlsHeight = cardBottom + context.getRootView().getSystemInsetsWithoutIme().bottom + (b.disableFooter ? cardPadV * 2 : cardPadV + Screen.dp(SettingsWrapLayout.FOOTER_HEIGHT_DP));
             outRect.top = Math.max((Screen.currentHeight() - controlsHeight) / 2, Screen.currentHeight() - contentHeight - controlsHeight);
           } else {
             outRect.top = 0;
@@ -2730,9 +2732,10 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
 
     optionsWrap.setInfo(this, tdlib(), options.info, false, options.maxLineCount);
     final int cardSide = OptionsLayout.sideMargin();
+    final int cardBottom = OptionsLayout.bottomMargin();
     final int cardPadV = OptionsLayout.cardVerticalPadding();
     FrameLayoutFix.LayoutParams optionsParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-    Views.setMargins(optionsParams, cardSide, 0, cardSide, extraBottomInsetWithoutIme + cardSide);
+    Views.setMargins(optionsParams, cardSide, 0, cardSide, extraBottomInsetWithoutIme + cardBottom);
     optionsWrap.setLayoutParams(optionsParams);
 
     // Item generation
@@ -2810,9 +2813,10 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
     OptionsLayout optionsWrap = new OptionsLayout(context(), this, forcedTheme);
     optionsWrap.setInfo(this, tdlib(), title, isTitle, maxLineCount);
     final int cardSide = OptionsLayout.sideMargin();
+    final int cardBottom = OptionsLayout.bottomMargin();
     final int cardPadV = OptionsLayout.cardVerticalPadding();
     FrameLayoutFix.LayoutParams optionsParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-    Views.setMargins(optionsParams, cardSide, 0, cardSide, extraBottomInsetWithoutIme + cardSide);
+    Views.setMargins(optionsParams, cardSide, 0, cardSide, extraBottomInsetWithoutIme + cardBottom);
     optionsWrap.setLayoutParams(optionsParams);
     totalHeight += cardPadV * 2 + optionsWrap.getTextHeight();
 

@@ -15,6 +15,9 @@
 package org.thunderdog.challegram.ui;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Outline;
+import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Message;
 import android.text.InputType;
@@ -27,6 +30,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.inputmethod.EditorInfo;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
@@ -386,28 +390,61 @@ public class PasswordController extends ViewController<PasswordController.Args> 
   protected View onCreateView (Context context) {
     final FrameLayoutFix contentView = new FrameLayoutFix(context);
     ViewSupport.setThemedBackground(contentView, ColorId.background, this);
+    contentView.setClipChildren(false);
+    contentView.setClipToPadding(false);
 
     final int topMargin = Math.max(Screen.dp(GlassStyle.PAGE_CLEARANCE_DP), (Screen.smallestActualSide() - HeaderView.getSize(false) - Screen.dp(175f)) / 2);
 
     FrameLayoutFix.LayoutParams params;
 
-    android.widget.LinearLayout formWrap = new android.widget.LinearLayout(context);
+    final android.widget.LinearLayout card = new android.widget.LinearLayout(context);
+    android.widget.LinearLayout formWrap = new android.widget.LinearLayout(context) {
+      private final SettingsCardSurface cardSurface = new SettingsCardSurface();
+      private final RectF cardRect = new RectF();
+
+      @Override
+      protected void onDraw (Canvas canvas) {
+        if (card.getWidth() > 0 && card.getHeight() > 0) {
+          cardRect.set(card.getLeft(), card.getTop(), card.getRight(), card.getBottom());
+          cardSurface.drawGroup(canvas, cardRect, false);
+        }
+        super.onDraw(canvas);
+      }
+
+      @Override
+      protected void dispatchDraw (Canvas canvas) {
+        super.dispatchDraw(canvas);
+        if (card.getWidth() > 0 && card.getHeight() > 0) {
+          cardRect.set(card.getLeft(), card.getTop(), card.getRight(), card.getBottom());
+          cardSurface.drawGroup(canvas, cardRect, true);
+        }
+      }
+    };
     formWrap.setOrientation(android.widget.LinearLayout.VERTICAL);
+    formWrap.setWillNotDraw(false);
+    formWrap.setClipChildren(false);
+    formWrap.setClipToPadding(false);
+    addThemeInvalidateListener(formWrap);
     params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP);
     params.topMargin = topMargin;
     formWrap.setLayoutParams(params);
 
-    android.widget.LinearLayout card = new android.widget.LinearLayout(context);
     card.setOrientation(android.widget.LinearLayout.VERTICAL);
-    card.setBackground(SettingsCardSurface.newCardDrawable());
-    addThemeInvalidateListener(card);
+    card.setOutlineProvider(new ViewOutlineProvider() {
+      @Override
+      public void getOutline (View view, Outline outline) {
+        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Screen.dp(GlassStyle.RADIUS_DP));
+      }
+    });
+    card.setClipToOutline(true);
     int side = Screen.dp(GlassStyle.SIDE_DP);
     android.widget.LinearLayout.LayoutParams cardParams = new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     cardParams.leftMargin = cardParams.rightMargin = side;
-    card.setPadding(Screen.dp(16f), Screen.dp(8f), Screen.dp(16f), Screen.dp(14f));
+    card.setPadding(Screen.dp(18f), Screen.dp(8f), Screen.dp(18f), Screen.dp(12f));
     card.setLayoutParams(cardParams);
 
     editText = new MaterialEditTextGroup(context, tdlib);
+    editText.setCompactCardStyle();
     editText.getEditText().setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_DONE);
     editText.addThemeListeners(this);
     editText.setDoneListener(this);

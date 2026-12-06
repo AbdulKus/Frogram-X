@@ -1937,13 +1937,9 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       @Override
       protected void onSliderValueChanged (ListItem item, SliderWrapView view, int value, int oldValue) {
         if (item.getId() == R.id.btn_slowMode) {
-          slowModeDescItem.setString(getSlowModeDescription(TdConstants.SLOW_MODE_OPTIONS[value]));
-          baseAdapter.updateValuedSetting(slowModeDescItem);
           onItemsHeightProbablyChanged();
           checkDoneButton();
         } else if (item.getId() == R.id.btn_chatTtl) {
-          ttlDescItem.setString(getTtlDescription(TdConstants.CHAT_TTL_OPTIONS[value], isChannel()));
-          baseAdapter.updateValuedSetting(ttlDescItem);
           onItemsHeightProbablyChanged();
           checkDoneButton();
         }
@@ -4164,10 +4160,10 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     }
   }
 
-  private ListItem slowModeItem, slowModeDescItem;
+  private ListItem slowModeItem;
   private ListItem aggressiveAntiSpamItem, hideMembersItem,
     toggleJoinByRequestItem, toggleHasProtectionItem, toggleSignMessagesItem, toggleShowAuthorsItem;
-  private ListItem ttlItem, ttlDescItem;
+  private ListItem ttlItem;
 
   private void buildEditCells () {
     ArrayList<ListItem> items = new ArrayList<>();
@@ -4382,7 +4378,6 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       }
       items.add(slowModeItem = new ListItem(ListItem.TYPE_SLIDER, R.id.btn_slowMode).setSliderInfo(sliderValues, sliderValueIndex));
       items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
-      items.add(slowModeDescItem = new ListItem(ListItem.TYPE_DESCRIPTION, R.id.btn_slowModeDescription, 0, getSlowModeDescription(slowModeValue), false));
     }
 
     if (tdlib.canDeleteMessages(chat.id) && !ChatId.isSecret(chat.id)) {
@@ -4408,7 +4403,6 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       }
       items.add(ttlItem = new ListItem(ListItem.TYPE_SLIDER, R.id.btn_chatTtl).setSliderInfo(sliderValues, sliderValueIndex));
       items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
-      items.add(ttlDescItem = new ListItem(ListItem.TYPE_DESCRIPTION, R.id.btn_chatTtlDescription, 0, getTtlDescription(ttlValue, isChannel), false));
     }
 
     if (mode != Mode.EDIT_BOT_USER) {
@@ -4479,26 +4473,6 @@ public class ProfileController extends ViewController<ProfileController.Args> im
         }
       }
     });
-  }
-
-  private static CharSequence getSlowModeDescription (int seconds) {
-    if (seconds == 0) {
-      return Lang.getString(R.string.SlowModeDisabled);
-    } else if (TimeUnit.SECONDS.toHours(seconds) > 0) {
-      return Lang.pluralBold(R.string.SlowModeHours, TimeUnit.SECONDS.toHours(seconds));
-    } else if (TimeUnit.SECONDS.toMinutes(seconds) > 0) {
-      return Lang.pluralBold(R.string.SlowModeMinutes, TimeUnit.SECONDS.toMinutes(seconds));
-    } else {
-      return Lang.pluralBold(R.string.SlowModeSeconds, seconds);
-    }
-  }
-
-  private static CharSequence getTtlDescription (int seconds, boolean isChannel) {
-    if (seconds == 0) {
-      return Lang.getString(isChannel ? R.string.ChannelTtlDisabled : R.string.ChatTtlDisabled);
-    } else {
-      return Lang.getStringBold(isChannel ? R.string.ChannelTtlEnabled : R.string.ChatTtlEnabled, Lang.getDuration(seconds));
-    }
   }
 
   private void processEditContentChanged (TdApi.Supergroup updatedSupergroup) {

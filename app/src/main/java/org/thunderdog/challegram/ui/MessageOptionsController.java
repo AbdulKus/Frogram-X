@@ -94,7 +94,7 @@ public class MessageOptionsController extends BottomSheetViewController.BottomSh
   private void applyRecyclerPadding () {
     if (getRecyclerView() != null) {
       int padV = Screen.dp(GlassMenuStyle.PADDING_DP);
-      int cardBottom = Screen.dp(GlassStyle.SIDE_DP);
+      int cardBottom = GlassMenuStyle.bottomMargin();
       getRecyclerView().setPadding(0, padV, 0, extraBottomInset + cardBottom + padV);
     }
   }

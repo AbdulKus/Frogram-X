@@ -60,7 +60,8 @@ public final class TrendingPackCards extends RecyclerView.ItemDecoration {
     View first = parent.getLayoutManager().findViewByPosition(range[0]);
     View last = parent.getLayoutManager().findViewByPosition(range[1]);
     float radius = Screen.dp(GlassStyle.RADIUS_DP);
-    bounds.set(parent.getPaddingLeft(), first != null ? first.getY() : -radius,
+    float hiddenTop = -Math.max(radius, org.thunderdog.challegram.navigation.GlassPageContent.extraLayoutSpace(parent) + radius);
+    bounds.set(parent.getPaddingLeft(), first != null ? first.getY() : hiddenTop,
       parent.getWidth() - parent.getPaddingRight(), last != null ? last.getY() + last.getHeight() : parent.getHeight() + radius);
   }
 

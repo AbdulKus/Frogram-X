@@ -49,17 +49,22 @@ public final class SettingsCardSurface {
   }
 
   public void drawGroup (Canvas canvas, RectF group, boolean foreground, @Nullable ThemeDelegate forcedTheme) {
+    drawGroup(canvas, group, foreground, forcedTheme, GlassStyle.RADIUS_DP);
+  }
+
+  public void drawGroup (Canvas canvas, RectF group, boolean foreground, @Nullable ThemeDelegate forcedTheme, float radiusDp) {
     boolean dark = forcedTheme != null ? forcedTheme.isDark() : Theme.isDark();
     if (dark && foreground) return;
     bounds.set(group);
     if (!canvas.isHardwareAccelerated() && canvas.quickReject(bounds, Canvas.EdgeType.AA)) return;
+    float radius = Screen.dp(radiusDp);
     if (dark) {
       paint.clearShadowLayer();
       paint.setStyle(Paint.Style.FILL);
       paint.setColor(fillingColor(forcedTheme, true));
-      canvas.drawRoundRect(bounds, Screen.dp(GlassStyle.RADIUS_DP), Screen.dp(GlassStyle.RADIUS_DP), paint);
+      canvas.drawRoundRect(bounds, radius, radius, paint);
     } else {
-      paintSurface(canvas, 1f, foreground, Screen.dp(GlassStyle.RADIUS_DP), forcedTheme);
+      paintSurface(canvas, 1f, foreground, radius, forcedTheme);
     }
   }
 
@@ -159,6 +164,11 @@ public final class SettingsCardSurface {
 
   /** Rounded card background respecting an optional forced popup theme. */
   public static Drawable newCardDrawable (@Nullable ThemeDelegate forcedTheme) {
+    return newCardDrawable(forcedTheme, GlassStyle.RADIUS_DP);
+  }
+
+  /** Rounded card background with a custom corner radius. */
+  public static Drawable newCardDrawable (@Nullable ThemeDelegate forcedTheme, float radiusDp) {
     return new Drawable() {
       private final SettingsCardSurface surface = new SettingsCardSurface();
       private final RectF rect = new RectF();
@@ -166,8 +176,8 @@ public final class SettingsCardSurface {
       @Override
       public void draw (@NonNull Canvas canvas) {
         rect.set(getBounds());
-        surface.drawGroup(canvas, rect, false, forcedTheme);
-        surface.drawGroup(canvas, rect, true, forcedTheme);
+        surface.drawGroup(canvas, rect, false, forcedTheme, radiusDp);
+        surface.drawGroup(canvas, rect, true, forcedTheme, radiusDp);
       }
 
       @Override public void setAlpha (int alpha) { }

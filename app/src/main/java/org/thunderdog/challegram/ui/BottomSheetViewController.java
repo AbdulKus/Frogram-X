@@ -134,8 +134,9 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
           return false;
         }
         cardRect.set(side, top, w - side, bottom);
-        float topR = Math.min(Screen.dp(GlassStyle.RADIUS_DP), Math.max(0f, top - HeaderView.getTopOffset()));
-        float bottomR = Screen.dp(GlassStyle.RADIUS_DP) * floating;
+        float maxRadius = Screen.dp(floating > 0f ? GlassStyle.FLOATING_MENU_RADIUS_DP : GlassStyle.RADIUS_DP);
+        float topR = Math.min(maxRadius, Math.max(0f, top - HeaderView.getTopOffset()));
+        float bottomR = Screen.dp(GlassStyle.FLOATING_MENU_RADIUS_DP) * floating;
         cardRadii[0] = cardRadii[1] = cardRadii[2] = cardRadii[3] = topR;
         cardRadii[4] = cardRadii[5] = cardRadii[6] = cardRadii[7] = bottomR;
         return true;
@@ -187,7 +188,7 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
         if (hasFloatingCard) {
           float topR = cardRadii[0], bottomR = cardRadii[4];
           if (floating >= .999f && Math.abs(topR - bottomR) < 1f) {
-            cardSurface.drawGroup(canvas, cardRect, false);
+            cardSurface.drawGroup(canvas, cardRect, false, null, GlassStyle.FLOATING_MENU_RADIUS_DP);
           } else {
             if (cardFillPaint == null) {
               cardFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -223,7 +224,7 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
           }
           float topR = cardRadii[0], bottomR = cardRadii[4];
           if (floating >= .999f && Math.abs(topR - bottomR) < 1f) {
-            cardSurface.drawGroup(canvas, cardRect, true);
+            cardSurface.drawGroup(canvas, cardRect, true, null, GlassStyle.FLOATING_MENU_RADIUS_DP);
           } else if (!Theme.isDark()) {
             if (sheetContourPaint == null) {
               sheetContourPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -242,7 +243,7 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
         }
 
         float topRadius = Math.min(Screen.dp(GlassStyle.RADIUS_DP), Math.max(0f, headerTranslationY - HeaderView.getTopOffset()));
-        if (topRadius > 0f && !Theme.isDark() && getMeasuredWidth() > 0 && getMeasuredHeight() > headerTranslationY) {
+        if (shouldDrawDefaultTopContour() && topRadius > 0f && !Theme.isDark() && getMeasuredWidth() > 0 && getMeasuredHeight() > headerTranslationY) {
           if (sheetContourPaint == null) {
             sheetContourPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             sheetContourPaint.setStyle(Paint.Style.STROKE);
@@ -362,6 +363,10 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
 
   protected float getFloatingSheetTop () {
     return headerTranslationY;
+  }
+
+  protected boolean shouldDrawDefaultTopContour () {
+    return true;
   }
 
   protected int getBackgroundColorId () {

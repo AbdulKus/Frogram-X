@@ -72,6 +72,10 @@ public class OptionsLayout extends LinearLayout implements Animated, RootFrameLa
     return Screen.dp(GlassStyle.SIDE_DP);
   }
 
+  public static int bottomMargin () {
+    return GlassMenuStyle.bottomMargin();
+  }
+
   public OptionsLayout (Context context, ViewController<?> parent, @Nullable ThemeDelegate forcedTheme) {
     super(context);
     this.parent = parent;
@@ -83,7 +87,7 @@ public class OptionsLayout extends LinearLayout implements Animated, RootFrameLa
     setOutlineProvider(new ViewOutlineProvider() {
       @Override
       public void getOutline (View view, Outline outline) {
-        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Screen.dp(GlassStyle.RADIUS_DP));
+        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Screen.dp(GlassStyle.FLOATING_MENU_RADIUS_DP));
       }
     });
     setClipToOutline(true);
@@ -103,7 +107,7 @@ public class OptionsLayout extends LinearLayout implements Animated, RootFrameLa
     textView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     addView(textView);
 
-    ViewUtils.setBackground(this, SettingsCardSurface.newCardDrawable(forcedTheme));
+    ViewUtils.setBackground(this, SettingsCardSurface.newCardDrawable(forcedTheme, GlassStyle.FLOATING_MENU_RADIUS_DP));
 
     if (forcedTheme != null) {
       textView.setForcedTheme(forcedTheme);
@@ -119,7 +123,7 @@ public class OptionsLayout extends LinearLayout implements Animated, RootFrameLa
   @Override
   public void onApplyMarginInsets (View child, FrameLayout.LayoutParams params, Rect legacyInsets, Rect insets, Rect insetsWithoutIme) {
     int side = sideMargin();
-    Views.setMargins(params, insets.left + side, 0, insets.right + side, insetsWithoutIme.bottom + side);
+    Views.setMargins(params, insets.left + side, 0, insets.right + side, insetsWithoutIme.bottom + bottomMargin());
   }
 
   @Override

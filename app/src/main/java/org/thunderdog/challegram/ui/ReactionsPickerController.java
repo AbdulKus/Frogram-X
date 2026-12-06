@@ -142,7 +142,7 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
     return recyclerView;
   }
 
-  public static final float RECYCLER_VIEW_LEFT_RIGHT_PADDING = 9.5f;
+  public static final float RECYCLER_VIEW_LEFT_RIGHT_PADDING = 12.5f;
   private static final float DEFAULT_STICKER_PADDING_DP = 5.5f;
 
   public CustomRecyclerView onCreateRecyclerView () {
@@ -179,6 +179,7 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
 
     CustomRecyclerView recyclerView = (CustomRecyclerView) reactionsController.getValue();
     recyclerView.setPadding(Screen.dp(RECYCLER_VIEW_LEFT_RIGHT_PADDING), 0, Screen.dp(RECYCLER_VIEW_LEFT_RIGHT_PADDING), 0);
+    reactionsController.checkSpanCount();
     return recyclerView;
   }
 

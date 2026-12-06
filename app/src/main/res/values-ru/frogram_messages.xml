@@ -61,7 +61,12 @@
   <string name="FrogramGifSaveFailed">Не удалось сохранить GIF.</string>
   <string name="FrogramGifRemoveFailed">Не удалось удалить GIF.</string>
   <string name="FrogramGifArchive">Сохранить текущие GIF в базу</string>
-  <string name="FrogramGifArchived">Добавлено в базу: %1$d. Автосохранение включено.</string>
+  <string name="FrogramGifRestoreFromNotes">Восстановить из Избранного</string>
+  <string name="FrogramGifArchived">Добавлено в базу: %1$d. Автосохранение в Избранное включено.</string>
+  <string name="FrogramGifSavedToNotes">База GIF сохранена в Избранное (%1$d шт.).</string>
+  <string name="FrogramGifNotesNotFound">Резервная копия GIF в Избранном не найдена.</string>
+  <string name="FrogramGifNoteCaption">%1$s\nЭто база сохранённых GIF (%2$d шт.). Не удаляйте это сообщение.\nНажмите на файл, чтобы выкачать и восстановить базу.</string>
+  <string name="FrogramGifNoteCaptionPart">%1$s\nЭто база сохранённых GIF (%2$d шт., часть %3$d из %4$d). Не удаляйте это сообщение.\nНажмите на файл, чтобы восстановить часть, или загрузите всю базу в «Настройках → Сохранённые GIF».</string>
   <string name="FrogramSendAsFileEnabled">Отправка файлом</string>
   <string name="FrogramSendAsFileHint">Текст будет отправлен файлом</string>
   <string name="FrogramSendAsFileFailed">Не удалось создать текстовый файл</string>

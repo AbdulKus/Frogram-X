@@ -170,6 +170,9 @@ public final class GlassPageContent extends FrameLayoutFix implements RootFrameL
         list.addOnChildAttachStateChangeListener(clips);
         for (int i = 0; i < list.getChildCount(); i++) clips.onChildViewAttachedToWindow(list.getChildAt(i));
       }
+      if (list instanceof org.thunderdog.challegram.v.CustomRecyclerView) {
+        ((org.thunderdog.challegram.v.CustomRecyclerView) list).setGlassOverlay(true);
+      }
       if (list.getClipChildren()) list.setClipChildren(false);
       if (list.getClipToPadding()) list.setClipToPadding(false);
       return true;

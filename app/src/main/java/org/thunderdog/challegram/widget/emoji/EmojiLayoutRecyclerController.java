@@ -119,6 +119,10 @@ public class EmojiLayoutRecyclerController extends ViewController<EmojiLayoutRec
     recyclerView = new CustomRecyclerView(context) {
       @Override
       protected void onMeasure (int widthSpec, int heightSpec) {
+        int widthSize = MeasureSpec.getSize(widthSpec);
+        if (widthSize > 0 && MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
+          checkWidth(widthSize);
+        }
         super.onMeasure(widthSpec, heightSpec);
         checkWidth(getMeasuredWidth());
       }

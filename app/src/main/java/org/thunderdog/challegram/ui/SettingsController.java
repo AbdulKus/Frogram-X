@@ -326,12 +326,15 @@ public class SettingsController extends ViewController<Void> implements
     showOptions(new Options.Builder()
       .info(Lang.getString(R.string.FrogramGifBackupHint))
       .item(new OptionItem(R.id.btn_frogramGifArchive, Lang.getString(R.string.FrogramGifArchive), OptionColor.NORMAL, R.drawable.baseline_check_circle_24))
+      .item(new OptionItem(R.id.btn_frogramGifRestoreFromNotes, Lang.getString(R.string.FrogramGifRestoreFromNotes), OptionColor.NORMAL, R.drawable.baseline_arrow_downward_24))
       .item(new OptionItem(R.id.btn_frogramGifExport, Lang.getString(R.string.FrogramGifExport), OptionColor.NORMAL, R.drawable.baseline_arrow_upward_24))
-      .item(new OptionItem(R.id.btn_frogramGifImport, Lang.getString(R.string.FrogramGifImport), OptionColor.NORMAL, R.drawable.baseline_file_download_24))
+      .item(new OptionItem(R.id.btn_frogramGifImport, Lang.getString(R.string.FrogramGifImport), OptionColor.NORMAL, R.drawable.baseline_arrow_downward_24))
       .cancelItem()
       .build(), (view, id) -> {
         if (id == R.id.btn_frogramGifArchive) {
           tdlib.ui().savedGifs().archiveCurrent();
+        } else if (id == R.id.btn_frogramGifRestoreFromNotes) {
+          tdlib.ui().savedGifs().restoreFromSavedMessages();
         } else if (id == R.id.btn_frogramGifExport || id == R.id.btn_frogramGifImport) {
           boolean export = id == R.id.btn_frogramGifExport;
           Intent intent = new Intent(export ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);

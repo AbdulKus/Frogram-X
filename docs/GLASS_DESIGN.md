@@ -126,26 +126,31 @@ This is the reference for new and existing floating UI. Shared implementation:
   profile groups. Chat/message lists keep their layouts.
 - Modal bottom option and settings sheets (`OptionsLayout`, `showSettings`,
   `ColumnDataPicker`) float in a shared `SettingsCardSurface` card (`8dp` side
-  and bottom margins above system navigation insets, `26dp` rounded outer contour
-  and `6dp` internal vertical padding, extending reveal/hide slide distance by the
-  card's bottom margin so it clears the viewport cleanly). Omit legacy top and
-  separator `ShadowView` bands and footer `filling` slabs in favour of `16dp`-inset
-  hairline dividers, `16dp` rounded `GlassMenuStyle` row/footer press pills (`50dp`
-  option rows with `6dp` horizontal margins, `44dp` footer pills, and `20dp`
-  concentric `48dp` commit buttons in `ColumnDataPicker`), and aligned `ProfileCardBackground`
-  and aligned `ProfileCardBackground` list rows inside expandable settings sheets.
+  margins, `10dp - 2px` bottom margin above system navigation insets so menus sit
+  at composer height without letting the `24dp` composer block peek underneath,
+  `24dp` rounded outer contour and `6dp` internal vertical padding, extending
+  reveal/hide slide distance by the card's bottom margin so it clears the
+  viewport cleanly). Omit legacy top and separator `ShadowView` bands and footer
+  `filling` slabs in favour of `16dp`-inset hairline dividers, `16dp` rounded
+  `GlassMenuStyle` row/footer press pills (`50dp` option rows with `6dp`
+  horizontal margins, `44dp` footer pills, and `20dp` concentric `48dp` commit
+  buttons in `ColumnDataPicker`), and aligned `ProfileCardBackground` list rows
+  inside expandable settings sheets.
   Draggable bottom sheets (`BottomSheetViewController` and `StickerSetWrap`)
   round their top edge up to `26dp` when floating below `HeaderView.getTopOffset()`,
   stroke the light-theme `0.75dp` (`9% glassText`) top contour, and transition
   smoothly to `0dp` at the full-height top offset. On the message-options page
   (`MessageOptionsPagerController` with message options shown), the sheet floats in
-  that same `SettingsCardSurface` card (`8dp` side and bottom margins above system
-  navigation insets, `26dp` rounded corners all around, `ProfileCardBackground`
-  filling, `16dp`-inset `0.75dp` divider below the reactions strip, `6dp` vertical
-  list padding, `50dp` option rows with `6dp` horizontal margins, `12dp` inner
-  padding, and `16dp` `GlassMenuStyle` feedback pills), smoothly widening to
-  edge-to-edge when swiping to viewers/reactions tabs or expanding the emoji
-  reaction picker; `StickerSetWrap` replaces legacy footer/top shadows with a
+  that same `SettingsCardSurface` card (`8dp` side margins, `10dp - 2px` bottom
+  margin above system navigation insets, `24dp` rounded corners all around,
+  `ProfileCardBackground` filling, `16dp`-inset `0.75dp` divider below the
+  reactions strip, `12.5dp` reaction row horizontal padding for aligned leftmost
+  reactions, `6dp` vertical list padding, `50dp` option rows with `6dp`
+  horizontal margins, `12dp` inner padding, and `16dp` `GlassMenuStyle` feedback
+  pills), smoothly widening to edge-to-edge when swiping to viewers/reactions
+  tabs or expanding the emoji reaction picker (whose window contour stays inside
+  `reactionsPickerWrapper` without drawing a mid-screen `headerTranslationY`
+  outline); `StickerSetWrap` replaces legacy footer/top shadows with a
   `16dp`-inset separator and a `44dp` `GlassMenuStyle` footer pill. Header-anchored filter/toggle popups on glass screens attach the
   same floating glass surface, dismiss outside touches on `ACTION_UP` past touch
   slop rather than `ACTION_DOWN`, and lock system predictive-back gestures that begin

@@ -939,6 +939,12 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
   @Override
   public boolean onClick (FileProgressComponent context, View view, TdApi.File file, long messageId) {
     if (doc != null) {
+      if (this.context.tdlib().ui().savedGifs().isBackupDocument(doc)) {
+        progress.openFile(this.context.controller(), () ->
+          this.context.tdlib().ui().savedGifs().promptImportDocument(this.context.controller(), doc, this::open));
+        this.context.readContent();
+        return true;
+      }
       this.context.tdlib().ui().readCustomLanguage(this.context.controller(), doc, langPack ->
         this.context.controller().showOptions(Lang.getString(R.string.LanguageWarning), new int[] {R.id.btn_messageApplyLocalization, R.id.btn_open}, new String[] {Lang.getString(R.string.LanguageInstall), Lang.getString(R.string.Open)}, null, new int[] {R.drawable.baseline_language_24, R.drawable.baseline_open_in_browser_24}, (itemView, id) -> {
           if (id == R.id.btn_messageApplyLocalization) {

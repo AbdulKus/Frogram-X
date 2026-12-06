@@ -41,6 +41,7 @@ import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.tool.Views;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.util.CancellableResultHandler;
+import org.thunderdog.challegram.v.CustomRecyclerView;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -72,7 +73,7 @@ public class StickersTrendingController extends ViewController<Void> implements 
     return R.id.controller_stickersTrending;
   }
 
-  private RecyclerView recyclerView;
+  private CustomRecyclerView recyclerView;
   private MediaStickersAdapter adapter;
 
   @Override
@@ -80,10 +81,16 @@ public class StickersTrendingController extends ViewController<Void> implements 
     return true;
   }
 
+  private void applyBottomPadding () {
+    if (recyclerView != null) {
+      recyclerView.setPadding(Screen.dp(8f), recyclerView.getPaddingTop(), Screen.dp(8f), extraBottomInset);
+    }
+  }
+
   @Override
   protected void onBottomInsetChanged (int extraBottomInset, int extraBottomInsetWithoutIme, boolean isImeInset) {
     super.onBottomInsetChanged(extraBottomInset, extraBottomInsetWithoutIme, isImeInset);
-    Views.applyBottomInset(recyclerView, extraBottomInset);
+    applyBottomPadding();
   }
 
   @Override
@@ -106,25 +113,32 @@ public class StickersTrendingController extends ViewController<Void> implements 
       }
     });
 
-    recyclerView = new RecyclerView(new android.view.ContextThemeWrapper(context, R.style.WhiteRecyclerTheme)) {
+    FrameLayoutFix wrap = new FrameLayoutFix(context);
+    wrap.setClipChildren(false);
+    wrap.setClipToPadding(false);
+    if (getParentOrSelf() == this || !getParentOrSelf().hasFloatingHeader()) {
+      ViewSupport.setThemedBackground(wrap, ColorId.background, this);
+    }
+    wrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+    recyclerView = new CustomRecyclerView(new android.view.ContextThemeWrapper(context, R.style.WhiteRecyclerTheme)) {
       @Override public boolean drawChild (android.graphics.Canvas canvas, View child, long time) {
         int save = canvas.save();
         try { return cards.clipChild(canvas, child, this) && super.drawChild(canvas, child, time); }
         finally { canvas.restoreToCount(save); }
       }
     };
+    recyclerView.setGlassOverlay(true);
+    recyclerView.setClipChildren(false);
+    recyclerView.setClipToPadding(false);
     recyclerView.setVerticalScrollBarEnabled(true);
-    recyclerView.setPadding(Screen.dp(8f), Screen.dp(12f), Screen.dp(8f), 0);
+    recyclerView.setPadding(Screen.dp(8f), Screen.dp(12f), Screen.dp(8f), extraBottomInset);
     recyclerView.addItemDecoration(cards);
     addThemeInvalidateListener(recyclerView);
-    Views.applyBottomInset(recyclerView, extraBottomInset);
     Views.setScrollBarPosition(recyclerView);
     // recyclerView.setItemAnimator(null);
     recyclerView.setLayoutManager(manager);
     recyclerView.setAdapter(adapter);
-    if (getParentOrSelf() == this || !getParentOrSelf().hasFloatingHeader()) {
-      ViewSupport.setThemedBackground(recyclerView, ColorId.background, this);
-    }
     recyclerView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     adapter.setManager(recyclerView.getLayoutManager());
     adapter.setItem(new MediaStickersAdapter.StickerItem(MediaStickersAdapter.StickerHolder.TYPE_PROGRESS));
@@ -147,7 +161,8 @@ public class StickersTrendingController extends ViewController<Void> implements 
 
     loadTrending(0, 20, 0);
 
-    return recyclerView;
+    wrap.addView(recyclerView);
+    return wrap;
   }
 
   @Override
