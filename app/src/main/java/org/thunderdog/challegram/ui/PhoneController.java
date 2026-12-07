@@ -136,8 +136,9 @@ public class PhoneController extends EditBaseController<Void> implements Setting
   @Override
   public void fillMenuItems (int id, HeaderView header, LinearLayout menu) {
     if (id == R.id.menu_login) {
-      header.addButton(menu, R.id.btn_proxy, R.drawable.baseline_security_24, ColorId.headerIcon, this, Screen.dp(48f));
-      header.addButton(menu, R.id.btn_languageSettings, R.drawable.baseline_language_24, ColorId.headerIcon, this, Screen.dp(48f));
+      int iconColorId = getHeaderIconColorId();
+      header.addButton(menu, R.id.btn_proxy, R.drawable.baseline_security_24, iconColorId, this, Screen.dp(48f));
+      header.addButton(menu, R.id.btn_languageSettings, R.drawable.baseline_language_24, iconColorId, this, Screen.dp(48f));
     }
   }
 
@@ -327,26 +328,30 @@ public class PhoneController extends EditBaseController<Void> implements Setting
 
     recyclerView.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
+    final int shadowPad = Screen.dp(6f);
     final SettingsCardSurface countryCardSurface = new SettingsCardSurface();
     final android.graphics.RectF countryCardRect = new android.graphics.RectF();
     FrameLayoutFix countryWrap = new FrameLayoutFix(context) {
       @Override
       protected void dispatchDraw (android.graphics.Canvas canvas) {
-        countryCardRect.set(0, 0, getWidth(), getHeight());
+        countryCardRect.set(shadowPad, shadowPad, getWidth() - shadowPad, getHeight() - shadowPad);
         countryCardSurface.drawGroup(canvas, countryCardRect, false, null, GlassStyle.RADIUS_DP);
         super.dispatchDraw(canvas);
         countryCardSurface.drawGroup(canvas, countryCardRect, true, null, GlassStyle.RADIUS_DP);
       }
     };
     countryWrap.setWillNotDraw(false);
-    countryWrap.setPadding(Screen.dp(16f), Screen.dp(8f), Screen.dp(16f), 0);
-    FrameLayoutFix.LayoutParams countryParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, headerHeight, Gravity.TOP);
-    countryParams.topMargin = topClearance;
-    countryParams.leftMargin = countryParams.rightMargin = Screen.dp(GlassStyle.SIDE_DP);
+    countryWrap.setClipToPadding(false);
+    countryWrap.setClipChildren(false);
+    countryWrap.setPadding(Screen.dp(16f) + shadowPad, shadowPad, Screen.dp(16f) + shadowPad, shadowPad + Screen.dp(6f));
+    FrameLayoutFix.LayoutParams countryParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, headerHeight + shadowPad * 2, Gravity.TOP);
+    countryParams.topMargin = topClearance - shadowPad;
+    countryParams.leftMargin = countryParams.rightMargin = Screen.dp(GlassStyle.SIDE_DP) - shadowPad;
     countryWrap.setLayoutParams(countryParams);
     addThemeInvalidateListener(countryWrap);
 
     countryView = new MaterialEditTextGroup(context, tdlib);
+    countryView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
     countryView.getEditText().setFilters(new InputFilter[] {
       new EmojiFilter()
     });
@@ -423,13 +428,13 @@ public class PhoneController extends EditBaseController<Void> implements Setting
       @Override
       protected SettingHolder initCustom (ViewGroup parent) {
         final FrameLayoutFix numberWrap = new FrameLayoutFix(context);
-        numberWrap.setPadding(Screen.dp(16f), Screen.dp(6f), Screen.dp(16f), 0);
-        numberWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(76f)));
+        numberWrap.setPadding(Screen.dp(16f), 0, Screen.dp(16f), Screen.dp(6f));
+        numberWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(68f)));
 
         FrameLayoutFix.LayoutParams params;
 
-        params = FrameLayoutFix.newParams(Screen.dp(18f), Screen.dp(40f));
-        params.topMargin = Screen.dp(20f);
+        params = FrameLayoutFix.newParams(Screen.dp(18f), Screen.dp(40f), Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        params.topMargin = Screen.dp(9f);
         TextView plusView = new NoScrollTextView(context);
         plusView.setText("+");
         plusView.setTextColor(Theme.textAccentColor());
@@ -439,7 +444,7 @@ public class PhoneController extends EditBaseController<Void> implements Setting
         plusView.setLayoutParams(params);
         numberWrap.addView(plusView);
 
-        params = FrameLayoutFix.newParams(Screen.dp(50f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.LEFT);
+        params = FrameLayoutFix.newParams(Screen.dp(50f), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.LEFT);
         params.leftMargin = Screen.dp(18f);
 
         codeView = new MaterialEditTextGroup(context, tdlib);
@@ -461,7 +466,7 @@ public class PhoneController extends EditBaseController<Void> implements Setting
         codeView.setTextListener(PhoneController.this);
         numberWrap.addView(codeView);
 
-        params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.LEFT);
+        params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.LEFT);
         params.leftMargin = Screen.dp(89f);
 
         numberView = new MaterialEditTextGroup(context, tdlib);

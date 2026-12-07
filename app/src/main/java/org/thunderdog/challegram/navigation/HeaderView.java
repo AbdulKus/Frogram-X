@@ -1534,9 +1534,9 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
       }
     } else {
       if (Lang.rtl()) {
-        updated = Views.setMargins((FrameLayout.LayoutParams) textTitle.getLayoutParams(), menuWidth, top, Screen.dp(18f), 0);
+        updated = Views.setMargins((FrameLayout.LayoutParams) textTitle.getLayoutParams(), menuWidth + endControlsInset(item), top, Screen.dp(18f) + startControlsInset(item), 0);
       } else {
-        updated = Views.setMargins((FrameLayout.LayoutParams) textTitle.getLayoutParams(), Screen.dp(18f), top, menuWidth, 0);
+        updated = Views.setMargins((FrameLayout.LayoutParams) textTitle.getLayoutParams(), Screen.dp(18f) + startControlsInset(item), top, menuWidth + endControlsInset(item), 0);
       }
     }
     if (updated)

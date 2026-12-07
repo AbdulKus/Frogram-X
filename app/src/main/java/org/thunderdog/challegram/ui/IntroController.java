@@ -713,6 +713,7 @@ public class IntroController extends ViewController<Void> implements View.OnClic
   }
 
   private static final class GlassSurfaceFrame extends FrameLayoutFix {
+    static final int SHADOW_PAD_DP = 8;
     private final SettingsCardSurface surface = new SettingsCardSurface();
     private final RectF cardRect = new RectF();
     private final float radiusDp;
@@ -720,12 +721,17 @@ public class IntroController extends ViewController<Void> implements View.OnClic
     GlassSurfaceFrame (Context context, float radiusDp) {
       super(context);
       this.radiusDp = radiusDp;
+      int pad = Screen.dp(SHADOW_PAD_DP);
+      setPadding(pad, pad, pad, pad);
+      setClipToPadding(false);
+      setClipChildren(false);
       setWillNotDraw(false);
     }
 
     @Override
     protected void dispatchDraw (Canvas canvas) {
-      cardRect.set(0, 0, getWidth(), getHeight());
+      int pad = Screen.dp(SHADOW_PAD_DP);
+      cardRect.set(pad, pad, getWidth() - pad, getHeight() - pad);
       surface.drawGroup(canvas, cardRect, false, null, radiusDp);
       super.dispatchDraw(canvas);
       surface.drawGroup(canvas, cardRect, true, null, radiusDp);
@@ -742,7 +748,7 @@ public class IntroController extends ViewController<Void> implements View.OnClic
     int size = Screen.dp(GlassStyle.CONTROL_SIZE_DP);
     view.setLayoutParams(new LinearLayout.LayoutParams(size, size));
     view.setOnClickListener(listener);
-    RippleSupport.setTransparentSelector(view);
+    RippleSupport.setTransparentSelector(view, GlassStyle.CONTROL_SIZE_DP * 0.5f, themeProvider);
     return view;
   }
 
@@ -775,12 +781,13 @@ public class IntroController extends ViewController<Void> implements View.OnClic
     contentView.addView(backdropView);
 
     // Top floating glass pill with Proxy & Night Mode controls
+    int shadowPad = Screen.dp(GlassSurfaceFrame.SHADOW_PAD_DP);
     float pillRadiusDp = GlassStyle.CONTROL_SIZE_DP * 0.5f;
     GlassSurfaceFrame topControlsPill = new GlassSurfaceFrame(context, pillRadiusDp);
     int sideMargin = Screen.dp(16f);
-    FrameLayoutFix.LayoutParams topParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(GlassStyle.CONTROL_SIZE_DP), Gravity.TOP | Gravity.RIGHT);
-    topParams.topMargin = HeaderView.getTopOffset() + Screen.dp(12f);
-    topParams.rightMargin = sideMargin;
+    FrameLayoutFix.LayoutParams topParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(GlassStyle.CONTROL_SIZE_DP) + shadowPad * 2, Gravity.TOP | Gravity.RIGHT);
+    topParams.topMargin = HeaderView.getTopOffset() + Screen.dp(12f) - shadowPad;
+    topParams.rightMargin = sideMargin - shadowPad;
     topControlsPill.setLayoutParams(topParams);
     addThemeInvalidateListener(topControlsPill);
 
@@ -804,23 +811,18 @@ public class IntroController extends ViewController<Void> implements View.OnClic
 
     int emblemCardSize = Screen.dp(104f);
     GlassSurfaceFrame emblemCard = new GlassSurfaceFrame(context, GlassStyle.RADIUS_DP);
-    LinearLayout.LayoutParams emblemParams = new LinearLayout.LayoutParams(emblemCardSize, emblemCardSize);
+    LinearLayout.LayoutParams emblemParams = new LinearLayout.LayoutParams(emblemCardSize + shadowPad * 2, emblemCardSize + shadowPad * 2);
+    emblemParams.topMargin = -shadowPad;
+    emblemParams.bottomMargin = -shadowPad;
     emblemCard.setLayoutParams(emblemParams);
     addThemeInvalidateListener(emblemCard);
 
-    int sphereSize = Screen.dp(74f);
-    ImageView sphereView = new ImageView(context);
-    sphereView.setImageResource(R.drawable.intro_frogram_sphere);
-    sphereView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-    sphereView.setLayoutParams(FrameLayoutFix.newParams(sphereSize, sphereSize, Gravity.CENTER));
-    emblemCard.addView(sphereView);
-
-    int pawSize = Screen.dp(44f);
-    ImageView pawView = new ImageView(context);
-    pawView.setImageResource(R.drawable.intro_frogram_paw);
-    pawView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-    pawView.setLayoutParams(FrameLayoutFix.newParams(pawSize, pawSize, Gravity.CENTER));
-    emblemCard.addView(pawView);
+    int logoSize = Screen.dp(76f);
+    ImageView logoView = new ImageView(context);
+    logoView.setImageResource(R.mipmap.app_launcher_round);
+    logoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    logoView.setLayoutParams(FrameLayoutFix.newParams(logoSize, logoSize, Gravity.CENTER));
+    emblemCard.addView(logoView);
     heroWrap.addView(emblemCard);
 
     TextView titleView = new NoScrollTextView(context);
@@ -989,6 +991,14 @@ public class IntroController extends ViewController<Void> implements View.OnClic
   }
 
   public String getString (int resId) {
+    if (resId == R.string.FrogramIntroSubtitle) {
+      String langCode = displayLanguage.packInfo.id;
+      if (!StringUtils.isEmpty(langCode)) {
+        Configuration config = new Configuration(context.getResources().getConfiguration());
+        config.setLocale(java.util.Locale.forLanguageTag(langCode));
+        return context.createConfigurationContext(config).getResources().getString(resId);
+      }
+    }
     return Lang.getString(displayLanguage.packInfo, resId);
   }
 
