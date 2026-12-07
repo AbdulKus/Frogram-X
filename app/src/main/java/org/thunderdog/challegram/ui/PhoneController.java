@@ -428,13 +428,13 @@ public class PhoneController extends EditBaseController<Void> implements Setting
       @Override
       protected SettingHolder initCustom (ViewGroup parent) {
         final FrameLayoutFix numberWrap = new FrameLayoutFix(context);
-        numberWrap.setPadding(Screen.dp(16f), 0, Screen.dp(16f), Screen.dp(6f));
-        numberWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(68f)));
+        numberWrap.setPadding(Screen.dp(16f), 0, Screen.dp(16f), 0);
+        numberWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(64f)));
 
         FrameLayoutFix.LayoutParams params;
 
-        params = FrameLayoutFix.newParams(Screen.dp(18f), Screen.dp(40f), Gravity.CENTER_VERTICAL | Gravity.LEFT);
-        params.topMargin = Screen.dp(9f);
+        params = FrameLayoutFix.newParams(Screen.dp(18f), Screen.dp(40f), Gravity.TOP | Gravity.LEFT);
+        params.topMargin = Screen.dp(14f);
         TextView plusView = new NoScrollTextView(context);
         plusView.setText("+");
         plusView.setTextColor(Theme.textAccentColor());
@@ -444,10 +444,12 @@ public class PhoneController extends EditBaseController<Void> implements Setting
         plusView.setLayoutParams(params);
         numberWrap.addView(plusView);
 
-        params = FrameLayoutFix.newParams(Screen.dp(50f), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        params = FrameLayoutFix.newParams(Screen.dp(50f), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT);
         params.leftMargin = Screen.dp(18f);
+        params.topMargin = Screen.dp(2f);
 
         codeView = new MaterialEditTextGroup(context, tdlib);
+        codeView.setCompactCardStyle();
         codeView.addThemeListeners(PhoneController.this);
         codeView.setLayoutParams(params);
         codeView.getEditText().setId(R.id.login_code);
@@ -466,10 +468,12 @@ public class PhoneController extends EditBaseController<Void> implements Setting
         codeView.setTextListener(PhoneController.this);
         numberWrap.addView(codeView);
 
-        params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT);
         params.leftMargin = Screen.dp(89f);
+        params.topMargin = Screen.dp(2f);
 
         numberView = new MaterialEditTextGroup(context, tdlib);
+        numberView.setCompactCardStyle();
         numberView.getEditText().setFilters(new InputFilter[] {
           new AcceptFilter() {
             @Override
