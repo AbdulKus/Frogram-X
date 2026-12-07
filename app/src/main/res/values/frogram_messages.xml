@@ -80,4 +80,5 @@
   <string name="FrogramSendAsFileEnabled">Send as a file</string>
   <string name="FrogramSendAsFileHint">Text will be sent as a file</string>
   <string name="FrogramSendAsFileFailed">Could not create the text file</string>
+  <string name="FrogramIntroSubtitle">A fast, clean Telegram client</string>
 </resources>

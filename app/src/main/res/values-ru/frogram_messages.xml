@@ -71,4 +71,5 @@
   <string name="FrogramSendAsFileEnabled">Отправка файлом</string>
   <string name="FrogramSendAsFileHint">Текст будет отправлен файлом</string>
   <string name="FrogramSendAsFileFailed">Не удалось создать текстовый файл</string>
+  <string name="FrogramIntroSubtitle">Быстрый и чистый клиент Telegram</string>
 </resources>

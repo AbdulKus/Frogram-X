@@ -70,8 +70,10 @@ import org.thunderdog.challegram.util.CustomTypefaceSpan;
 import org.thunderdog.challegram.util.NoUnderlineClickableSpan;
 import org.thunderdog.challegram.util.StringList;
 import org.thunderdog.challegram.util.text.Highlight;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.MaterialEditTextGroup;
 import org.thunderdog.challegram.widget.NoScrollTextView;
+import org.thunderdog.challegram.widget.SettingsCardSurface;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -314,9 +316,10 @@ public class PhoneController extends EditBaseController<Void> implements Setting
       enteredPhoneNumber = initialPhoneNumberParts[1];
     }
 
-    int headerHeight = Screen.dp(72f);
+    int topClearance = Screen.dp(GlassStyle.PAGE_CLEARANCE_DP);
+    int headerHeight = Screen.dp(68f);
 
-    ((FrameLayoutFix.LayoutParams) recyclerView.getLayoutParams()).topMargin = headerHeight;
+    ((FrameLayoutFix.LayoutParams) recyclerView.getLayoutParams()).topMargin = topClearance + headerHeight - Screen.dp(8f);
 
     if (mode != MODE_ADD_CONTACT) {
       setDoneIcon(R.drawable.baseline_arrow_forward_24);
@@ -324,9 +327,24 @@ public class PhoneController extends EditBaseController<Void> implements Setting
 
     recyclerView.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
-    FrameLayoutFix countryWrap = new FrameLayoutFix(context);
-    countryWrap.setPadding(Screen.dp(16f), Screen.dp(12f), Screen.dp(16f), 0);
-    countryWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, headerHeight, Gravity.TOP));
+    final SettingsCardSurface countryCardSurface = new SettingsCardSurface();
+    final android.graphics.RectF countryCardRect = new android.graphics.RectF();
+    FrameLayoutFix countryWrap = new FrameLayoutFix(context) {
+      @Override
+      protected void dispatchDraw (android.graphics.Canvas canvas) {
+        countryCardRect.set(0, 0, getWidth(), getHeight());
+        countryCardSurface.drawGroup(canvas, countryCardRect, false, null, GlassStyle.RADIUS_DP);
+        super.dispatchDraw(canvas);
+        countryCardSurface.drawGroup(canvas, countryCardRect, true, null, GlassStyle.RADIUS_DP);
+      }
+    };
+    countryWrap.setWillNotDraw(false);
+    countryWrap.setPadding(Screen.dp(16f), Screen.dp(8f), Screen.dp(16f), 0);
+    FrameLayoutFix.LayoutParams countryParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, headerHeight, Gravity.TOP);
+    countryParams.topMargin = topClearance;
+    countryParams.leftMargin = countryParams.rightMargin = Screen.dp(GlassStyle.SIDE_DP);
+    countryWrap.setLayoutParams(countryParams);
+    addThemeInvalidateListener(countryWrap);
 
     countryView = new MaterialEditTextGroup(context, tdlib);
     countryView.getEditText().setFilters(new InputFilter[] {
