@@ -84,10 +84,15 @@ public class NavigationGestureController implements GestureDetector.OnGestureLis
   }
 
   public boolean onTouchEvent (MotionEvent event) {
-    switch (event.getAction()) {
+    switch (event.getActionMasked()) {
       case MotionEvent.ACTION_UP: {
         gestureDetector.onTouchEvent(event);
         return onUp(event);
+      }
+      case MotionEvent.ACTION_CANCEL: {
+        gestureDetector.onTouchEvent(event);
+        onCancel();
+        return false;
       }
       case MotionEvent.ACTION_MOVE: {
         gestureDetector.onTouchEvent(event);
