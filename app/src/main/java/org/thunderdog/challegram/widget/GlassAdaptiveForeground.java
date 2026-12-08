@@ -6,8 +6,12 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import org.thunderdog.challegram.component.chat.ChatBottomBarView;
+import org.thunderdog.challegram.component.chat.InputView;
+import org.thunderdog.challegram.component.chat.VoiceVideoButtonView;
 import org.thunderdog.challegram.navigation.BackHeaderButton;
 import org.thunderdog.challegram.navigation.ComplexHeaderView;
+import org.thunderdog.challegram.navigation.HeaderButton;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
 
@@ -18,7 +22,8 @@ import me.vkryl.core.ColorUtils;
 /** Brightens foreground controls over translucent dark glass to pure white on bright backdrops. */
 public final class GlassAdaptiveForeground {
   public static final int BRIGHT_INK = 0xffffffff;
-  public static final int BRIGHT_INK_SECONDARY = 0xf2ffffff;
+  public static final int BRIGHT_INK_DIMMED = 0xccffffff;
+  public static final int BRIGHT_INK_SECONDARY = BRIGHT_INK_DIMMED;
 
   private final WeakHashMap<View, Float> lastFactors = new WeakHashMap<>();
 
@@ -30,8 +35,8 @@ public final class GlassAdaptiveForeground {
   }
 
   private void applyView (ChatGlassDrawable drawable, View view, int depth) {
-    if (view == null || view.getVisibility() != View.VISIBLE || depth > 3) return;
-    if (view instanceof BackHeaderButton || view instanceof ComplexHeaderView || view instanceof TextView || view instanceof ImageView) {
+    if (view == null || view.getVisibility() != View.VISIBLE || depth > 5) return;
+    if (isLeafTarget(view)) {
       float factor = Theme.isDark() ? drawable.darkFactorForView(view) : 0f;
       Float prev = lastFactors.get(view);
       float prevFactor = prev != null ? prev : 0f;
@@ -50,23 +55,56 @@ public final class GlassAdaptiveForeground {
     }
   }
 
+  private static boolean isLeafTarget (View view) {
+    return view instanceof BackHeaderButton
+      || view instanceof HeaderButton
+      || view instanceof ComplexHeaderView
+      || view instanceof VoiceVideoButtonView
+      || view instanceof SendAsFileButton
+      || view instanceof CircleButton
+      || view instanceof ChatBottomBarView
+      || view instanceof TextView
+      || view instanceof ImageView;
+  }
+
   private static void tintLeaf (View view, float factor) {
     if (view instanceof BackHeaderButton) {
       int base = Theme.getColor(ColorId.glassIcon);
       ((BackHeaderButton) view).setColor(factor > 0f ? ColorUtils.fromToArgb(base, BRIGHT_INK, factor) : base);
+    } else if (view instanceof HeaderButton) {
+      int base = Theme.getColor(ColorId.glassIcon);
+      ((HeaderButton) view).setAdaptiveColor(factor > 0f ? ColorUtils.fromToArgb(base, BRIGHT_INK, factor) : 0);
     } else if (view instanceof ComplexHeaderView) {
       int baseText = Theme.getColor(ColorId.glassText);
       int baseSub = Theme.getColor(ColorId.glassTextSecondary);
-      ((ComplexHeaderView) view).setTextColors(
-        factor > 0f ? ColorUtils.fromToArgb(baseText, BRIGHT_INK, factor) : baseText,
-        factor > 0f ? ColorUtils.fromToArgb(baseSub, BRIGHT_INK_SECONDARY, factor) : baseSub
+      ((ComplexHeaderView) view).setAdaptiveTextColors(
+        factor > 0f ? ColorUtils.fromToArgb(baseText, BRIGHT_INK, factor) : 0,
+        factor > 0f ? ColorUtils.fromToArgb(baseSub, BRIGHT_INK_DIMMED, factor) : 0
       );
+    } else if (view instanceof VoiceVideoButtonView) {
+      int base = Theme.getColor(ColorId.glassIcon);
+      ((VoiceVideoButtonView) view).setAdaptiveColor(factor > 0f ? ColorUtils.fromToArgb(base, BRIGHT_INK, factor) : 0);
+    } else if (view instanceof SendAsFileButton) {
+      int base = Theme.getColor(ColorId.glassIcon);
+      ((SendAsFileButton) view).setAdaptiveColor(factor > 0f ? ColorUtils.fromToArgb(base, BRIGHT_INK, factor) : 0);
+    } else if (view instanceof CircleButton) {
+      int base = Theme.getColor(ColorId.glassIcon);
+      ((CircleButton) view).setAdaptiveIconColor(factor > 0f ? ColorUtils.fromToArgb(base, BRIGHT_INK, factor) : 0);
+    } else if (view instanceof ChatBottomBarView) {
+      int base = Theme.getColor(ColorId.glassIcon);
+      ((ChatBottomBarView) view).setAdaptiveColor(factor > 0f ? ColorUtils.fromToArgb(base, BRIGHT_INK, factor) : 0);
+    } else if (view instanceof InputView) {
+      InputView iv = (InputView) view;
+      int baseText = Theme.getColor(ColorId.glassText);
+      int baseHint = Theme.getColor(ColorId.glassPlaceholder);
+      iv.setTextColor(factor > 0f ? ColorUtils.fromToArgb(baseText, BRIGHT_INK, factor) : baseText);
+      iv.setAdaptivePlaceholderColor(factor > 0f ? ColorUtils.fromToArgb(baseHint, BRIGHT_INK_DIMMED, factor) : 0);
     } else if (view instanceof TextView) {
       TextView tv = (TextView) view;
       int baseText = Theme.getColor(ColorId.glassText);
       int baseHint = Theme.getColor(ColorId.glassPlaceholder);
       tv.setTextColor(factor > 0f ? ColorUtils.fromToArgb(baseText, BRIGHT_INK, factor) : baseText);
-      tv.setHintTextColor(factor > 0f ? ColorUtils.fromToArgb(baseHint, BRIGHT_INK_SECONDARY, factor) : baseHint);
+      tv.setHintTextColor(factor > 0f ? ColorUtils.fromToArgb(baseHint, BRIGHT_INK_DIMMED, factor) : baseHint);
     } else if (view instanceof ImageView) {
       ImageView iv = (ImageView) view;
       int base = Theme.getColor(ColorId.glassIcon);

@@ -60,12 +60,23 @@ public class CircleButton extends View implements FactorAnimator.Target, Reactio
   private android.animation.StateListAnimator classicStateAnimator;
   private android.view.ViewOutlineProvider classicOutline;
   private float classicElevation;
+  private int adaptiveIconColor;
+  private final GlassAdaptiveForeground adaptiveForeground = new GlassAdaptiveForeground();
+
+  public void setAdaptiveIconColor (int color) {
+    if (this.adaptiveIconColor != color) {
+      this.adaptiveIconColor = color;
+      invalidate();
+    }
+  }
 
   /** A glass button backed by a list screen rather than a conversation. */
   public void setGlassDrawable (ChatGlassDrawable drawable) {
     if (glass == drawable) return;
     if (glass != null) glass.release();
     glass = drawable;
+    adaptiveIconColor = 0;
+    if (glass != null) glass.setAdaptiveForegroundListener(d -> adaptiveForeground.apply(d, this));
     setStateListAnimator(null);
     setOutlineProvider(null);
     setElevation(0f);
@@ -86,6 +97,8 @@ public class CircleButton extends View implements FactorAnimator.Target, Reactio
     }
     glassController = controller;
     glass = controller != null ? controller.createGlassSurface(this, ColorId.filling) : null;
+    adaptiveIconColor = 0;
+    if (glass != null) glass.setAdaptiveForegroundListener(d -> adaptiveForeground.apply(d, this));
     setBackground(glass != null ? glass : classicBackground);
     setIconColorId(glass != null ? org.thunderdog.challegram.ui.MessagesController.getGlassIconColorId() : classicIconColor);
   }
@@ -498,7 +511,7 @@ public class CircleButton extends View implements FactorAnimator.Target, Reactio
         Views.restore(c, restoreToCount);
       }
     } else if (icon != null) {
-      final int iconColor = glass != null ? Theme.getColor(org.thunderdog.challegram.ui.MessagesController.getGlassIconColorId()) : iconColorIsId ? Theme.getColor(this.iconColor) : this.iconColor;
+      final int iconColor = glass != null ? (adaptiveIconColor != 0 ? adaptiveIconColor : Theme.getColor(org.thunderdog.challegram.ui.MessagesController.getGlassIconColorId())) : iconColorIsId ? Theme.getColor(this.iconColor) : this.iconColor;
       final int crossIconColor = glass != null ? iconColor : ColorUtils.fromToArgb(iconColor, crossIconColorId != 0 ? Theme.getColor(crossIconColorId) : iconColor, factor);
       final Paint bitmapPaint = getIconPaint(iconColor);
       final int sourceAlpha = bitmapPaint.getAlpha();

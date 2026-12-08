@@ -79,6 +79,7 @@ import org.thunderdog.challegram.data.InlineResultHashtag;
 import org.thunderdog.challegram.data.InlineResultMention;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.data.ThreadInfo;
+import org.thunderdog.challegram.util.text.TextColorSet;
 import org.thunderdog.challegram.emoji.CustomEmojiSurfaceProvider;
 import org.thunderdog.challegram.emoji.Emoji;
 import org.thunderdog.challegram.emoji.EmojiFilter;
@@ -1433,6 +1434,15 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     c.restoreToCount(save);
   }
 
+  private int adaptivePlaceholderColor;
+
+  public void setAdaptivePlaceholderColor (int color) {
+    if (this.adaptivePlaceholderColor != color) {
+      this.adaptivePlaceholderColor = color;
+      invalidate();
+    }
+  }
+
   private void drawInputContents (Canvas c) {
     final int x = getPaddingLeft() + Screen.dp(placeholderIcon != null ? 20 : 0);
     final float alpha = showPlaceholder.getFloatValue();
@@ -1440,20 +1450,24 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     final int baseline = getBaseline();
 
     if (alpha > 0f) {
+      final TextColorSet placeholderColors = floatingSurface ? (adaptivePlaceholderColor != 0 ? () -> adaptivePlaceholderColor : TextColorSets.GLASS_PLACEHOLDER) : null;
       if (placeholderTitle != null) {
         final int titleHeight = placeholderTitle.getHeight();
         final int titleBaseline = (int)(titleHeight * 0.75f);
         final int y = baseline - titleBaseline - offset;
-        placeholderTitle.draw(c, x, y, floatingSurface ? TextColorSets.GLASS_PLACEHOLDER : null, alpha);
+        placeholderTitle.draw(c, x, y, placeholderColors, alpha);
       }
       for (ListAnimator.Entry<Text> entry : subtitleReplaceAnimator) {
         final int offset2 = (int) ((!entry.isAffectingList() ?
           ((entry.getVisibility() - 1f) * (getTextSize() / 18f * 14f)):
           ((1f - entry.getVisibility()) * (getTextSize() / 18f * 14f))));
-        entry.item.draw(c, x, baseline - offset / 2 + offset2, floatingSurface ? TextColorSets.GLASS_PLACEHOLDER : null, Math.min(alpha, entry.getVisibility()));
+        entry.item.draw(c, x, baseline - offset / 2 + offset2, placeholderColors, Math.min(alpha, entry.getVisibility()));
       }
       if (placeholderIcon != null) {
-        Drawables.draw(c, placeholderIcon, getPaddingLeft(), (getMeasuredHeight() - placeholderIcon.getMinimumHeight()) / 2f, PorterDuffPaint.get(floatingSurface ? ColorId.glassIcon : ColorId.iconLight));
+        Paint iconPaint = floatingSurface && adaptivePlaceholderColor != 0
+          ? Paints.getPorterDuffPaint(adaptivePlaceholderColor)
+          : PorterDuffPaint.get(floatingSurface ? ColorId.glassIcon : ColorId.iconLight);
+        Drawables.draw(c, placeholderIcon, getPaddingLeft(), (getMeasuredHeight() - placeholderIcon.getMinimumHeight()) / 2f, iconPaint);
       }
     }
 

@@ -159,7 +159,19 @@ public class HeaderButton extends View {
     }
   }
 
+  private int adaptiveColor;
+
+  public void setAdaptiveColor (int color) {
+    if (this.adaptiveColor != color) {
+      this.adaptiveColor = color;
+      invalidate();
+    }
+  }
+
   protected final int getColor (int defaultColor) {
+    if (adaptiveColor != 0 && themeColorId != 0) {
+      return adaptiveColor;
+    }
     if (themeColorId == 0) {
       return defaultColor;
     } else if (colorFactor != -1f) {

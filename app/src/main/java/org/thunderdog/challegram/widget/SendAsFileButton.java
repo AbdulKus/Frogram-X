@@ -37,6 +37,14 @@ public class SendAsFileButton extends View implements FactorAnimator.Target, Too
 
   private boolean glassMode;
   private int glassRippleColor;
+  private int adaptiveColor;
+
+  public void setAdaptiveColor (int color) {
+    if (adaptiveColor != color) {
+      adaptiveColor = color;
+      invalidate();
+    }
+  }
 
   public SendAsFileButton (@NonNull Context context) {
     super(context);
@@ -109,7 +117,7 @@ public class SendAsFileButton extends View implements FactorAnimator.Target, Too
     final float cx = getMeasuredWidth() / 2f;
     final float cy = getMeasuredHeight() / 2f;
     final float active = isActiveAnimator.getFloatValue();
-    final int inactiveColor = Theme.getColor(glassMode ? MessagesController.getGlassIconColorId() : ColorId.icon);
+    final int inactiveColor = adaptiveColor != 0 && glassMode ? adaptiveColor : Theme.getColor(glassMode ? MessagesController.getGlassIconColorId() : ColorId.icon);
     final int activeColor = Theme.getColor(glassMode ? ColorId.glassActive : ColorId.iconActive);
 
     if (active > 0f) {

@@ -52,6 +52,15 @@ public class ChatBottomBarView extends BaseView {
   private Drawable drawable;
   private org.thunderdog.challegram.widget.ChatGlassDrawable glass;
   private org.thunderdog.challegram.ui.MessagesController glassController;
+  private int adaptiveColor;
+  private final org.thunderdog.challegram.widget.GlassAdaptiveForeground adaptiveForeground = new org.thunderdog.challegram.widget.GlassAdaptiveForeground();
+
+  public void setAdaptiveColor (int color) {
+    if (this.adaptiveColor != color) {
+      this.adaptiveColor = color;
+      invalidate();
+    }
+  }
 
   public void setGlassSurface (org.thunderdog.challegram.ui.MessagesController controller) {
     if (glassController == controller) return;
@@ -64,6 +73,8 @@ public class ChatBottomBarView extends BaseView {
     }
     glassController = controller;
     glass = controller != null ? controller.createGlassSurface(this, ColorId.filling) : null;
+    adaptiveColor = 0;
+    if (glass != null) glass.setAdaptiveForegroundListener(d -> adaptiveForeground.apply(d, this));
     update();
   }
 
@@ -215,11 +226,14 @@ public class ChatBottomBarView extends BaseView {
       } else {
         saveCount = -1;
       }
+      final int adaptive = ((ChatBottomBarView) view).adaptiveColor;
       if (drawingText != null && collapseFactor < 1f) {
-        drawingText.draw(c, (int) (cx - drawingText.getWidth() / 2f), (int) (cy - drawingText.getHeight() / 2f), null, factor * (1f - collapseFactor));
+        drawingText.draw(c, (int) (cx - drawingText.getWidth() / 2f), (int) (cy - drawingText.getHeight() / 2f), adaptive != 0 ? () -> adaptive : null, factor * (1f - collapseFactor));
       }
       if (collapseFactor > 0f && drawable != null) {
-        Paint paint = PorterDuffPaint.get(((ChatBottomBarView) view).glass != null ? ColorId.glassIcon : ColorId.circleButtonChatIcon, factor * collapseFactor);
+        Paint paint = adaptive != 0
+          ? Paints.getPorterDuffPaint(ColorUtils.alphaColor(factor * collapseFactor, adaptive))
+          : PorterDuffPaint.get(((ChatBottomBarView) view).glass != null ? ColorId.glassIcon : ColorId.circleButtonChatIcon, factor * collapseFactor);
         Drawables.drawCentered(c, drawable, cx, cy, paint);
       }
       if (needScale) {

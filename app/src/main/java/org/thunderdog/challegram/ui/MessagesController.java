@@ -919,7 +919,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       headerGlass = new ChatGlassDrawable(wallpaperView, topGlassView, ColorId.filling);
       headerGlass.setMessages(messagesView);
       headerGlass.setVideoLayer(this::drawVideoForGlass);
-      headerGlass.setAdaptiveForegroundListener(drawable -> adaptiveForeground.apply(drawable, topBar));
+      headerGlass.setAdaptiveForegroundListener(drawable -> adaptiveForeground.apply(drawable, topBar, headerView));
       topGlassView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
       contentView.addView(topGlassView, contentView.indexOfChild(topBar));
       addThemeInvalidateListener(topGlassView);

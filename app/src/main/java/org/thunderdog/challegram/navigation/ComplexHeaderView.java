@@ -831,6 +831,7 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
   }
 
   private int titleColor = Color.WHITE, subtitleColor = ColorUtils.alphaColor(Theme.getSubtitleAlpha(), Color.WHITE);
+  private int adaptiveTitleColor, adaptiveSubtitleColor;
 
   @Override
   public final void setTextColor (int textColor) {
@@ -843,6 +844,14 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
     this.titleColor = textColor;
     this.subtitleColor = subtitleColor;
     invalidate();
+  }
+
+  public void setAdaptiveTextColors (int titleColor, int subtitleColor) {
+    if (this.adaptiveTitleColor != titleColor || this.adaptiveSubtitleColor != subtitleColor) {
+      this.adaptiveTitleColor = titleColor;
+      this.adaptiveSubtitleColor = subtitleColor;
+      invalidate();
+    }
   }
 
   private float muteFadeFactor;
@@ -918,11 +927,13 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
   }
 
   private int getTitleColor () {
-    return ColorUtils.fromToArgb(glassTextColors ? Theme.getColor(ColorId.glassText) : this.titleColor, Color.WHITE, getAvatarExpandFactor());
+    int base = adaptiveTitleColor != 0 ? adaptiveTitleColor : (glassTextColors ? Theme.getColor(ColorId.glassText) : this.titleColor);
+    return ColorUtils.fromToArgb(base, Color.WHITE, getAvatarExpandFactor());
   }
 
   private int getSubtitleColor () {
-    return ColorUtils.fromToArgb(glassTextColors ? Theme.getColor(ColorId.glassTextSecondary) : this.subtitleColor, ColorUtils.alphaColor(Theme.getSubtitleAlpha(), Color.WHITE), getAvatarExpandFactor());
+    int base = adaptiveSubtitleColor != 0 ? adaptiveSubtitleColor : (glassTextColors ? Theme.getColor(ColorId.glassTextSecondary) : this.subtitleColor);
+    return ColorUtils.fromToArgb(base, ColorUtils.alphaColor(Theme.getSubtitleAlpha(), Color.WHITE), getAvatarExpandFactor());
   }
 
   @Override
@@ -1075,7 +1086,10 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
         if (showMute) {
           float muteAlpha = (1f - this.muteFadeFactor) * iconAlpha;
           Drawable drawable = getSparseDrawable(R.drawable.deproko_baseline_notifications_off_24, 0);
-          Drawables.draw(c, drawable, baseIconLeft + iconsAdded, trimmedTitle.getHeight() / 2f - drawable.getMinimumHeight() / 2f, PorterDuffPaint.get(glassTextColors ? ColorId.glassIcon : ColorId.headerText, muteAlpha * (glassTextColors ? 1f : .4f)));
+          Paint mutePaint = adaptiveTitleColor != 0
+            ? Paints.getPorterDuffPaint(ColorUtils.alphaColor(muteAlpha, adaptiveTitleColor))
+            : PorterDuffPaint.get(glassTextColors ? ColorId.glassIcon : ColorId.headerText, muteAlpha * (glassTextColors ? 1f : .4f));
+          Drawables.draw(c, drawable, baseIconLeft + iconsAdded, trimmedTitle.getHeight() / 2f - drawable.getMinimumHeight() / 2f, mutePaint);
           iconLeft += drawable.getMinimumWidth();
         }
 

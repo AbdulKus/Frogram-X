@@ -112,11 +112,20 @@ public class VoiceVideoButtonView extends View implements FactorAnimator.Target,
   }
 
   private boolean glassMode;
+  private int adaptiveColor;
   public void setGlassMode (boolean enabled) { glassMode = enabled; invalidate(); }
+  public void setAdaptiveColor (int color) {
+    if (adaptiveColor != color) {
+      adaptiveColor = color;
+      invalidate();
+    }
+  }
   private Paint paint;
 
   private Paint getIconPaint () {
-    int color = Theme.getColor(glassMode ? org.thunderdog.challegram.ui.MessagesController.getGlassIconColorId() : ColorId.circleButtonRegularIcon);
+    int color = adaptiveColor != 0 && glassMode
+      ? adaptiveColor
+      : Theme.getColor(glassMode ? org.thunderdog.challegram.ui.MessagesController.getGlassIconColorId() : ColorId.circleButtonRegularIcon);
     if (paint == null || paint.getColor() != color)
       paint = Paints.createPorterDuffPaint(paint, color);
     return paint;
