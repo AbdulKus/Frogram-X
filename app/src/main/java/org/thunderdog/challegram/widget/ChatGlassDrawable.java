@@ -47,9 +47,60 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   private final int[] wallpaperPosition = new int[2];
   private MessagesRecyclerView messages;
   public interface VideoLayer { void draw (Canvas canvas); }
+  public interface AdaptiveForegroundListener { void onGlassBackdropSampled (ChatGlassDrawable drawable); }
   private VideoLayer videoLayer;
+  private AdaptiveForegroundListener adaptiveListener;
+  private int[] blurredPixels;
+  private int blurredWidth, blurredHeight;
+  private final int[] targetPos = new int[2];
 
   public void setVideoLayer (VideoLayer layer) { videoLayer = layer; }
+
+  public void setAdaptiveForegroundListener (@Nullable AdaptiveForegroundListener listener) {
+    this.adaptiveListener = listener;
+  }
+
+  public float darkFactorForView (View target) {
+    if (!Theme.isDark() || target == null || blurredPixels == null || blurredWidth <= 0 || blurredHeight <= 0 || sampleBounds.isEmpty() || host.getWindowToken() == null || target.getWindowToken() == null) {
+      return 0f;
+    }
+    host.getLocationInWindow(hostPosition);
+    target.getLocationInWindow(targetPos);
+    int left = targetPos[0] - hostPosition[0];
+    int top = targetPos[1] - hostPosition[1];
+    float lum = sampleBlendedLuminance(left, top, left + target.getWidth(), top + target.getHeight());
+    return org.thunderdog.challegram.util.GlassPalette.darkForegroundFactor(lum);
+  }
+
+  public float sampleBlendedLuminance (int localLeft, int localTop, int localRight, int localBottom) {
+    if (!Theme.isDark() || blurredPixels == null || blurredWidth <= 0 || blurredHeight <= 0 || sampleBounds.isEmpty()) {
+      return 0f;
+    }
+    float sw = sampleBounds.width();
+    float sh = sampleBounds.height();
+    if (sw <= 0f || sh <= 0f) return 0f;
+    float u0 = Math.max(0f, Math.min(1f, (localLeft - sampleBounds.left) / sw));
+    float u1 = Math.max(u0, Math.min(1f, (localRight - sampleBounds.left) / sw));
+    float v0 = Math.max(0f, Math.min(1f, (localTop - sampleBounds.top) / sh));
+    float v1 = Math.max(v0, Math.min(1f, (localBottom - sampleBounds.top) / sh));
+    int surface = surfaceColor(colorId);
+    double sum = 0.0;
+    int count = 0;
+    for (int ry = 0; ry < 2; ry++) {
+      float v = v0 + (v1 - v0) * (ry == 0 ? .33f : .67f);
+      int sy = Math.max(0, Math.min(blurredHeight - 1, Math.round(v * (blurredHeight - 1))));
+      int rowOffset = sy * blurredWidth;
+      for (int rx = 0; rx < 3; rx++) {
+        float u = u0 + (u1 - u0) * (rx == 0 ? .2f : rx == 1 ? .5f : .8f);
+        int sx = Math.max(0, Math.min(blurredWidth - 1, Math.round(u * (blurredWidth - 1))));
+        int bg = blurredPixels[rowOffset + sx];
+        int blended = org.thunderdog.challegram.util.GlassPalette.blend(bg, surface, .54f);
+        sum += org.thunderdog.challegram.util.GlassPalette.luminance(blended);
+        count++;
+      }
+    }
+    return count > 0 ? (float) (sum / count) : 0f;
+  }
 
   public void setBackdrop (View source, VideoLayer drawer) {
     sourceView = source;
@@ -569,7 +620,11 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     bitmap.getPixels(capturePixels, 0, width * 2, 0, 0, width * 2, height * 2);
     GlassSampling.downsample2x(capturePixels, pixels, width, height);
     if (!frames.update(pixels, width, height, false)) return false;
-    sample.setPixels(frames.pixels(), 0, width, 0, 0, width, height);
+    blurredPixels = frames.pixels();
+    blurredWidth = width;
+    blurredHeight = height;
+    sample.setPixels(blurredPixels, 0, width, 0, 0, width, height);
+    if (adaptiveListener != null) adaptiveListener.onGlassBackdropSampled(this);
     return true;
   }
 

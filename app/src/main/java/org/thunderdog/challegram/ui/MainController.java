@@ -413,6 +413,10 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
       }
     };
     mainGlass = new ChatGlassDrawable(mainWrap, mainGlassView, ColorId.filling, this::drawMainBackdrop);
+    final org.thunderdog.challegram.widget.GlassAdaptiveForeground mainAdaptiveForeground = new org.thunderdog.challegram.widget.GlassAdaptiveForeground();
+    mainGlass.setAdaptiveForegroundListener(drawable -> {
+      if (headerView != null) mainAdaptiveForeground.apply(drawable, headerView);
+    });
     mainGlassView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     mainWrap.addView(mainGlassView, FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
     addThemeInvalidateListener(mainGlassView);

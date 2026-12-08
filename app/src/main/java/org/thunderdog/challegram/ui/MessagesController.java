@@ -351,6 +351,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
   private int statusFadeHeight, statusFadeColor;
 
   private ChatGlassDrawable headerGlass;
+  private final org.thunderdog.challegram.widget.GlassAdaptiveForeground adaptiveForeground = new org.thunderdog.challegram.widget.GlassAdaptiveForeground();
 
   private View topGlassView;
   private FrameLayoutFix savedTabsRoot;
@@ -832,6 +833,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
       inputGlass.setRadius(ChatGlassDrawable.composerRadius());
       inputGlass.setMessages(messagesView);
       inputGlass.setVideoLayer(this::drawVideoForGlass);
+      inputGlass.setAdaptiveForegroundListener(drawable -> adaptiveForeground.apply(
+        drawable, inputView, emojiButton, mediaButton, cameraButton, scheduleButton, commandButton,
+        sendAsFileButton, sendButton, recordButton, messageSenderButton));
     }
     newChatInput = true;
     if (inputView != null) inputView.setFloatingSurface(true);
@@ -915,6 +919,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       headerGlass = new ChatGlassDrawable(wallpaperView, topGlassView, ColorId.filling);
       headerGlass.setMessages(messagesView);
       headerGlass.setVideoLayer(this::drawVideoForGlass);
+      headerGlass.setAdaptiveForegroundListener(drawable -> adaptiveForeground.apply(drawable, topBar));
       topGlassView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
       contentView.addView(topGlassView, contentView.indexOfChild(topBar));
       addThemeInvalidateListener(topGlassView);

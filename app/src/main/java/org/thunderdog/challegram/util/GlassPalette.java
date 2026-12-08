@@ -4,6 +4,12 @@ package org.thunderdog.challegram.util;
 public final class GlassPalette {
   // The light veil must protect content from the darkest possible photo underneath.
   public static final float LIGHT_VEIL = .78f;
+
+  public static float darkForegroundFactor (float blendedLuminance) {
+    if (blendedLuminance <= .11f) return 0f;
+    if (blendedLuminance >= .175f) return 1f;
+    return (blendedLuminance - .11f) / (.175f - .11f);
+  }
   public final int surface, text, secondary, icon, active, placeholder;
   public final int contrastBackground;
 

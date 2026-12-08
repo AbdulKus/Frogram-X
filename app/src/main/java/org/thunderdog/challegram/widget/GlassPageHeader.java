@@ -14,6 +14,7 @@ public final class GlassPageHeader {
   private final ChatGlassDrawable glass;
   private ChatGlassDrawable player;
   private final View content, host;
+  private final GlassAdaptiveForeground adaptiveForeground = new GlassAdaptiveForeground();
   private boolean playerVisible;
   private final Paint fade = new Paint();
   private int lastBackground, lastHeight = -1, lastInset = -1, lastFade;
@@ -21,6 +22,7 @@ public final class GlassPageHeader {
   public GlassPageHeader (View content, View host) {
     this.content = content; this.host = host;
     glass = createSurface();
+    glass.setAdaptiveForegroundListener(drawable -> adaptiveForeground.apply(drawable, host));
   }
 
   public void draw (Canvas canvas, int width, int height, int inset) {
