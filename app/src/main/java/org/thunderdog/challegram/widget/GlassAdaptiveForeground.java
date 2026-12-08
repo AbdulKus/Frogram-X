@@ -15,10 +15,10 @@ import java.util.WeakHashMap;
 
 import me.vkryl.core.ColorUtils;
 
-/** Adapts foreground controls over translucent dark glass to stay legible on bright backdrops. */
+/** Brightens foreground controls over translucent dark glass to pure white on bright backdrops. */
 public final class GlassAdaptiveForeground {
-  public static final int DARK_INK = 0xff111111;
-  public static final int DARK_INK_SECONDARY = 0xaa111111;
+  public static final int BRIGHT_INK = 0xffffffff;
+  public static final int BRIGHT_INK_SECONDARY = 0xf2ffffff;
 
   private final WeakHashMap<View, Float> lastFactors = new WeakHashMap<>();
 
@@ -53,25 +53,25 @@ public final class GlassAdaptiveForeground {
   private static void tintLeaf (View view, float factor) {
     if (view instanceof BackHeaderButton) {
       int base = Theme.getColor(ColorId.glassIcon);
-      ((BackHeaderButton) view).setColor(factor > 0f ? ColorUtils.fromToArgb(base, DARK_INK, factor) : base);
+      ((BackHeaderButton) view).setColor(factor > 0f ? ColorUtils.fromToArgb(base, BRIGHT_INK, factor) : base);
     } else if (view instanceof ComplexHeaderView) {
       int baseText = Theme.getColor(ColorId.glassText);
       int baseSub = Theme.getColor(ColorId.glassTextSecondary);
       ((ComplexHeaderView) view).setTextColors(
-        factor > 0f ? ColorUtils.fromToArgb(baseText, DARK_INK, factor) : baseText,
-        factor > 0f ? ColorUtils.fromToArgb(baseSub, DARK_INK_SECONDARY, factor) : baseSub
+        factor > 0f ? ColorUtils.fromToArgb(baseText, BRIGHT_INK, factor) : baseText,
+        factor > 0f ? ColorUtils.fromToArgb(baseSub, BRIGHT_INK_SECONDARY, factor) : baseSub
       );
     } else if (view instanceof TextView) {
       TextView tv = (TextView) view;
       int baseText = Theme.getColor(ColorId.glassText);
       int baseHint = Theme.getColor(ColorId.glassPlaceholder);
-      tv.setTextColor(factor > 0f ? ColorUtils.fromToArgb(baseText, DARK_INK, factor) : baseText);
-      tv.setHintTextColor(factor > 0f ? ColorUtils.fromToArgb(baseHint, DARK_INK_SECONDARY, factor) : baseHint);
+      tv.setTextColor(factor > 0f ? ColorUtils.fromToArgb(baseText, BRIGHT_INK, factor) : baseText);
+      tv.setHintTextColor(factor > 0f ? ColorUtils.fromToArgb(baseHint, BRIGHT_INK_SECONDARY, factor) : baseHint);
     } else if (view instanceof ImageView) {
       ImageView iv = (ImageView) view;
       int base = Theme.getColor(ColorId.glassIcon);
       if (factor > 0f) {
-        iv.setColorFilter(ColorUtils.fromToArgb(base, DARK_INK, factor), PorterDuff.Mode.SRC_IN);
+        iv.setColorFilter(ColorUtils.fromToArgb(base, BRIGHT_INK, factor), PorterDuff.Mode.SRC_IN);
       } else {
         iv.setColorFilter(base);
       }

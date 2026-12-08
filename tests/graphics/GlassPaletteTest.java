@@ -28,10 +28,10 @@ public final class GlassPaletteTest {
     GlassPalette dark = new GlassPalette(0xff111111, 0xff222222, 0xffaabbcc, -1, 0xffaaaaaa, 0xffbbbbbb, true);
     check(dark.text == -1 && dark.icon == 0xffbbbbbb && dark.surface == 0xff111111, "dark theme roles changed unexpectedly");
     check(GlassPalette.darkForegroundFactor(.05f) == 0f, "dark foreground must stay unchanged on dark backdrops");
-    float mid = GlassPalette.darkForegroundFactor(.14f);
+    float mid = GlassPalette.darkForegroundFactor(.11f);
     check(mid > 0f && mid < 1f, "dark foreground must interpolate smoothly on mid-bright backdrops");
     int darkOverWhite = GlassPalette.blend(0xffffffff, 0xff000000, .54f);
-    check(GlassPalette.darkForegroundFactor((float) GlassPalette.luminance(darkOverWhite)) == 1f, "dark foreground must switch to dark ink over white");
+    check(GlassPalette.darkForegroundFactor((float) GlassPalette.luminance(darkOverWhite)) == 1f, "dark foreground must brighten to pure white over bright backdrops");
     System.out.println("Glass palette: WCAG references, 1000 accents, media extremes, selected states and dark roles passed");
   }
 }
