@@ -665,7 +665,7 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
 
   @Override
   public void onClick (View v) {
-    if (scrollState != ViewPager.SCROLL_STATE_IDLE) {
+    if (scrollState == ViewPager.SCROLL_STATE_DRAGGING) {
       return;
     }
 
@@ -1238,6 +1238,11 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
   // Legacy
 
   public void reset () {
+    scrollState = ViewPager.SCROLL_STATE_IDLE;
+    setAffectHeight(false);
+    if (pager != null) {
+      setCurrentPageFactor(pager.getCurrentItem());
+    }
     ViewController<?> c = adapter.getCachedItem(1);
     if (c != null) {
       ((EmojiMediaListController) c).applyScheduledChanges();
@@ -1245,6 +1250,34 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
     ViewController<?> c2 = adapter.getCachedItem(0);
     if (c2 instanceof EmojiListController) {
       ((EmojiListController) c2).applyScheduledChanges();
+    }
+  }
+
+  @Override
+  protected void onAttachedToWindow () {
+    super.onAttachedToWindow();
+    scrollState = ViewPager.SCROLL_STATE_IDLE;
+    setAffectHeight(false);
+    if (pager != null) {
+      setCurrentPageFactor(pager.getCurrentItem());
+    }
+  }
+
+  @Override
+  protected void onDetachedFromWindow () {
+    scrollState = ViewPager.SCROLL_STATE_IDLE;
+    setAffectHeight(false);
+    super.onDetachedFromWindow();
+  }
+
+  @Override
+  protected void onVisibilityChanged (@NonNull View changedView, int visibility) {
+    super.onVisibilityChanged(changedView, visibility);
+    if (!isShown()) {
+      scrollState = ViewPager.SCROLL_STATE_IDLE;
+      setAffectHeight(false);
+    } else if (pager != null) {
+      setCurrentPageFactor(pager.getCurrentItem());
     }
   }
 
