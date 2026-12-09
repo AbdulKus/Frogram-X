@@ -69,8 +69,20 @@ public class PinnedMessagesBar extends ViewGroup implements Destroyable, Message
   private TdlibMessageViewer.Viewport messageViewport;
   private CollapseButton collapseButton;
   private TopBarView showAllButton;
+  private int adaptiveIconColor;
 
   private boolean animationsDisabled;
+
+  public void setAdaptiveIconColor (int color) {
+    if (this.adaptiveIconColor != color) {
+      this.adaptiveIconColor = color;
+      if (collapseButton != null) collapseButton.invalidate();
+    }
+  }
+
+  public View getCollapseButtonView () {
+    return collapseButton;
+  }
 
   private class CollapseButton extends View {
     public CollapseButton (Context context) {
@@ -79,7 +91,8 @@ public class PinnedMessagesBar extends ViewGroup implements Destroyable, Message
 
     @Override
     protected void onDraw (Canvas c) {
-      DrawAlgorithms.drawCollapse(c, getPaddingLeft() + (getMeasuredWidth() - getPaddingLeft() - getPaddingRight()) / 2f, getMeasuredHeight() / 2f, Theme.getColor(floatingSurface ? ColorId.glassIcon : ColorId.icon), isExpanded.getFloatValue(), 1f - canExpand.getFloatValue());
+      int color = adaptiveIconColor != 0 && floatingSurface ? adaptiveIconColor : Theme.getColor(floatingSurface ? ColorId.glassIcon : ColorId.icon);
+      DrawAlgorithms.drawCollapse(c, getPaddingLeft() + (getMeasuredWidth() - getPaddingLeft() - getPaddingRight()) / 2f, getMeasuredHeight() / 2f, color, isExpanded.getFloatValue(), 1f - canExpand.getFloatValue());
     }
   }
 
@@ -636,6 +649,10 @@ public class PinnedMessagesBar extends ViewGroup implements Destroyable, Message
 
   public int getTotalHeight () {
     return getRecyclerHeight() + getBottomBarHeight();
+  }
+
+  public int getCollapsedHeight () {
+    return SettingHolder.measureHeightForType(ListItem.TYPE_MESSAGE_PREVIEW);
   }
 
   private int getBottomBarHeight () {

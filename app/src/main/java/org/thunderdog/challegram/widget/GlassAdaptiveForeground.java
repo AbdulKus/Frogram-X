@@ -8,6 +8,8 @@ import android.widget.TextView;
 
 import org.thunderdog.challegram.component.chat.ChatBottomBarView;
 import org.thunderdog.challegram.component.chat.InputView;
+import org.thunderdog.challegram.component.chat.MessagePreviewView;
+import org.thunderdog.challegram.component.chat.PinnedMessagesBar;
 import org.thunderdog.challegram.component.chat.VoiceVideoButtonView;
 import org.thunderdog.challegram.navigation.BackHeaderButton;
 import org.thunderdog.challegram.navigation.ComplexHeaderView;
@@ -36,6 +38,22 @@ public final class GlassAdaptiveForeground {
 
   private void applyView (ChatGlassDrawable drawable, View view, int depth) {
     if (view == null || view.getVisibility() != View.VISIBLE || depth > 5) return;
+    if (view instanceof PinnedMessagesBar) {
+      PinnedMessagesBar bar = (PinnedMessagesBar) view;
+      View collapseView = bar.getCollapseButtonView();
+      if (collapseView != null) {
+        float factor = Theme.isDark() ? drawable.darkFactorForView(collapseView) : 0f;
+        Float prev = lastFactors.get(collapseView);
+        float prevFactor = prev != null ? prev : 0f;
+        if (factor > 0f || prevFactor > 0f) {
+          if (factor <= 0f || factor >= 1f || Math.abs(factor - prevFactor) >= .01f) {
+            lastFactors.put(collapseView, factor);
+            int base = Theme.getColor(ColorId.glassIcon);
+            bar.setAdaptiveIconColor(factor > 0f ? ColorUtils.fromToArgb(base, BRIGHT_INK, factor) : 0);
+          }
+        }
+      }
+    }
     if (isLeafTarget(view)) {
       float factor = Theme.isDark() ? drawable.darkFactorForView(view) : 0f;
       Float prev = lastFactors.get(view);
@@ -63,6 +81,7 @@ public final class GlassAdaptiveForeground {
       || view instanceof SendAsFileButton
       || view instanceof CircleButton
       || view instanceof ChatBottomBarView
+      || view instanceof MessagePreviewView
       || view instanceof TextView
       || view instanceof ImageView;
   }
@@ -93,6 +112,13 @@ public final class GlassAdaptiveForeground {
     } else if (view instanceof ChatBottomBarView) {
       int base = Theme.getColor(ColorId.glassIcon);
       ((ChatBottomBarView) view).setAdaptiveColor(factor > 0f ? ColorUtils.fromToArgb(base, BRIGHT_INK, factor) : 0);
+    } else if (view instanceof MessagePreviewView) {
+      int baseTitle = Theme.getColor(ColorId.glassActive);
+      int baseText = Theme.getColor(ColorId.glassTextSecondary);
+      ((MessagePreviewView) view).setAdaptiveColors(
+        factor > 0f ? ColorUtils.fromToArgb(baseTitle, BRIGHT_INK, factor) : 0,
+        factor > 0f ? ColorUtils.fromToArgb(baseText, BRIGHT_INK_DIMMED, factor) : 0
+      );
     } else if (view instanceof InputView) {
       InputView iv = (InputView) view;
       int baseText = Theme.getColor(ColorId.glassText);

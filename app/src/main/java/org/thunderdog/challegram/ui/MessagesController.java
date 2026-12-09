@@ -770,9 +770,12 @@ public class MessagesController extends ViewController<MessagesController.Argume
       int header = useFloatingChatHeader() ? getGlassTopExtension() : 0;
       int barsHeight = getTopBarSurfaceHeight();
       contentView.setTopOverflow(header);
-      // The thread preview overlays the post. Its animation must not move the list
-      // that determines whether that same post has scrolled out of view.
-      int listBarHeight = manager.shouldShowThreadHeaderPreview() ? topBar.getTotalVisualHeightExcluding(pinnedMessagesItem) : topBar.getTotalVisualHeight();
+      // The thread preview and expanded pinned list overlay the feed, so their
+      // expansion must not shift messagesView padding and jitter scrolling.
+      int listBarHeight = topBar.getTotalVisualHeightExcluding(pinnedMessagesItem);
+      if (!manager.shouldShowThreadHeaderPreview() && pinnedMessagesBar != null) {
+        listBarHeight += Math.round(pinnedMessagesBar.getCollapsedHeight() * topBar.getVisualVisibility(pinnedMessagesItem));
+      }
       int top = header > 0 ? header + listBarHeight + Screen.dp(6f) + getFloatingPlayerInset() : 0;
       int bottom = bottomWrap.getVisibility() == View.VISIBLE ? 0 : extraBottomInset;
       floatingOverlayTop = top;

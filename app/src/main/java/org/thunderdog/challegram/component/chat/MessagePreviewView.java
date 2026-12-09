@@ -14,6 +14,7 @@ package org.thunderdog.challegram.component.chat;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
@@ -69,6 +70,7 @@ import me.vkryl.android.util.SingleViewProvider;
 import me.vkryl.android.util.ViewProvider;
 import me.vkryl.core.ArrayUtils;
 import me.vkryl.core.BitwiseUtils;
+import me.vkryl.core.ColorUtils;
 import me.vkryl.core.StringUtils;
 import me.vkryl.core.lambda.Destroyable;
 import me.vkryl.core.lambda.RunnableData;
@@ -523,8 +525,16 @@ public class MessagePreviewView extends BaseView implements AttachDelegate, Dest
   private static final float CORNER_PADDING = 3f;
 
   private boolean floatingSurface;
+  private int adaptiveTitleColor, adaptiveTextColor;
   public void setFloatingSurface (boolean enabled) {
     if (floatingSurface != enabled) { floatingSurface = enabled; invalidate(); }
+  }
+  public void setAdaptiveColors (int titleColor, int textColor) {
+    if (this.adaptiveTitleColor != titleColor || this.adaptiveTextColor != textColor) {
+      this.adaptiveTitleColor = titleColor;
+      this.adaptiveTextColor = textColor;
+      invalidate();
+    }
   }
 
   private void buildTitleText (int availWidth, boolean animated) {
@@ -683,10 +693,16 @@ public class MessagePreviewView extends BaseView implements AttachDelegate, Dest
       }
     }
     int contextTextY = Screen.dp(7f) + Screen.dp(TEXT_SIZE) + Screen.dp(5f);
+    final org.thunderdog.challegram.util.text.TextColorSet titleColors = floatingSurface
+      ? (adaptiveTitleColor != 0 ? () -> adaptiveTitleColor : TextColorSets.GLASS_ACTIVE)
+      : null;
+    final org.thunderdog.challegram.util.text.TextColorSet contentColors = floatingSurface
+      ? (adaptiveTextColor != 0 ? () -> adaptiveTextColor : TextColorSets.GLASS_SECONDARY)
+      : null;
     for (ListAnimator.Entry<TextEntry> entry : titleText) {
       int titleY = Screen.dp(7f);
       if (entry.item.content != null) {
-        entry.item.content.draw(c, textX, titleY, floatingSurface ? TextColorSets.GLASS_ACTIVE : null, entry.getVisibility());
+        entry.item.content.draw(c, textX, titleY, titleColors, entry.getVisibility());
       }
       if (entry.item.drawable != null) {
         float textCenterY = titleY + (entry.item.content != null ? entry.item.content.getLineHeight(false) : Screen.dp(TEXT_SIZE)) / 2f;
@@ -694,15 +710,21 @@ public class MessagePreviewView extends BaseView implements AttachDelegate, Dest
           (entry.item.content != null ? entry.item.content.getWidth() + Screen.dp(CORNER_PADDING) : 0),
           contentText.getMetadata().getTotalWidth() - entry.item.drawable.getMinimumWidth()
         );
-        Drawables.draw(c, entry.item.drawable, iconX, textCenterY - entry.item.drawable.getMinimumHeight() / 2f, PorterDuffPaint.get(floatingSurface ? ColorId.glassActive : entry.item.getNameColorId(ColorId.messageAuthor), entry.getVisibility()));
+        Paint titleIconPaint = floatingSurface && adaptiveTitleColor != 0
+          ? Paints.getPorterDuffPaint(ColorUtils.alphaColor(entry.getVisibility(), adaptiveTitleColor))
+          : PorterDuffPaint.get(floatingSurface ? ColorId.glassActive : entry.item.getNameColorId(ColorId.messageAuthor), entry.getVisibility());
+        Drawables.draw(c, entry.item.drawable, iconX, textCenterY - entry.item.drawable.getMinimumHeight() / 2f, titleIconPaint);
       }
     }
     for (ListAnimator.Entry<TextEntry> entry : contentText) {
       if (entry.item.drawable != null) {
-        Drawables.draw(c, entry.item.drawable, textX, contextTextY + (entry.item.content != null ? entry.item.content.getLineHeight(false) : Screen.dp(TEXT_SIZE)) / 2f - entry.item.drawable.getMinimumHeight() / 2f, PorterDuffPaint.get(floatingSurface ? ColorId.glassIcon : ColorId.icon, entry.getVisibility()));
+        Paint contentIconPaint = floatingSurface && adaptiveTextColor != 0
+          ? Paints.getPorterDuffPaint(ColorUtils.alphaColor(entry.getVisibility(), adaptiveTextColor))
+          : PorterDuffPaint.get(floatingSurface ? ColorId.glassIcon : ColorId.icon, entry.getVisibility());
+        Drawables.draw(c, entry.item.drawable, textX, contextTextY + (entry.item.content != null ? entry.item.content.getLineHeight(false) : Screen.dp(TEXT_SIZE)) / 2f - entry.item.drawable.getMinimumHeight() / 2f, contentIconPaint);
       }
       if (entry.item.content != null) {
-        entry.item.content.draw(c, textX, contextTextY, floatingSurface ? TextColorSets.GLASS_SECONDARY : null, entry.getVisibility(), entry.item.receiver);
+        entry.item.content.draw(c, textX, contextTextY, contentColors, entry.getVisibility(), entry.item.receiver);
       }
     }
   }

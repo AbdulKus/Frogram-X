@@ -301,6 +301,19 @@ public class CollapseListView extends FrameLayoutFix implements Destroyable {
     return Math.round(height);
   }
 
+  public float getVisualVisibility (Item target) {
+    for (Entry entry : entries) {
+      if (entry.item == target) {
+        float visibility = entry.isVisible.getFloatValue();
+        if (entry.item.allowCollapse()) {
+          visibility *= globalVisibility.getFactor();
+        }
+        return visibility;
+      }
+    }
+    return 0f;
+  }
+
   public interface TotalHeightChangeListener {
     void onTotalHeightChanged (CollapseListView listView);
   }
