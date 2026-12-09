@@ -636,6 +636,7 @@ public class InlineResultCommon extends InlineResult<TdApi.InlineQueryResult> im
 
     int adaptiveTitleColor = view.getAdaptiveTitleColor();
     int adaptiveTextColor = view.getAdaptiveTextColor();
+    int adaptiveDurationColor = view.getAdaptiveDurationColor();
     int adaptiveIconColor = view.getAdaptiveIconColor();
 
     if (needCloseButton) {
@@ -649,7 +650,7 @@ public class InlineResultCommon extends InlineResult<TdApi.InlineQueryResult> im
     }
 
     if (trackDuration != null) {
-      c.drawText(trackDuration, viewWidth - Screen.dp(11f) - trackDurationWidth, startY + getPaddingVertical() + Screen.dp(18f), Paints.getRegularTextPaint(11f, adaptiveTextColor != 0 ? adaptiveTextColor : Theme.textDecentColor()));
+      c.drawText(trackDuration, viewWidth - Screen.dp(11f) - trackDurationWidth, startY + getPaddingVertical() + Screen.dp(18f), Paints.getRegularTextPaint(11f, adaptiveDurationColor != 0 ? adaptiveDurationColor : Theme.textDecentColor()));
     }
 
     if (trimmedDesc != null) {

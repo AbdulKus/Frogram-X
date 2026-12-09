@@ -18,6 +18,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.text.style.ClickableSpan;
@@ -831,7 +832,7 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
   }
 
   private int titleColor = Color.WHITE, subtitleColor = ColorUtils.alphaColor(Theme.getSubtitleAlpha(), Color.WHITE);
-  private int adaptiveTitleColor, adaptiveSubtitleColor;
+  private int adaptiveTitleColor, adaptiveSubtitleColor, adaptiveMuteIconColor;
 
   @Override
   public final void setTextColor (int textColor) {
@@ -846,12 +847,56 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
     invalidate();
   }
 
-  public void setAdaptiveTextColors (int titleColor, int subtitleColor) {
-    if (this.adaptiveTitleColor != titleColor || this.adaptiveSubtitleColor != subtitleColor) {
+  public void setAdaptiveTextColors (int titleColor, int subtitleColor, int muteIconColor) {
+    if (this.adaptiveTitleColor != titleColor || this.adaptiveSubtitleColor != subtitleColor || this.adaptiveMuteIconColor != muteIconColor) {
       this.adaptiveTitleColor = titleColor;
       this.adaptiveSubtitleColor = subtitleColor;
+      this.adaptiveMuteIconColor = muteIconColor;
       invalidate();
     }
+  }
+
+  public boolean fillAdaptiveBounds (Rect titleOut, Rect subtitleOut, Rect muteOut) {
+    int width = getMeasuredWidth();
+    int height = getMeasuredHeight();
+    if (width <= 0 || height <= 0) {
+      titleOut.setEmpty();
+      subtitleOut.setEmpty();
+      muteOut.setEmpty();
+      return false;
+    }
+    float expand = getAvatarExpandFactor();
+    float textLeft = innerLeftMargin + Screen.dp(4f) + Screen.dp(getBaseAvatarRadiusDp()) * 2 + Screen.dp(9f);
+    int left = Math.max(0, Math.min(width - Screen.dp(24f), Math.round(textLeft)));
+    float titleTopF = contentInsetY * (1f - expand) + currentHeaderOffset + Screen.dp(7f) + getPlaceholderOffset();
+    int titleTop = Math.max(0, Math.round(titleTopF));
+    int titleH = trimmedTitle != null ? trimmedTitle.getHeight() : Screen.dp(20f);
+    int titleBottom = Math.min(height, Math.max(titleTop + Screen.dp(12f), titleTop + titleH));
+    int titleRight = Math.min(width, Math.max(left + Screen.dp(32f), Math.round(textLeft + (trimmedTitle != null ? trimmedTitle.getWidth() : Screen.dp(80f)))));
+    titleOut.set(left, titleTop, titleRight, titleBottom);
+
+    if (trimmedSubtitle != null || hasSubtitle()) {
+      float subTopF = contentInsetY * (1f - expand) + currentHeaderOffset + Screen.dp(30f) + getPlaceholderOffset();
+      int subTop = Math.max(0, Math.round(subTopF));
+      int subH = trimmedSubtitle != null ? trimmedSubtitle.getHeight() : Screen.dp(17f);
+      int subBottom = Math.min(height, Math.max(subTop + Screen.dp(12f), subTop + subH));
+      int subRight = Math.min(width, Math.max(left + Screen.dp(32f), Math.round(textLeft + (trimmedSubtitle != null ? trimmedSubtitle.getWidth() : Screen.dp(80f)))));
+      subtitleOut.set(left, subTop, subRight, subBottom);
+    } else {
+      subtitleOut.setEmpty();
+    }
+
+    boolean showMute = (flags & FLAG_SHOW_MUTE) != 0 && (flags & FLAG_IGNORE_MUTE) == 0;
+    if (showMute && trimmedTitle != null) {
+      int muteLeft = Math.max(0, Math.min(width - Screen.dp(24f), Math.round(textLeft + trimmedTitle.getWidth()
+        + ((flags & FLAG_SHOW_LOCK) != 0 ? Screen.dp(16f) : 0)
+        + (emojiStatusHelper.needDrawEmojiStatus() ? emojiStatusHelper.getWidth() + Screen.dp(6) : 0)
+        + ((flags & FLAG_SHOW_VERIFY) != 0 ? Screen.dp(20f) : 0))));
+      muteOut.set(muteLeft, titleTop, Math.min(width, muteLeft + Screen.dp(24f)), titleBottom);
+      return true;
+    }
+    muteOut.setEmpty();
+    return false;
   }
 
   private float muteFadeFactor;
@@ -1086,8 +1131,8 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
         if (showMute) {
           float muteAlpha = (1f - this.muteFadeFactor) * iconAlpha;
           Drawable drawable = getSparseDrawable(R.drawable.deproko_baseline_notifications_off_24, 0);
-          Paint mutePaint = adaptiveTitleColor != 0
-            ? Paints.getPorterDuffPaint(ColorUtils.alphaColor(muteAlpha, adaptiveTitleColor))
+          Paint mutePaint = adaptiveMuteIconColor != 0
+            ? Paints.getPorterDuffPaint(ColorUtils.alphaColor(muteAlpha, adaptiveMuteIconColor))
             : PorterDuffPaint.get(glassTextColors ? ColorId.glassIcon : ColorId.headerText, muteAlpha * (glassTextColors ? 1f : .4f));
           Drawables.draw(c, drawable, baseIconLeft + iconsAdded, trimmedTitle.getHeight() / 2f - drawable.getMinimumHeight() / 2f, mutePaint);
           iconLeft += drawable.getMinimumWidth();

@@ -15,6 +15,7 @@ package org.thunderdog.challegram.component.chat;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
@@ -525,16 +526,35 @@ public class MessagePreviewView extends BaseView implements AttachDelegate, Dest
   private static final float CORNER_PADDING = 3f;
 
   private boolean floatingSurface;
-  private int adaptiveTitleColor, adaptiveTextColor;
+  private int adaptiveTitleColor, adaptiveTextColor, adaptiveContentIconColor;
   public void setFloatingSurface (boolean enabled) {
     if (floatingSurface != enabled) { floatingSurface = enabled; invalidate(); }
   }
-  public void setAdaptiveColors (int titleColor, int textColor) {
-    if (this.adaptiveTitleColor != titleColor || this.adaptiveTextColor != textColor) {
+  public void setAdaptiveColors (int titleColor, int textColor, int contentIconColor) {
+    if (this.adaptiveTitleColor != titleColor || this.adaptiveTextColor != textColor || this.adaptiveContentIconColor != contentIconColor) {
       this.adaptiveTitleColor = titleColor;
       this.adaptiveTextColor = textColor;
+      this.adaptiveContentIconColor = contentIconColor;
       invalidate();
     }
+  }
+
+  public void fillAdaptiveBounds (Rect titleOut, Rect contentOut) {
+    int width = getMeasuredWidth();
+    int height = getMeasuredHeight();
+    if (width <= 0 || height <= 0) {
+      titleOut.setEmpty();
+      contentOut.setEmpty();
+      return;
+    }
+    float reverseMediaFactor = showSmallMedia.getFloatValue();
+    int textX = Math.max(0, Screen.dp(getLinePadding()) + Screen.dp(PADDING_SIZE) + getTextHorizontalOffset() - (int) (getMediaWidth() * reverseMediaFactor));
+    int titleY = Screen.dp(7f);
+    int contextTextY = Screen.dp(7f) + Screen.dp(TEXT_SIZE) + Screen.dp(5f);
+    int titleW = titleText != null ? Math.max(Screen.dp(32f), Math.round(titleText.getMetadata().getTotalWidth())) : Screen.dp(80f);
+    int contentW = contentText != null ? Math.max(Screen.dp(32f), Math.round(contentText.getMetadata().getTotalWidth())) : Screen.dp(80f);
+    titleOut.set(textX, titleY, Math.min(width, textX + titleW), Math.min(height, titleY + Screen.dp(18f)));
+    contentOut.set(textX, contextTextY, Math.min(width, textX + contentW), Math.min(height, contextTextY + Screen.dp(18f)));
   }
 
   private void buildTitleText (int availWidth, boolean animated) {
@@ -718,8 +738,8 @@ public class MessagePreviewView extends BaseView implements AttachDelegate, Dest
     }
     for (ListAnimator.Entry<TextEntry> entry : contentText) {
       if (entry.item.drawable != null) {
-        Paint contentIconPaint = floatingSurface && adaptiveTextColor != 0
-          ? Paints.getPorterDuffPaint(ColorUtils.alphaColor(entry.getVisibility(), adaptiveTextColor))
+        Paint contentIconPaint = floatingSurface && adaptiveContentIconColor != 0
+          ? Paints.getPorterDuffPaint(ColorUtils.alphaColor(entry.getVisibility(), adaptiveContentIconColor))
           : PorterDuffPaint.get(floatingSurface ? ColorId.glassIcon : ColorId.icon, entry.getVisibility());
         Drawables.draw(c, entry.item.drawable, textX, contextTextY + (entry.item.content != null ? entry.item.content.getLineHeight(false) : Screen.dp(TEXT_SIZE)) / 2f - entry.item.drawable.getMinimumHeight() / 2f, contentIconPaint);
       }

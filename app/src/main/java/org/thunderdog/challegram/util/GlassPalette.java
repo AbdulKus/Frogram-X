@@ -6,9 +6,10 @@ public final class GlassPalette {
   public static final float LIGHT_VEIL = .78f;
 
   public static float darkForegroundFactor (float blendedLuminance) {
-    if (blendedLuminance <= .06f) return 0f;
-    if (blendedLuminance >= .16f) return 1f;
-    return (blendedLuminance - .06f) / (.16f - .06f);
+    if (blendedLuminance <= .05f) return 0f;
+    if (blendedLuminance >= .15f) return 1f;
+    float t = (blendedLuminance - .05f) / (.15f - .05f);
+    return t * t * (3f - 2f * t);
   }
   public final int surface, text, secondary, icon, active, placeholder;
   public final int contrastBackground;

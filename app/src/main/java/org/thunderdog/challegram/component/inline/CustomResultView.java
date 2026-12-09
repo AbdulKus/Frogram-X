@@ -51,12 +51,13 @@ public class CustomResultView extends SparseDrawableView implements Destroyable,
 
   private int flags;
   private int selectionIndex = -1;
-  private int adaptiveTitleColor, adaptiveTextColor, adaptiveIconColor;
+  private int adaptiveTitleColor, adaptiveTextColor, adaptiveDurationColor, adaptiveIconColor;
 
-  public void setAdaptiveColors (int titleColor, int textColor, int iconColor) {
-    if (this.adaptiveTitleColor != titleColor || this.adaptiveTextColor != textColor || this.adaptiveIconColor != iconColor) {
+  public void setAdaptiveColors (int titleColor, int textColor, int durationColor, int iconColor) {
+    if (this.adaptiveTitleColor != titleColor || this.adaptiveTextColor != textColor || this.adaptiveDurationColor != durationColor || this.adaptiveIconColor != iconColor) {
       this.adaptiveTitleColor = titleColor;
       this.adaptiveTextColor = textColor;
+      this.adaptiveDurationColor = durationColor;
       this.adaptiveIconColor = iconColor;
       invalidate();
     }
@@ -64,6 +65,7 @@ public class CustomResultView extends SparseDrawableView implements Destroyable,
 
   public int getAdaptiveTitleColor () { return adaptiveTitleColor; }
   public int getAdaptiveTextColor () { return adaptiveTextColor; }
+  public int getAdaptiveDurationColor () { return adaptiveDurationColor; }
   public int getAdaptiveIconColor () { return adaptiveIconColor; }
 
   public CustomResultView (Context context) {

@@ -168,10 +168,7 @@ public class HeaderButton extends View {
     }
   }
 
-  protected final int getColor (int defaultColor) {
-    if (adaptiveColor != 0 && themeColorId != 0) {
-      return adaptiveColor;
-    }
+  public final int getBaseColor (int defaultColor) {
     if (themeColorId == 0) {
       return defaultColor;
     } else if (colorFactor != -1f) {
@@ -179,6 +176,13 @@ public class HeaderButton extends View {
     } else {
       return Theme.getColor(themeColorId);
     }
+  }
+
+  protected final int getColor (int defaultColor) {
+    if (adaptiveColor != 0 && themeColorId != 0) {
+      return adaptiveColor;
+    }
+    return getBaseColor(defaultColor);
   }
 
   @Override

@@ -1434,11 +1434,12 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     c.restoreToCount(save);
   }
 
-  private int adaptivePlaceholderColor;
+  private int adaptivePlaceholderColor, adaptivePlaceholderIconColor;
 
-  public void setAdaptivePlaceholderColor (int color) {
-    if (this.adaptivePlaceholderColor != color) {
-      this.adaptivePlaceholderColor = color;
+  public void setAdaptivePlaceholderColors (int textColor, int iconColor) {
+    if (this.adaptivePlaceholderColor != textColor || this.adaptivePlaceholderIconColor != iconColor) {
+      this.adaptivePlaceholderColor = textColor;
+      this.adaptivePlaceholderIconColor = iconColor;
       invalidate();
     }
   }
@@ -1464,8 +1465,8 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
         entry.item.draw(c, x, baseline - offset / 2 + offset2, placeholderColors, Math.min(alpha, entry.getVisibility()));
       }
       if (placeholderIcon != null) {
-        Paint iconPaint = floatingSurface && adaptivePlaceholderColor != 0
-          ? Paints.getPorterDuffPaint(adaptivePlaceholderColor)
+        Paint iconPaint = floatingSurface && adaptivePlaceholderIconColor != 0
+          ? Paints.getPorterDuffPaint(adaptivePlaceholderIconColor)
           : PorterDuffPaint.get(floatingSurface ? ColorId.glassIcon : ColorId.iconLight);
         Drawables.draw(c, placeholderIcon, getPaddingLeft(), (getMeasuredHeight() - placeholderIcon.getMinimumHeight()) / 2f, iconPaint);
       }

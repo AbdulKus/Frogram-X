@@ -61,14 +61,43 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   }
 
   public float darkFactorForView (View target) {
+    return darkFactorForViewRegion(target, 0f, 0f, 1f, 1f);
+  }
+
+  public float darkFactorForViewRegion (View target, float relLeft, float relTop, float relRight, float relBottom) {
     if (!Theme.isDark() || target == null || blurredPixels == null || blurredWidth <= 0 || blurredHeight <= 0 || sampleBounds.isEmpty() || host.getWindowToken() == null || target.getWindowToken() == null) {
+      return 0f;
+    }
+    int w = target.getWidth();
+    int h = target.getHeight();
+    if (w <= 0 || h <= 0) return 0f;
+    host.getLocationInWindow(hostPosition);
+    target.getLocationInWindow(targetPos);
+    int baseX = targetPos[0] - hostPosition[0];
+    int baseY = targetPos[1] - hostPosition[1];
+    float lum = sampleBlendedLuminance(
+      baseX + Math.round(w * relLeft),
+      baseY + Math.round(h * relTop),
+      baseX + Math.round(w * relRight),
+      baseY + Math.round(h * relBottom)
+    );
+    return org.thunderdog.challegram.util.GlassPalette.darkForegroundFactor(lum);
+  }
+
+  public float darkFactorForViewRegion (View target, Rect subRect) {
+    if (!Theme.isDark() || target == null || subRect == null || subRect.isEmpty() || blurredPixels == null || blurredWidth <= 0 || blurredHeight <= 0 || sampleBounds.isEmpty() || host.getWindowToken() == null || target.getWindowToken() == null) {
       return 0f;
     }
     host.getLocationInWindow(hostPosition);
     target.getLocationInWindow(targetPos);
-    int left = targetPos[0] - hostPosition[0];
-    int top = targetPos[1] - hostPosition[1];
-    float lum = sampleBlendedLuminance(left, top, left + target.getWidth(), top + target.getHeight());
+    int baseX = targetPos[0] - hostPosition[0];
+    int baseY = targetPos[1] - hostPosition[1];
+    float lum = sampleBlendedLuminance(
+      baseX + subRect.left,
+      baseY + subRect.top,
+      baseX + subRect.right,
+      baseY + subRect.bottom
+    );
     return org.thunderdog.challegram.util.GlassPalette.darkForegroundFactor(lum);
   }
 
@@ -86,20 +115,42 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     int surface = surfaceColor(colorId);
     double sum = 0.0;
     int count = 0;
-    for (int ry = 0; ry < 2; ry++) {
-      float v = v0 + (v1 - v0) * (ry == 0 ? .33f : .67f);
-      int sy = Math.max(0, Math.min(blurredHeight - 1, Math.round(v * (blurredHeight - 1))));
-      int rowOffset = sy * blurredWidth;
+    for (int ry = 0; ry < 3; ry++) {
+      float fy = ry == 0 ? .2f : ry == 1 ? .5f : .8f;
+      float v = v0 + (v1 - v0) * fy;
       for (int rx = 0; rx < 3; rx++) {
-        float u = u0 + (u1 - u0) * (rx == 0 ? .2f : rx == 1 ? .5f : .8f);
-        int sx = Math.max(0, Math.min(blurredWidth - 1, Math.round(u * (blurredWidth - 1))));
-        int bg = blurredPixels[rowOffset + sx];
+        float fx = rx == 0 ? .2f : rx == 1 ? .5f : .8f;
+        float u = u0 + (u1 - u0) * fx;
+        int bg = sampleBilinear(u * (blurredWidth - 1), v * (blurredHeight - 1));
         int blended = org.thunderdog.challegram.util.GlassPalette.blend(bg, surface, .54f);
         sum += org.thunderdog.challegram.util.GlassPalette.luminance(blended);
         count++;
       }
     }
     return count > 0 ? (float) (sum / count) : 0f;
+  }
+
+  private int sampleBilinear (float x, float y) {
+    float cx = Math.max(0f, Math.min(blurredWidth - 1f, x));
+    float cy = Math.max(0f, Math.min(blurredHeight - 1f, y));
+    int x0 = (int) cx;
+    int y0 = (int) cy;
+    int x1 = Math.min(blurredWidth - 1, x0 + 1);
+    int y1 = Math.min(blurredHeight - 1, y0 + 1);
+    float fx = cx - x0;
+    float fy = cy - y0;
+    int c00 = blurredPixels[y0 * blurredWidth + x0];
+    int c10 = blurredPixels[y0 * blurredWidth + x1];
+    int c01 = blurredPixels[y1 * blurredWidth + x0];
+    int c11 = blurredPixels[y1 * blurredWidth + x1];
+    float w00 = (1f - fx) * (1f - fy);
+    float w10 = fx * (1f - fy);
+    float w01 = (1f - fx) * fy;
+    float w11 = fx * fy;
+    int r = Math.round(((c00 >> 16) & 255) * w00 + ((c10 >> 16) & 255) * w10 + ((c01 >> 16) & 255) * w01 + ((c11 >> 16) & 255) * w11);
+    int g = Math.round(((c00 >> 8) & 255) * w00 + ((c10 >> 8) & 255) * w10 + ((c01 >> 8) & 255) * w01 + ((c11 >> 8) & 255) * w11);
+    int b = Math.round((c00 & 255) * w00 + (c10 & 255) * w10 + (c01 & 255) * w01 + (c11 & 255) * w11);
+    return 0xff000000 | (r << 16) | (g << 8) | b;
   }
 
   public void setBackdrop (View source, VideoLayer drawer) {
