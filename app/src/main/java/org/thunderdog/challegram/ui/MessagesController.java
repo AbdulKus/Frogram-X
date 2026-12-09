@@ -9271,6 +9271,68 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   @Override
+  public void onRequestUsers (TdApi.KeyboardButtonTypeRequestUsers button, boolean oneTime) {
+    if (chat == null || commandsMessageId == 0) return;
+    final long botChatId = chat.id;
+    final long sourceMessageId = commandsMessageId;
+    org.thunderdog.challegram.telegram.ChatFilter filter = picked ->
+      tdlib.isUserChat(picked) && (!button.restrictUserIsBot || tdlib.isBotChat(picked) == button.userIsBot);
+    ChatsController c = new ChatsController(context, tdlib);
+    c.setArguments(new ChatsController.Arguments(filter, new ChatsController.PickerDelegate() {
+      @Override
+      public boolean onChatPicked (TdApi.Chat pickedChat, Runnable onDone) {
+        long userId = tdlib.chatUserId(pickedChat);
+        if (userId == 0 || (button.restrictUserIsBot && tdlib.isBotChat(pickedChat) != button.userIsBot)) {
+          return false;
+        }
+        tdlib.send(new TdApi.ShareUsersWithBot(new TdApi.KeyboardButtonSourceMessage(botChatId, sourceMessageId), button.id, new long[] {userId}, false), (ok, error) -> runOnUiThreadOptional(() -> {
+          if (error != null) {
+            UI.showError(error);
+          } else {
+            if (!c.isDestroyed()) c.navigateBack();
+            if (oneTime) onDestroyCommandKeyboard();
+          }
+        }));
+        return false;
+      }
+    }));
+    navigateTo(c);
+  }
+
+  @Override
+  public void onRequestChat (TdApi.KeyboardButtonTypeRequestChat button, boolean oneTime) {
+    if (chat == null || commandsMessageId == 0) return;
+    final long botChatId = chat.id;
+    final long sourceMessageId = commandsMessageId;
+    org.thunderdog.challegram.telegram.ChatFilter filter = picked -> {
+      if (button.chatIsChannel != tdlib.isChannel(picked.id)) return false;
+      if (!button.chatIsChannel && !tdlib.isMultiChat(picked)) return false;
+      if (button.restrictChatHasUsername && (!StringUtils.isEmpty(tdlib.chatUsername(picked.id))) != button.chatHasUsername) return false;
+      if (button.restrictChatIsForum && tdlib.isForum(picked.id) != button.chatIsForum) return false;
+      return true;
+    };
+    ChatsController c = new ChatsController(context, tdlib);
+    c.setArguments(new ChatsController.Arguments(filter, new ChatsController.PickerDelegate() {
+      @Override
+      public boolean onChatPicked (TdApi.Chat pickedChat, Runnable onDone) {
+        if (!filter.accept(pickedChat)) {
+          return false;
+        }
+        tdlib.send(new TdApi.ShareChatWithBot(new TdApi.KeyboardButtonSourceMessage(botChatId, sourceMessageId), button.id, pickedChat.id, false), (ok, error) -> runOnUiThreadOptional(() -> {
+          if (error != null) {
+            UI.showError(error);
+          } else {
+            if (!c.isDestroyed()) c.navigateBack();
+            if (oneTime) onDestroyCommandKeyboard();
+          }
+        }));
+        return false;
+      }
+    }));
+    navigateTo(c);
+  }
+
+  @Override
   public boolean onSendPoll (CreatePollController context, long chatId, @Nullable TdApi.MessageTopic topicId, TdApi.InputMessagePoll poll, TdApi.MessageSendOptions sendOptions, RunnableData<TdApi.Message> after) {
     if (getChatId() == chatId && matchesTopic(topicId)) {
       send(poll, true, sendOptions, after);
@@ -10081,7 +10143,17 @@ public class MessagesController extends ViewController<MessagesController.Argume
       return;
     }
     final TdApi.User user = viaBotUserId != 0 ? tdlib.cache().user(viaBotUserId) : tdlib.chatUser(chat);
-    if (user == null || !Td.hasUsername(user)) {
+    if (user == null) {
+      if (viaBotUserId != 0) {
+        tdlib.send(new TdApi.GetUser(viaBotUserId), (fetched, error) -> runOnUiThreadOptional(() -> {
+          if (fetched != null) {
+            switchInline(viaBotUserId, switchInline);
+          }
+        }));
+      }
+      return;
+    }
+    if (!Td.hasUsername(user)) {
       return;
     }
 
@@ -10094,9 +10166,15 @@ public class MessagesController extends ViewController<MessagesController.Argume
       return;
     }
 
-    // TODO support TargetChatInternalLink
+    if (switchInline.targetChat.getConstructor() == TdApi.TargetChatInternalLink.CONSTRUCTOR) {
+      tdlib.ui().openInternalLinkType(this, null, ((TdApi.TargetChatInternalLink) switchInline.targetChat).link, new TdlibUi.UrlOpenParameters(), null);
+      return;
+    }
 
-    tdlib.ui().switchInline(this, username, switchInline.query, false);
+    TdApi.TargetChatTypes targetTypes = switchInline.targetChat.getConstructor() == TdApi.TargetChatChosen.CONSTRUCTOR
+      ? ((TdApi.TargetChatChosen) switchInline.targetChat).types
+      : null;
+    tdlib.ui().switchInline(this, username, switchInline.query, targetTypes, false);
   }
 
   // Toast, Report Spam, Share my contact info

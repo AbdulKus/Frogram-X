@@ -689,7 +689,19 @@ public class TGInlineKeyboard {
             drawProgress(c, useBubbleMode, textColorFactor);
             break;
           }
-          case TdApi.InlineKeyboardButtonTypeCopyText.CONSTRUCTOR:
+          case TdApi.InlineKeyboardButtonTypeCopyText.CONSTRUCTOR: {
+            Drawable icon = getSparseDrawable(R.drawable.baseline_content_copy_18, ColorId.NONE);
+            int padding = Screen.dp(4f);
+            float scale = 12f / 18f;
+            float anchorRight = dirtyRect.right - padding;
+            float anchorTop = dirtyRect.top + padding;
+            Paint iconPaint = useBubbleMode ? Paints.getInlineBubbleIconPaint(textColor) : textColorFactor == 0f ? Paints.getInlineIconPorterDuffPaint(isOutBubble) : Paints.getPorterDuffPaint(ColorUtils.fromToArgb(iconColor, Theme.inlineTextActiveColor(), textColorFactor));
+            int save = c.save();
+            c.scale(scale, scale, anchorRight, anchorTop);
+            Drawables.draw(c, icon, anchorRight - icon.getMinimumWidth(), anchorTop, iconPaint);
+            c.restoreToCount(save);
+            break;
+          }
           case TdApi.InlineKeyboardButtonTypeDisabled.CONSTRUCTOR:
           case TdApi.InlineKeyboardButtonTypeWebApp.CONSTRUCTOR:
             break;
@@ -1124,9 +1136,16 @@ public class TGInlineKeyboard {
           return;
 
         case TdApi.InlineKeyboardButtonTypeBuy.CONSTRUCTOR:
-        case TdApi.InlineKeyboardButtonTypeCopyText.CONSTRUCTOR:
-          // TODO
+          showTooltip(view, R.string.InternalUrlUnsupported);
           break;
+
+        case TdApi.InlineKeyboardButtonTypeCopyText.CONSTRUCTOR: {
+          String copyText = ((TdApi.InlineKeyboardButtonTypeCopyText) type).text;
+          if (!StringUtils.isEmpty(copyText)) {
+            UI.copyText(copyText, R.string.CopiedText);
+          }
+          break;
+        }
 
         case TdApi.InlineKeyboardButtonTypeWebApp.CONSTRUCTOR: {
           TdApi.Message message = parent.getMessage();

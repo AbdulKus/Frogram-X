@@ -6445,11 +6445,21 @@ public class TdlibUi extends Handler {
   }
 
   public void switchInline (ViewController<?> context, String username, String query, boolean keepStack) {
+    switchInline(context, username, query, null, keepStack);
+  }
+
+  public void switchInline (ViewController<?> context, String username, String query, @Nullable TdApi.TargetChatTypes types, boolean keepStack) {
+    final ChatFilter filter = types != null && (types.allowUserChats || types.allowBotChats || types.allowGroupChats || types.allowChannelChats) ? chat -> {
+      if (tdlib.isBotChat(chat)) return types.allowBotChats;
+      if (tdlib.isUserChat(chat)) return types.allowUserChats;
+      if (tdlib.isChannel(chat.id)) return types.allowChannelChats;
+      return tdlib.isMultiChat(chat) && types.allowGroupChats;
+    } : null;
     ChatsController c = new ChatsController(context.context(), context.tdlib());
-    c.setArguments(new ChatsController.Arguments(new ChatsController.PickerDelegate() {
+    c.setArguments(new ChatsController.Arguments(filter, new ChatsController.PickerDelegate() {
       @Override
       public boolean onChatPicked (TdApi.Chat chat, Runnable onDone) {
-        if (!tdlib.canSendBasicMessage(chat)) {
+        if ((filter != null && !filter.accept(chat)) || !tdlib.canSendBasicMessage(chat)) {
           UI.showToast(R.string.YouCantSendMessages, Toast.LENGTH_SHORT);
           return false;
         }

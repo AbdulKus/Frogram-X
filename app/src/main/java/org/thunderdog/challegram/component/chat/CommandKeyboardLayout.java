@@ -315,6 +315,14 @@ public class CommandKeyboardLayout extends ViewGroup implements ViewTreeObserver
         callback.onOpenWebApp(button.text, ((TdApi.KeyboardButtonTypeWebApp) button.type).url, oneTime);
         break;
       }
+      case TdApi.KeyboardButtonTypeRequestUsers.CONSTRUCTOR: {
+        callback.onRequestUsers((TdApi.KeyboardButtonTypeRequestUsers) button.type, oneTime);
+        break;
+      }
+      case TdApi.KeyboardButtonTypeRequestChat.CONSTRUCTOR: {
+        callback.onRequestChat((TdApi.KeyboardButtonTypeRequestChat) button.type, oneTime);
+        break;
+      }
     }
   }
 
@@ -449,6 +457,8 @@ public class CommandKeyboardLayout extends ViewGroup implements ViewTreeObserver
     void onRequestContact (boolean oneTime);
     void onRequestPoll (boolean oneTime, boolean forceQuiz, boolean forceRegular);
     void onOpenWebApp (String buttonText, String url, boolean oneTime);
+    void onRequestUsers (TdApi.KeyboardButtonTypeRequestUsers button, boolean oneTime);
+    void onRequestChat (TdApi.KeyboardButtonTypeRequestChat button, boolean oneTime);
     void onDestroyCommandKeyboard ();
     void onResizeCommandKeyboard (int size);
   }
