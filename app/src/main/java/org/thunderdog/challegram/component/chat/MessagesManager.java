@@ -323,6 +323,7 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
   }
 
   private long lastViewedMentionMessageId;
+  private long lastJumpedMentionMessageId;
 
   private boolean viewDisplayedMessages (int first, int last) {
     if (first == -1 || last == -1) {
@@ -569,6 +570,7 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
     highlightMessageId = null;
     hasScrolled = false;
     lastViewedMentionMessageId = 0;
+    lastJumpedMentionMessageId = 0;
     lastViewedReactionMessageId = 0;
     chatAdmins = null;
     destroyPinnedMessages(false);
@@ -2892,6 +2894,12 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
   public void scrollToNextMention () {
     if (closestMentions != null && !closestMentions.isEmpty()) {
       TdApi.Message message = closestMentions.remove(0);
+      if (message.id == lastJumpedMentionMessageId) {
+        // Re-tapping the same mention clears unplayed voice/video-note or stuck mentions.
+        tdlib.client().send(new TdApi.OpenMessageContent(message.chatId, message.id), tdlib.silentHandler());
+        tdlib.client().send(new TdApi.ViewMessages(message.chatId, new long[] {message.id}, new TdApi.MessageSourceChatHistory(), true), tdlib.silentHandler());
+      }
+      lastJumpedMentionMessageId = message.id;
       highlightMessage(new MessageId(message.chatId, message.id), HIGHLIGHT_MODE_NORMAL, null, true);
       return;
     }
@@ -2910,14 +2918,22 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
     }
     final long chatId = loader.getChatId();
     final TdApi.MessageTopic topicId = loader.getTopicId();
+    final TdApi.ForumTopic forumTopic = loader.getForumTopic();
     final AtomicBoolean isRetry = new AtomicBoolean();
     mentionsHandler = new CancellableResultHandler() {
       @Override
       public void processResult (final TdApi.Object object) {
         if (object.getConstructor() == TdApi.FoundChatMessages.CONSTRUCTOR) {
           TdApi.FoundChatMessages messages = (TdApi.FoundChatMessages) object;
-          if (messages.totalCount > 0 && messages.messages.length == 0 && isRetry.getAndSet(true)) {
+          if (messages.totalCount > 0 && messages.messages.length == 0 && !isRetry.getAndSet(true)) {
             tdlib.client().send(new TdApi.SearchChatMessages(chatId, topicId, null, null, 0, 0, 10, new TdApi.SearchMessagesFilterUnreadMention()), this);
+          } else if (messages.totalCount == 0 && messages.messages.length == 0) {
+            if (forumTopic != null) {
+              tdlib.client().send(new TdApi.ReadAllForumTopicMentions(chatId, forumTopic.info.forumTopicId), tdlib.silentHandler());
+            } else {
+              tdlib.client().send(new TdApi.ReadAllChatMentions(chatId), tdlib.silentHandler());
+            }
+            setMentions(this, messages, fromMessageId);
           } else {
             setMentions(this, messages, isRetry.get() ? 0 : fromMessageId);
           }
