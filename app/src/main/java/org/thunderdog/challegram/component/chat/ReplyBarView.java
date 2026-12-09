@@ -191,12 +191,10 @@ public class ReplyBarView extends FrameLayoutFix implements View.OnClickListener
   }
 
   @Override protected void dispatchDraw (android.graphics.Canvas canvas) {
-    if (floatingSurface) {
+    if (floatingSurface && floatingIconColor == 0) {
       int color = Theme.getColor(ColorId.glassIcon);
-      if (floatingIconColor != color) {
-        floatingIconColor = color;
-        closeView.setColorFilter(color); replaceMediaView.setColorFilter(color); editMediaView.setColorFilter(color);
-      }
+      floatingIconColor = color;
+      closeView.setColorFilter(color); replaceMediaView.setColorFilter(color); editMediaView.setColorFilter(color);
     }
     super.dispatchDraw(canvas);
   }

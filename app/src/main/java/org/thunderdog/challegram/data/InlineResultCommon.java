@@ -634,23 +634,27 @@ public class InlineResultCommon extends InlineResult<TdApi.InlineQueryResult> im
       fileProgress.draw(view, c);
     }
 
+    int adaptiveTitleColor = view.getAdaptiveTitleColor();
+    int adaptiveTextColor = view.getAdaptiveTextColor();
+    int adaptiveIconColor = view.getAdaptiveIconColor();
+
     if (needCloseButton) {
       Drawable drawable = view.getSparseDrawable(R.drawable.baseline_close_20, ColorId.NONE);
-      Drawables.draw(c, drawable, viewWidth - Screen.dp(11) - drawable.getMinimumWidth(), rectF.centerY() - drawable.getMinimumHeight() / 2f, Paints.getIconGrayPorterDuffPaint());
+      Drawables.draw(c, drawable, viewWidth - Screen.dp(11) - drawable.getMinimumWidth(), rectF.centerY() - drawable.getMinimumHeight() / 2f, adaptiveIconColor != 0 ? Paints.getPorterDuffPaint(adaptiveIconColor) : Paints.getIconGrayPorterDuffPaint());
     }
 
     if (trimmedTitle != null) {
       int textLeft = Screen.dp(11f) + Screen.dp(50f) + Screen.dp(15f);
-      trimmedTitle.draw(c, textLeft, startY + getPaddingVertical() + Screen.dp(5f));
+      trimmedTitle.draw(c, textLeft, startY + getPaddingVertical() + Screen.dp(5f), adaptiveTitleColor != 0 ? () -> adaptiveTitleColor : null, 1f);
     }
 
     if (trackDuration != null) {
-      c.drawText(trackDuration, viewWidth - Screen.dp(11f) - trackDurationWidth, startY + getPaddingVertical() + Screen.dp(18f), Paints.getRegularTextPaint(11f, Theme.textDecentColor()));
+      c.drawText(trackDuration, viewWidth - Screen.dp(11f) - trackDurationWidth, startY + getPaddingVertical() + Screen.dp(18f), Paints.getRegularTextPaint(11f, adaptiveTextColor != 0 ? adaptiveTextColor : Theme.textDecentColor()));
     }
 
     if (trimmedDesc != null) {
       int textLeft = Screen.dp(11f) + Screen.dp(50f) + Screen.dp(15f);
-      trimmedDesc.draw(c, textLeft, startY + getPaddingVertical() + Screen.dp(29f));
+      trimmedDesc.draw(c, textLeft, startY + getPaddingVertical() + Screen.dp(29f), adaptiveTextColor != 0 ? () -> adaptiveTextColor : null, 1f);
     }
   }
 

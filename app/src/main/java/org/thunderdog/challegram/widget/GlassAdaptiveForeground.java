@@ -11,6 +11,7 @@ import org.thunderdog.challegram.component.chat.InputView;
 import org.thunderdog.challegram.component.chat.MessagePreviewView;
 import org.thunderdog.challegram.component.chat.PinnedMessagesBar;
 import org.thunderdog.challegram.component.chat.VoiceVideoButtonView;
+import org.thunderdog.challegram.component.inline.CustomResultView;
 import org.thunderdog.challegram.navigation.BackHeaderButton;
 import org.thunderdog.challegram.navigation.ComplexHeaderView;
 import org.thunderdog.challegram.navigation.HeaderButton;
@@ -82,6 +83,7 @@ public final class GlassAdaptiveForeground {
       || view instanceof CircleButton
       || view instanceof ChatBottomBarView
       || view instanceof MessagePreviewView
+      || view instanceof CustomResultView
       || view instanceof TextView
       || view instanceof ImageView;
   }
@@ -118,6 +120,15 @@ public final class GlassAdaptiveForeground {
       ((MessagePreviewView) view).setAdaptiveColors(
         factor > 0f ? ColorUtils.fromToArgb(baseTitle, BRIGHT_INK, factor) : 0,
         factor > 0f ? ColorUtils.fromToArgb(baseText, BRIGHT_INK_DIMMED, factor) : 0
+      );
+    } else if (view instanceof CustomResultView) {
+      int baseTitle = Theme.getColor(ColorId.glassText);
+      int baseText = Theme.getColor(ColorId.glassTextSecondary);
+      int baseIcon = Theme.getColor(ColorId.glassIcon);
+      ((CustomResultView) view).setAdaptiveColors(
+        factor > 0f ? ColorUtils.fromToArgb(baseTitle, BRIGHT_INK, factor) : 0,
+        factor > 0f ? ColorUtils.fromToArgb(baseText, BRIGHT_INK_DIMMED, factor) : 0,
+        factor > 0f ? ColorUtils.fromToArgb(baseIcon, BRIGHT_INK, factor) : 0
       );
     } else if (view instanceof InputView) {
       InputView iv = (InputView) view;

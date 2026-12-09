@@ -837,7 +837,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       inputGlass.setMessages(messagesView);
       inputGlass.setVideoLayer(this::drawVideoForGlass);
       inputGlass.setAdaptiveForegroundListener(drawable -> adaptiveForeground.apply(
-        drawable, inputView, emojiButton, mediaButton, cameraButton, scheduleButton, commandButton,
+        drawable, inputView, replyBarView, emojiButton, mediaButton, cameraButton, scheduleButton, commandButton,
         sendAsFileButton, sendButton, recordButton, messageSenderButton));
     }
     newChatInput = true;

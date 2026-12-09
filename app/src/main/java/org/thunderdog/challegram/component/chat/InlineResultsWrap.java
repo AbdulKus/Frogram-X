@@ -90,6 +90,7 @@ public class InlineResultsWrap extends FrameLayoutFix implements View.OnClickLis
   private org.thunderdog.challegram.widget.ChatGlassDrawable glass;
   private MessagesController glassController;
   private final android.graphics.Path surfaceClip = new android.graphics.Path();
+  private final org.thunderdog.challegram.widget.GlassAdaptiveForeground adaptiveForeground = new org.thunderdog.challegram.widget.GlassAdaptiveForeground();
 
   private void updateSurface () {
     MessagesController controller = offsetProvider == null && !adapter.useDarkMode() ? findMessagesController() : null;
@@ -97,6 +98,7 @@ public class InlineResultsWrap extends FrameLayoutFix implements View.OnClickLis
     if (glass != null) glass.release();
     glassController = controller;
     glass = controller != null ? controller.createGlassSurface(recyclerView, ColorId.filling) : null;
+    if (glass != null) glass.setAdaptiveForegroundListener(d -> adaptiveForeground.apply(d, recyclerView));
     shadowView.setVisibility(glass != null ? GONE : VISIBLE);
     int side = glass != null ? Screen.dp(8f) : 0;
     recyclerView.setPadding(side, 0, side, 0);
