@@ -119,6 +119,7 @@ import org.thunderdog.challegram.v.HeaderEditText;
 import org.thunderdog.challegram.widget.CustomTextView;
 import org.thunderdog.challegram.widget.ForceTouchView;
 import org.thunderdog.challegram.widget.GlassMenuStyle;
+import org.thunderdog.challegram.widget.ChatGlassDrawable;
 import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.InfiniteRecyclerView;
 import org.thunderdog.challegram.widget.MaterialEditText;
@@ -1345,8 +1346,8 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
     return location[1] + glassPageHeader.bottom();
   }
 
-  final void drawGlassPagePlayer (Canvas c, int width, int top, int bottom) {
-    if (glassPageHeader != null) glassPageHeader.drawPlayer(c, width, top, bottom);
+  final ChatGlassDrawable drawGlassPagePlayer (Canvas c, int width, int top, int bottom) {
+    return glassPageHeader != null ? glassPageHeader.drawPlayer(c, width, top, bottom) : null;
   }
 
   public final void drawTransform (Canvas c, int width, int height) {

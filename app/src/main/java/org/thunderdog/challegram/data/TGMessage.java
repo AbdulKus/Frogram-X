@@ -108,6 +108,7 @@ import org.thunderdog.challegram.ui.FeatureToggles;
 import org.thunderdog.challegram.ui.MessagesController;
 import org.thunderdog.challegram.ui.TranslationControllerV2;
 import org.thunderdog.challegram.unsorted.Settings;
+import org.thunderdog.challegram.util.GlassPalette;
 import org.thunderdog.challegram.util.EmojiStatusHelper;
 import org.thunderdog.challegram.util.GlassRenderState;
 import org.thunderdog.challegram.util.LanguageDetector;
@@ -1904,6 +1905,13 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
     return manager.getColor(ColorId.NONE, ColorId.bubble_overlayText, ColorId.bubble_overlayText_noWallpaper, PropertyId.WALLPAPER_OVERRIDE_OVERLAY);
   }
 
+  private static int shadeFloatingDate (int color, int backdrop, float detachFactor) {
+    float lightness = (float) GlassPalette.luminance(backdrop);
+    float brightFactor = MathUtils.clamp((lightness - .34f) / .4f);
+    int shadeAlpha = Math.round(40f * brightFactor * detachFactor);
+    return shadeAlpha == 0 ? color : ColorUtils.compositeColor(color, shadeAlpha << 24);
+  }
+
   public boolean drawDate (Canvas c, int centerX, int startY, float detachFactor, float alpha) {
     if (!hasDate()) {
       return false;
@@ -1916,6 +1924,9 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
     TextPaint textPaint;
     if (useBubbles()) {
       int color = getBubbleDateBackgroundColor();
+      if (detachFactor > 0f) {
+        color = shadeFloatingDate(color, manager.controller().wallpaper().getDateBackdropColor(), detachFactor);
+      }
       int textColor = getBubbleDateTextColor();
 
       int padding = Screen.dp(8f);
@@ -1930,7 +1941,9 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
         int padding = Screen.dp(10f);
         rectF.set(centerX - pDateWidth / 2 - padding, startY + Screen.dp(8f), centerX + pDateWidth / 2 + padding, startY + Screen.dp(8f) + Screen.dp(26f));
         int radius = Screen.dp(Theme.getDateRadius());
-        c.drawRoundRect(rectF, radius, radius, Paints.fillingPaint(ColorUtils.alphaColor(alpha * detachFactor, Theme.getColor(ColorId.chatBackground))));
+        int backdrop = Theme.getColor(ColorId.chatBackground);
+        int color = shadeFloatingDate(backdrop, backdrop, detachFactor);
+        c.drawRoundRect(rectF, radius, radius, Paints.fillingPaint(ColorUtils.alphaColor(alpha * detachFactor, color)));
         c.drawRoundRect(rectF, radius, radius, Paints.getProgressPaint(ColorUtils.alphaColor(alpha * detachFactor, Theme.separatorColor()), Math.max(1, Screen.dp(.5f))));
       }
       textX = centerX - pDateWidth / 2;

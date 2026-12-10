@@ -322,6 +322,23 @@ public class WallpaperView extends View implements ThemeChangeListener, ChatStyl
     }
   }
 
+  /** Approximate the visible wallpaper from its fill or cached photo palette. */
+  public int getDateBackdropColor () {
+    int fallback = getWallpaperBackground(ThemeManager.instance().currentTheme());
+    if (!isAnimatingChanges() || factor == 0f) {
+      return getDateBackdropColor(wallpaper, receiver, fallback);
+    }
+    int next = getDateBackdropColor(previewWallpaper, preview, fallback);
+    return factor == 1f ? next : ColorUtils.fromToArgb(getDateBackdropColor(wallpaper, receiver, fallback), next, factor);
+  }
+
+  private static int getDateBackdropColor (TGBackground wallpaper, DoubleImageReceiver receiver, int fallback) {
+    if (wallpaper == null || wallpaper.isEmpty()) return fallback;
+    if (wallpaper.isFill() || wallpaper.isPattern()) return wallpaper.getBackgroundColor(fallback);
+    // Overlay swatches carry their own alpha; use the underlying palette RGB.
+    return ColorUtils.color(255, getDefaultOverlayColor(wallpaper, receiver, fallback, false));
+  }
+
   public int getDefaultOverlayColor (int defaultColor, boolean text) {
     if (manager.useBubbles()) {
       if (!isAnimatingChanges() || factor == 0f) {

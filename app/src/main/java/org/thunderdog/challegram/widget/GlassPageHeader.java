@@ -57,9 +57,11 @@ public final class GlassPageHeader {
       });
   }
 
-  public void drawPlayer (Canvas canvas, int width, int top, int bottom) {
+  public ChatGlassDrawable drawPlayer (Canvas canvas, int width, int top, int bottom) {
     playerVisible = true;
-    layoutPlayer(width, top, bottom).draw(canvas);
+    ChatGlassDrawable surface = layoutPlayer(width, top, bottom);
+    surface.draw(canvas);
+    return surface;
   }
 
   public ChatGlassDrawable layoutPlayer (int width, int top, int bottom) {

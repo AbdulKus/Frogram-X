@@ -512,7 +512,7 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
         playerContentBounds.right - Screen.dp(8f), playerContentBounds.bottom, Screen.dp(18f), Screen.dp(18f), Path.Direction.CW);
       canvas.clipPath(clip);
       canvas.translate(playerContentBounds.left, playerContentBounds.top);
-      header.getFilling().drawFloatingPlayer(canvas, Math.round(playerContentBounds.height()));
+      header.getFilling().drawFloatingPlayer(canvas, Math.round(playerContentBounds.height()), playerFrom.playerGlass, playerTo.playerGlass, factor);
       canvas.restoreToCount(save);
     }
   }

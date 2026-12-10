@@ -19,6 +19,7 @@ import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.view.Gravity;
@@ -56,11 +57,15 @@ import org.thunderdog.challegram.ui.PlaybackController;
 import org.thunderdog.challegram.unsorted.Settings;
 import org.thunderdog.challegram.unsorted.Size;
 import org.thunderdog.challegram.util.CounterPlaybackSpeedDrawableSet;
+import org.thunderdog.challegram.util.GlassPalette;
 import org.thunderdog.challegram.util.RateLimiter;
 import org.thunderdog.challegram.util.text.Counter;
 import org.thunderdog.challegram.util.text.Text;
 import org.thunderdog.challegram.util.text.TextColorSet;
 import org.thunderdog.challegram.util.text.TextColorSets;
+import org.thunderdog.challegram.widget.ChatGlassDrawable;
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.voip.GroupVoiceSession;
 import org.thunderdog.challegram.voip.annotation.CallState;
 import org.thunderdog.challegram.voip.gui.CallSettings;
@@ -180,7 +185,8 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
   }
 
   private int getSpeedCounterColor () {
-    return ColorUtils.fromToArgb(Theme.getColor(drawingFloatingPlayer ? ColorId.glassIcon : ColorId.icon), Theme.getColor(drawingFloatingPlayer ? ColorId.glassActive : ColorId.iconActive), speedIsActive.getFloatValue());
+    int base = ColorUtils.fromToArgb(Theme.getColor(drawingFloatingPlayer ? ColorId.glassIcon : ColorId.icon), Theme.getColor(drawingFloatingPlayer ? ColorId.glassActive : ColorId.iconActive), speedIsActive.getFloatValue());
+    return tintPlayerIcon(base, getRightButtonCenter(width, 2, floatingSideInset()));
   }
 
   @Override
@@ -427,7 +433,7 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
         int bottom = org.thunderdog.challegram.util.FloatingPlayerGeometry.pagePlayerBottom(playerBottom, size, hideFactor, offset);
         if (bottom > top) {
           int save = c.saveLayerAlpha(0, top, width, bottom, Math.round(255f * pagePlayerAlpha()));
-          surfaceOwner.drawGlassPagePlayer(c, width, top, bottom);
+          ChatGlassDrawable glass = surfaceOwner.drawGlassPagePlayer(c, width, top, bottom);
           int side = Screen.dp(org.thunderdog.challegram.widget.GlassStyle.SIDE_DP);
           float radius = Screen.dp(18f);
           if (pagePlayerClip == null) pagePlayerClip = new Path();
@@ -435,8 +441,12 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
           pagePlayerClip.addRoundRect(side, top, Math.max(side, width - side), bottom, radius, radius, Path.Direction.CW);
           c.clipPath(pagePlayerClip);
           c.translate(0, offset);
-          drawingFloatingPlayer = true;
-          try { drawOngoingBar(c); } finally { drawingFloatingPlayer = false; c.restoreToCount(save); }
+          try {
+            int hide = (int) (size * hideFactor);
+            drawFloatingPlayer(c, playerTop - hide, playerBottom - hide, glass, null, 0f);
+          } finally {
+            c.restoreToCount(save);
+          }
         }
       }
       return;
@@ -533,16 +543,54 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
     return current != null && current.usesGlassPageHeader();
   }
 
-  public void drawFloatingPlayer (Canvas canvas, int surfaceHeight) {
-    if (!hasVisibleOngoingBar(true)) return;
-    int save = canvas.save();
+  private ChatGlassDrawable playerGlass, incomingPlayerGlass;
+  private float playerGlassTransition;
+  private int playerTitleColor, playerSubtitleColor;
+  private final TextColorSet playerTitleColors = () -> playerTitleColor;
+  private final TextColorSet playerSubtitleColors = () -> playerSubtitleColor;
+
+  public void drawFloatingPlayer (Canvas canvas, int surfaceHeight, ChatGlassDrawable glass) {
+    drawFloatingPlayer(canvas, surfaceHeight, glass, null, 0f);
+  }
+
+  void drawFloatingPlayer (Canvas canvas, int surfaceHeight, ChatGlassDrawable glass, ChatGlassDrawable incoming, float transition) {
+    if (hasVisibleOngoingBar(true)) {
+      drawFloatingPlayer(canvas, 0, surfaceHeight, glass, incoming, transition);
+    }
+  }
+
+  private void drawFloatingPlayer (Canvas canvas, int top, int bottom, ChatGlassDrawable glass, ChatGlassDrawable incoming, float transition) {
     drawingFloatingPlayer = true;
+    playerGlass = glass;
+    incomingPlayerGlass = incoming;
+    playerGlassTransition = transition;
     try {
-      drawOngoingBar(canvas, 0, surfaceHeight);
+      drawOngoingBar(canvas, top, bottom);
     } finally {
       drawingFloatingPlayer = false;
-      canvas.restoreToCount(save);
+      playerGlass = incomingPlayerGlass = null;
     }
+  }
+
+  private static float playerInkFactor (ChatGlassDrawable glass, int left, int right) {
+    if (glass == null) return 0f;
+    Rect bounds = glass.getBounds();
+    int inset = bounds.height() / 4;
+    return GlassPalette.darkForegroundFactor(glass.sampleBlendedLuminance(left, bounds.top + inset, right, bounds.bottom - inset));
+  }
+
+  private int tintPlayerInk (int base, int bright, int left, int right) {
+    if (playerGlass == null || !Theme.isDark()) return base;
+    float factor = playerInkFactor(playerGlass, left, right);
+    if (incomingPlayerGlass != null && incomingPlayerGlass != playerGlass) {
+      factor += (playerInkFactor(incomingPlayerGlass, left, right) - factor) * playerGlassTransition;
+    }
+    return ColorUtils.fromToArgb(base, bright, factor);
+  }
+
+  private int tintPlayerIcon (int base, int center) {
+    int radius = Screen.dp(SIZE / 2f);
+    return tintPlayerInk(base, GlassAdaptiveForeground.BRIGHT_INK, center - radius, center + radius);
   }
 
   public boolean onFloatingPlayerTouch (MotionEvent event, int surfaceHeight) {
@@ -778,19 +826,19 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
     }
 
     TdApi.File file = TD.getFile(playingMessage);
-    DrawAlgorithms.drawPlayPause(c, getRightButtonCenter(width, 0, sideInset), playerBottom - Size.getHeaderPlayerSize() / 2, Screen.dp(12f), playPausePath, playPauseDrawFactor, playPauseDrawFactor = playPauseFactor, file != null ? TD.getFileProgress(file) : 1f, ColorUtils.alphaColor(barAlpha, Theme.getColor(drawingFloatingPlayer ? ColorId.glassIcon : ColorId.icon)));
+    int iconColor = Theme.getColor(drawingFloatingPlayer ? ColorId.glassIcon : ColorId.icon);
+    DrawAlgorithms.drawPlayPause(c, getRightButtonCenter(width, 0, sideInset), playerBottom - Size.getHeaderPlayerSize() / 2, Screen.dp(12f), playPausePath, playPauseDrawFactor, playPauseDrawFactor = playPauseFactor, file != null ? TD.getFileProgress(file) : 1f, ColorUtils.alphaColor(barAlpha, tintPlayerIcon(iconColor, getRightButtonCenter(width, 0, sideInset))));
 
-    Drawables.draw(c, forwardIcon, getRightButtonLeft(width, 1, sideInset), playerBottom - Size.getHeaderPlayerSize() / 2 - forwardIcon.getMinimumHeight() / 2, !drawingFloatingPlayer && barAlpha == 1f ? Paints.getIconGrayPorterDuffPaint() : Paints.getPorterDuffPaint(ColorUtils.alphaColor(barAlpha, Theme.getColor(drawingFloatingPlayer ? ColorId.glassIcon : ColorId.icon))));
-    drawCloseIcon(c, playerTop, width, playerBottom, false);
+    Drawables.draw(c, forwardIcon, getRightButtonLeft(width, 1, sideInset), playerBottom - Size.getHeaderPlayerSize() / 2 - forwardIcon.getMinimumHeight() / 2, !drawingFloatingPlayer && barAlpha == 1f ? Paints.getIconGrayPorterDuffPaint() : Paints.getPorterDuffPaint(ColorUtils.alphaColor(barAlpha, tintPlayerIcon(iconColor, getRightButtonCenter(width, 1, sideInset)))));
+    drawCloseIcon(c, playerTop, playerBottom, iconColor);
 
-    drawOngoingText(c, playerTop, rectWidth, playerBottom, Screen.dp(67f) + sideInset, null, 1f, 1f);
+    drawOngoingText(c, playerTop, rectWidth, playerBottom, Screen.dp(drawingFloatingPlayer ? FLOATING_AUDIO_TEXT_START_DP : 67f), null, 1f, 1f);
   }
 
-  private void drawCloseIcon (Canvas c, int playerTop, float rectWidth, int playerBottom, boolean alignRight) {
-    final float barAlpha = drawingFloatingPlayer ? 1f : dropShadowAlpha;
-    int sideInset = floatingSideInset();
-    float cx = alignRight ? rectWidth - Screen.dp(50f) / 2 - sideInset : Screen.dp(28f) + sideInset;
-    DrawAlgorithms.drawMark(c, cx, playerTop + (playerBottom - playerTop) / 2, 1f, Screen.dp(9f), Paints.getProgressPaint(ColorUtils.alphaColor(barAlpha, Theme.getColor(drawingFloatingPlayer ? ColorId.glassIcon : ColorId.icon)),  Screen.dp(2f)));
+  private void drawCloseIcon (Canvas c, int playerTop, int playerBottom, int iconColor) {
+    float barAlpha = drawingFloatingPlayer ? 1f : dropShadowAlpha;
+    int center = floatingSideInset() + Screen.dp(GlassStyle.HEADER_BUTTON_CENTER_DP);
+    DrawAlgorithms.drawMark(c, center, playerTop + (playerBottom - playerTop) / 2, 1f, Screen.dp(9f), Paints.getProgressPaint(ColorUtils.alphaColor(barAlpha, tintPlayerIcon(iconColor, center)), Screen.dp(2f)));
   }
 
   // Ongoing bar text
@@ -843,21 +891,33 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
     final float barAlpha = drawingFloatingPlayer ? 1f : dropShadowAlpha;
     int textTop = Screen.dp(9f);
     int save = -1;
+    int rightLimit = width;
+    TextColorSet titleColors = theme, subtitleColors = theme;
     if (drawingFloatingPlayer) {
       int sideInset = floatingSideInset();
-      int rightLimit = isCurrentSection(SECTION_CALL)
+      rightLimit = isCurrentSection(SECTION_CALL)
         ? width - Screen.dp(12f) - sideInset - micIcon.getMinimumWidth() - Screen.dp(6f)
         : getRightButtonLeft(width, 2, sideInset) - Screen.dp(6f);
-      if (rightLimit > textLeft) {
-        save = c.save();
-        c.clipRect(textLeft, playerTop, rightLimit, playerBottom);
+      if (rightLimit <= textLeft) return;
+      save = c.save();
+      c.clipRect(textLeft, playerTop, rightLimit, playerBottom);
+      if (theme == null) {
+        int subtitleLeft = textLeft + getTitleWidth();
+        if (trimmedTitle != null) {
+          playerTitleColor = tintPlayerInk(Theme.getColor(ColorId.glassText), GlassAdaptiveForeground.BRIGHT_INK, textLeft, Math.min(subtitleLeft, rightLimit));
+        }
+        if (trimmedSubtitle != null && subtitleLeft < rightLimit) {
+          playerSubtitleColor = tintPlayerInk(Theme.getColor(ColorId.glassTextSecondary), GlassAdaptiveForeground.BRIGHT_INK_SECONDARY, subtitleLeft, Math.min(subtitleLeft + trimmedSubtitle.getWidth(), rightLimit));
+        }
+        titleColors = playerTitleColors;
+        subtitleColors = playerSubtitleColors;
       }
     }
     if (trimmedTitle != null) {
-      trimmedTitle.draw(c, textLeft, playerTop + textTop, theme != null ? theme : drawingFloatingPlayer ? TextColorSets.GLASS_TEXT : null, titleAlpha * barAlpha);
+      trimmedTitle.draw(c, textLeft, playerTop + textTop, titleColors, titleAlpha * barAlpha);
     }
-    if (trimmedSubtitle != null) {
-      trimmedSubtitle.draw(c, textLeft + getTitleWidth(), playerTop + textTop, theme != null ? theme : drawingFloatingPlayer ? TextColorSets.GLASS_SECONDARY : null, textAlpha * barAlpha);
+    if (trimmedSubtitle != null && textLeft + getTitleWidth() < rightLimit) {
+      trimmedSubtitle.draw(c, textLeft + getTitleWidth(), playerTop + textTop, subtitleColors, textAlpha * barAlpha);
     }
     if (save != -1) {
       c.restoreToCount(save);
@@ -1587,13 +1647,18 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
   private static final int SIZE = 24;
   private static final int OFFSET = 12;
   private static final int GAP = 8;
+  private static final float FLOATING_AUDIO_TEXT_START_DP = 65f;
+
+  private static int getRightButtonInset (int sideInset) {
+    return sideInset == 0 ? Screen.dp(OFFSET) : sideInset + Screen.dp(GlassStyle.HEADER_BUTTON_CENTER_DP) - Screen.dp(SIZE / 2f);
+  }
 
   private static int getRightButtonIndex (int width, float x, int sideInset) {
-    return Math.max(0, ((int) (width - sideInset - x - Screen.dp(OFFSET - GAP / 2f))) / Screen.dp(SIZE + GAP));
+    return Math.max(0, ((int) (width - x - getRightButtonInset(sideInset) + Screen.dp(GAP / 2f))) / Screen.dp(SIZE + GAP));
   }
 
   private static int getRightButtonLeft (int width, int index, int sideInset) {
-    return width - sideInset - Screen.dp(OFFSET + SIZE * (index + 1) + GAP * index);
+    return width - getRightButtonInset(sideInset) - Screen.dp(SIZE * (index + 1) + GAP * index);
   }
 
   private static int getRightButtonRight (int width, int index, int sideInset) {

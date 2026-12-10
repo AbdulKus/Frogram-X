@@ -588,7 +588,7 @@ public class ChatsController extends TelegramViewController<ChatsController.Argu
         clip.reset();
         clip.addRoundRect(Screen.dp(8f), 0, getWidth() - Screen.dp(8f), getHeight(), Screen.dp(18f), Screen.dp(18f), android.graphics.Path.Direction.CW);
         canvas.clipPath(clip);
-        headerView.getFilling().drawFloatingPlayer(canvas, getHeight());
+        headerView.getFilling().drawFloatingPlayer(canvas, getHeight(), archivePlayerGlass);
         canvas.restoreToCount(save);
       }
       @Override public boolean onTouchEvent (MotionEvent event) {

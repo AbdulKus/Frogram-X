@@ -59,6 +59,7 @@ import org.thunderdog.challegram.tool.Views;
 import org.thunderdog.challegram.unsorted.Size;
 import org.thunderdog.challegram.util.ToggleDelegate;
 import org.thunderdog.challegram.v.HeaderEditText;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.ClearButton;
 import org.thunderdog.challegram.widget.EmojiTextView;
 import org.thunderdog.challegram.widget.PopupLayout;
@@ -295,7 +296,7 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
     backButton.setParentHeader(this);
     backButton.setOnClickListener(backButton);
     backButton.setVisibility(View.GONE);
-    backButton.setLayoutParams(FrameLayoutFix.newParams(Screen.dp(56f), Size.getHeaderPortraitSize(), Gravity.TOP | (Lang.rtl() ? Gravity.RIGHT : Gravity.LEFT)));
+    backButton.setLayoutParams(FrameLayoutFix.newParams(Screen.dp(GlassStyle.HEADER_BUTTON_WIDTH_DP), Size.getHeaderPortraitSize(), Gravity.TOP | (Lang.rtl() ? Gravity.RIGHT : Gravity.LEFT)));
 
     addView(backButton);
 

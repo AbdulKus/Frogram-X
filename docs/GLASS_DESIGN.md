@@ -72,6 +72,11 @@ This is the reference for new and existing floating UI. Shared implementation:
   so it cannot cut off the avatar or cover the title. Fade its controls in only
   over the final 20% of its reveal, avoiding a thin fragment of a card/controls
   while the photograph still occupies the header. Hidden controls reject touches.
+  The floating audio player's close and play/pause controls use the
+  header button half-width (28dp) as their inset from the glass edges. Sample the player
+  backdrop separately under the title, subtitle and each action. Blend those
+  foreground factors between pages during navigation and keep the semantic
+  theme colours on light glass.
 - Settings and profile rows scroll behind the floating header to the screen edge.
   Extend the page's painting viewport without moving the original rows or
   changing the logical viewport, clearance, scroll origin, avatar-collapse or media coordinates.
@@ -249,6 +254,10 @@ This is the reference for new and existing floating UI. Shared implementation:
   standard `44dp` centered circular `GlassRippleDrawable` feedback, `glassIcon`
   inactive tint, and `glassActive` tinted halo/ring when toggled on to send the
   untruncated draft as `message.txt`.
+
+- Floating chat date labels gain a soft shade on light wallpaper or chat
+  backgrounds. Introduce it as the label detaches from its row and fade it
+  out with the label. Use the existing wallpaper fill or photo palette.
 
 - The navigation drawer (`DrawerController`) is a full-screen start-edge
   navigation destination rather than a separate fixed-width sheet over the

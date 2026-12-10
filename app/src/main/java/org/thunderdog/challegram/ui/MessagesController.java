@@ -950,7 +950,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
           playerClip.reset();
           playerClip.addRoundRect(Screen.dp(8f), 0, getWidth() - Screen.dp(8f), getHeight(), Screen.dp(18f), Screen.dp(18f), android.graphics.Path.Direction.CW);
           canvas.clipPath(playerClip);
-          headerView.getFilling().drawFloatingPlayer(canvas, getHeight());
+          headerView.getFilling().drawFloatingPlayer(canvas, getHeight(), playerGlass);
           canvas.restoreToCount(save);
         }
         @Override public boolean onTouchEvent (MotionEvent event) {
