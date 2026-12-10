@@ -28,7 +28,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
-import android.view.ViewTreeObserver;
 import android.widget.ScrollView;
 
 import androidx.annotation.Nullable;
@@ -53,7 +52,7 @@ import me.vkryl.android.ViewUtils;
 import me.vkryl.core.ColorUtils;
 import me.vkryl.core.lambda.Destroyable;
 
-public class CommandKeyboardLayout extends ViewGroup implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener, View.OnClickListener, Destroyable {
+public class CommandKeyboardLayout extends ViewGroup implements View.OnClickListener, Destroyable {
   private boolean oneTime;
   private int rowsCount;
   private int[] columnCount;
@@ -62,10 +61,7 @@ public class CommandKeyboardLayout extends ViewGroup implements ViewTreeObserver
   private int spacing;
   private int minSize;
 
-  private boolean blockLayout;
-
   private Callback callback;
-  private ViewTreeObserver observer;
   private boolean destroyed;
 
   public CommandKeyboardLayout (Context context) {
@@ -75,32 +71,11 @@ public class CommandKeyboardLayout extends ViewGroup implements ViewTreeObserver
     minSize = Screen.dp(42f);
     size = Keyboard.getSize();
     setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, size));
-    addOnAttachStateChangeListener(this);
-  }
-
-  @Override public void onViewAttachedToWindow (View view) {
-    if (destroyed) return;
-    removePreDrawListener();
-    observer = getViewTreeObserver();
-    observer.addOnPreDrawListener(this);
-  }
-
-  private void removePreDrawListener () {
-    if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
-    observer = null;
-  }
-
-  @Override public void onViewDetachedFromWindow (View view) {
-    removePreDrawListener();
-    keyboardState = 0;
-    framesDropped = 0;
   }
 
   @Override public void performDestroy () {
     if (destroyed) return;
     destroyed = true;
-    removePreDrawListener();
-    removeOnAttachStateChangeListener(this);
     for (int i = 0; i < getChildCount(); i++) {
       View child = getChildAt(i);
       if (child instanceof Destroyable) ((Destroyable) child).performDestroy();
@@ -124,10 +99,8 @@ public class CommandKeyboardLayout extends ViewGroup implements ViewTreeObserver
   public void setKeyboard (TdApi.ReplyMarkupShowKeyboard keyboard) {
     oneTime = keyboard.oneTime;
     fillLayout(keyboard.rows);
-    resizeKeyboard(keyboard.resizeKeyboard);
-    // The floating keyboard is narrower than the screen. Reuse its actual
-    // width when a bot replaces the rows without resizing the parent.
-    layoutChildren(getMeasuredWidth() > 0 ? getMeasuredWidth() : Screen.currentWidth(), false, 0);
+    resizeToContent = keyboard.resizeKeyboard;
+    size = rowsCount == 0 ? 0 : minSize * rowsCount + spacing * (rowsCount - 1) + spacingBig * 2;
     requestLayout();
     if (getParent() != null) {
       ((ScrollView) getParent()).scrollTo(0, 0);
@@ -137,7 +110,6 @@ public class CommandKeyboardLayout extends ViewGroup implements ViewTreeObserver
   private void fillLayout (TdApi.KeyboardButton[][] rows) {
     rowsCount = rows.length;
     columnCount = new int[rowsCount];
-    blockLayout = true;
 
     int count = getChildCount();
     int column = 0, j = 0;
@@ -177,12 +149,6 @@ public class CommandKeyboardLayout extends ViewGroup implements ViewTreeObserver
         }
       }
     }
-    blockLayout = false;
-  }
-
-  private void resizeKeyboard (boolean customSize) {
-    int size = minSize * rowsCount + spacing * (rowsCount - 1) + spacingBig * 2;
-    setSize(size, customSize ? size : Keyboard.getSize());
   }
 
   private @Nullable ViewController<?> themeProvider;
@@ -341,127 +307,47 @@ public class CommandKeyboardLayout extends ViewGroup implements ViewTreeObserver
   }
 
   private int size;
+  private boolean resizeToContent;
 
-  public int getParentSize () {
-    ViewParent parent = getParent();
-    if (parent != null) {
-      ViewGroup viewGroup = (ViewGroup) parent;
-      return viewGroup.getLayoutParams().height - viewGroup.getPaddingBottom();
-    }
-    return 0;
+  public int getViewportHeight (int availableHeight) {
+    return resizeToContent ? Math.min(size, availableHeight) : availableHeight;
   }
-
-  public void setSize (int size, int parentSize) {
-    boolean hasParent = getParent() != null;
-    if (hasParent) {
-      ((View) getParent()).getLayoutParams().height = Math.min(parentSize, minSize * 7);
-    }
-    if (this.size != size) {
-      this.size = size;
-      getLayoutParams().height = size;
-      requestLayout();
-    } else if (hasParent) {
-      getParent().requestLayout();
-    }
-    if (hasParent && callback != null) {
-      callback.onResizeCommandKeyboard(getParentSize());
-    }
-  }
-
-  // Layout
 
   @Override
   protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
-    setMeasuredDimension(widthMeasureSpec, MeasureSpec.makeMeasureSpec(Math.max(getParentSize(), size) + getPaddingBottom() + getPaddingTop(), MeasureSpec.EXACTLY));
-    // children measuring is inside onLayout
+    int width = MeasureSpec.getSize(widthMeasureSpec);
+    int viewport = getParent() instanceof View ? ((View) getParent()).getLayoutParams().height : 0;
+    int height = Math.max(size, viewport);
+    setMeasuredDimension(width, height);
+    layoutRows(width, height, false);
   }
-
-  int wasChanged;
 
   @Override
-  protected void onLayout (boolean changed, int l, int t, int r, int b) {
-    int width = r - l;
-
-    if (blockLayout) {
-      if (changed) {
-        wasChanged = width;
-      }
-      return;
-    }
-
-    if (wasChanged != 0) {
-      width = wasChanged;
-      changed = true;
-      wasChanged = 0;
-    }
-
-    if (changed) {
-      layoutChildren(width, true, 0);
-    } else {
-      for (int i = 0; i < getChildCount(); i++) {
-        View v = getChildAt(i);
-        if (v.getVisibility() == View.GONE) continue;
-        MarginLayoutParams mp = (MarginLayoutParams) v.getLayoutParams();
-        v.measure(MeasureSpec.makeMeasureSpec(mp.width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(mp.height, MeasureSpec.EXACTLY));
-        v.layout(mp.leftMargin, mp.topMargin, mp.leftMargin + mp.width, mp.topMargin + mp.height);
-      }
-    }
+  protected void onLayout (boolean changed, int left, int top, int right, int bottom) {
+    layoutRows(right - left, bottom - top, true);
   }
 
-  private void layoutChildren (int currentWidth, boolean layout, int top) {
-    int count = getChildCount();
-    if (rowsCount == 0 || count == 0) return;
-
-    float frameWidth = currentWidth - spacingBig * 2 - spacing * (columnCount[0] - 1);
-    float frameHeight = Math.max(getParentSize(), size) - spacingBig * 2 - spacing * (rowsCount - 1);
-
-    int cx = spacingBig;
-    int cy = spacingBig;
-    int cw = (int) (frameWidth / (float) columnCount[0]);
-    int ch = (int) (frameHeight / (float) rowsCount);
-
-    int row = 0;
-    int i = 0, c = 0;
-    while (i < count) {
-      if (columnCount[row] == 0) {
-        row++;
-        continue;
-      }
-
-      View v = getChildAt(i);
-      layoutChild(v, cx, cy, cw, ch);
-      if (layout) {
-        v.measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ch, MeasureSpec.EXACTLY));
-        v.layout(cx, top + cy, cw + cx, top + cy + ch);
-      }
-
-      i++;
-      c++;
-
-      if (c == columnCount[row]) {
-        if (++row == rowsCount) {
-          break;
+  private void layoutRows (int width, int height, boolean position) {
+    if (rowsCount == 0) return;
+    int availableHeight = Math.max(0, height - 2 * spacingBig - (rowsCount - 1) * spacing);
+    int index = 0;
+    for (int row = 0; row < rowsCount; row++) {
+      int columns = columnCount[row];
+      if (columns == 0) continue;
+      int top = spacingBig + spacing * row + availableHeight * row / rowsCount;
+      int bottom = spacingBig + spacing * row + availableHeight * (row + 1) / rowsCount;
+      int availableWidth = Math.max(0, width - 2 * spacingBig - (columns - 1) * spacing);
+      for (int column = 0; column < columns; column++) {
+        View child = getChildAt(index++);
+        int left = spacingBig + spacing * column + availableWidth * column / columns;
+        int right = spacingBig + spacing * column + availableWidth * (column + 1) / columns;
+        if (position) {
+          child.layout(left, top, right, bottom);
+        } else {
+          child.measure(MeasureSpec.makeMeasureSpec(right - left, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(bottom - top, MeasureSpec.EXACTLY));
         }
-        cx = spacingBig;
-        cy = cy + spacing + ch;
-        frameWidth = currentWidth - spacingBig * 2 - spacing * (columnCount[row] - 1);
-        cw = (int) (frameWidth / (float) columnCount[row]);
-        c = 0;
-      } else {
-        cx += cw + spacing;
       }
-    }
-  }
-
-  private void layoutChild (View child, int x, int y, int w, int h) {
-    MarginLayoutParams params = (MarginLayoutParams) child.getLayoutParams();
-
-    if (params.leftMargin != x || params.topMargin != y || params.width != w || params.height != h) {
-      params.leftMargin = x;
-      params.topMargin = y;
-      params.width = w;
-      params.height = h;
-      child.requestLayout();
     }
   }
 
@@ -474,54 +360,6 @@ public class CommandKeyboardLayout extends ViewGroup implements ViewTreeObserver
     void onRequestUsers (TdApi.KeyboardButtonTypeRequestUsers button, boolean oneTime);
     void onRequestChat (TdApi.KeyboardButtonTypeRequestChat button, boolean oneTime);
     void onDestroyCommandKeyboard ();
-    void onResizeCommandKeyboard (int size);
   }
 
-  // TODO: 13/08/15 Merge this code with EmojiLayout
-  // Keyboard utils
-
-  int keyboardState;
-
-  public void showKeyboard (EditText input) {
-    keyboardState = 1;
-    Keyboard.show(input);
-  }
-
-  public void hideKeyboard (EditText input) {
-    keyboardState = 2;
-    Keyboard.hide(input);
-  }
-
-  public void onKeyboardStateChanged (boolean visible) {
-    if (keyboardState == 1 && visible) {
-      framesDropped = 35;
-    } else if (keyboardState == 2 && !visible) {
-      keyboardState = 0;
-    }
-  }
-
-  private int framesDropped;
-
-  @Override
-  public boolean onPreDraw () {
-    if (keyboardState == 1) {
-      if (++framesDropped >= 40) {
-        framesDropped = 0;
-        keyboardState = 0;
-        return true;
-      }
-      return false;
-    }
-
-    if (keyboardState == 2) {
-      if (++framesDropped >= 40) {
-        framesDropped = 0;
-        keyboardState = 0;
-        return true;
-      }
-      return false;
-    }
-
-    return true;
-  }
 }

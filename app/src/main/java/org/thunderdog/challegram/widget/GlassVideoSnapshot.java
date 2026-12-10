@@ -14,7 +14,6 @@ import android.view.TextureView;
 /** Asynchronous, double-buffered video samples for software glass captures. */
 public final class GlassVideoSnapshot {
   private final Handler handler = new Handler(Looper.getMainLooper());
-  private final boolean copyInBackground;
   private HandlerThread copyThread;
   private Handler copyHandler;
   private SurfaceTexture source;
@@ -22,22 +21,26 @@ public final class GlassVideoSnapshot {
   private Bitmap frame, spare;
   private long generation, capturedRevision = -1, lastRequestTime;
   private boolean pending;
-
-  public GlassVideoSnapshot () { this(Build.VERSION.SDK_INT < 34); }
-
-  GlassVideoSnapshot (boolean copyInBackground) { this.copyInBackground = copyInBackground; }
+  private Runnable retry;
+  private int retryCount;
 
   /** UI thread only. Drawing always uses the completed sample, never waits for the GPU. */
   public Bitmap frame (TextureView texture, long revision, Runnable onReady) {
     SurfaceTexture nextSource = texture.getSurfaceTexture();
-    if (!texture.isAvailable() || nextSource == null) return null;
+    if (Build.VERSION.SDK_INT < 24 || !texture.isAvailable() || nextSource == null) return null;
     if (source != nextSource) {
       reset();
       source = nextSource;
       surface = new Surface(source);
     }
     long now = SystemClock.uptimeMillis();
-    if (pending || capturedRevision == revision || (lastRequestTime != 0 && now - lastRequestTime < 33L)) return frame;
+    if (pending || capturedRevision == revision) return frame;
+    long remaining = 33L - (now - lastRequestTime);
+    if (lastRequestTime != 0 && remaining > 0) {
+      requestRetry(onReady, remaining);
+      return frame;
+    }
+    cancelRetry();
     if (spare == null) spare = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
     Bitmap destination = spare;
     long requestGeneration = generation;
@@ -53,7 +56,10 @@ public final class GlassVideoSnapshot {
             spare = frame;
             frame = destination;
             capturedRevision = revision;
+            retryCount = 0;
             onReady.run();
+          } else if (retryCount++ < 2) {
+            requestRetry(onReady, 34L);
           }
         }, handler);
       } catch (IllegalArgumentException | IllegalStateException ignored) {
@@ -61,23 +67,37 @@ public final class GlassVideoSnapshot {
         handler.post(() -> { if (requestGeneration == generation) pending = false; });
       }
     };
-    if (copyInBackground) {
-      // Older PixelCopy implementations perform the readback in request(), even
-      // though they deliver the result through a callback. Keep that off the UI.
-      if (copyThread == null) {
-        copyThread = new HandlerThread("GlassVideoCopy");
-        copyThread.start();
-        copyHandler = new Handler(copyThread.getLooper());
-      }
-      copyHandler.post(request);
-    } else {
-      request.run();
+    // PixelCopy on some Android versions performs readback before returning.
+    if (copyThread == null) {
+      copyThread = new HandlerThread("GlassVideoCopy");
+      copyThread.start();
+      copyHandler = new Handler(copyThread.getLooper());
     }
+    copyHandler.post(request);
     return frame;
+  }
+
+  private void requestRetry (Runnable onReady, long delay) {
+    if (retry == null) {
+      retry = () -> {
+        retry = null;
+        onReady.run();
+      };
+      handler.postDelayed(retry, delay);
+    }
+  }
+
+  private void cancelRetry () {
+    if (retry != null) {
+      handler.removeCallbacks(retry);
+      retry = null;
+    }
   }
 
   public void reset () {
     generation++;
+    cancelRetry();
+    retryCount = 0;
     if (surface != null) surface.release();
     if (copyThread != null) copyThread.quitSafely();
     copyThread = null;

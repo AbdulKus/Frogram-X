@@ -182,6 +182,8 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     new int[] {0x28ffffff, 0x06ffffff, 0x00000000}, null, Shader.TileMode.CLAMP);
   private ViewTreeObserver observer;
   private final ViewTreeObserver.OnPreDrawListener prepareFrame;
+  private final ViewTreeObserver.OnWindowFocusChangeListener refreshOnWindowFocus;
+  private long windowCaptureGeneration;
   private final int[] messagesPosition = new int[2];
   private final int[] changedPosition = new int[2];
   private final GlassFrameCache frames = new GlassFrameCache();
@@ -243,6 +245,16 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     this.backdrop = backdrop;
     this.host = host;
     this.colorId = colorId;
+    refreshOnWindowFocus = focused -> {
+      if (focused && !released) {
+        frames.clear();
+        windowCaptureGeneration++;
+        windowCapturePending = false;
+        windowCaptureFailed = false;
+        requestedWindowBounds.setEmpty();
+        invalidateBackdrop();
+      }
+    };
     prepareFrame = () -> {
       if (!released && enabled && !navigationFrozen && isHostVisible() && prepareBackdrop()) host.invalidate();
       return true;
@@ -261,24 +273,34 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   }
 
   private boolean isHostVisible () {
-    return host.getWindowToken() != null && host.isShown() && hasVisibleAlpha();
+    return host.getWindowToken() != null && host.getWindowVisibility() == View.VISIBLE && host.isShown() && hasVisibleAlpha();
   }
 
   @Override public void onViewAttachedToWindow (View view) {
     if (released) return;
-    if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(prepareFrame);
+    if (observer != null && observer.isAlive()) {
+      observer.removeOnPreDrawListener(prepareFrame);
+      observer.removeOnWindowFocusChangeListener(refreshOnWindowFocus);
+    }
     sample = null;
     capture = null;
     sampleCanvas = null;
     frames.clear();
     observer = host.getViewTreeObserver();
     observer.addOnPreDrawListener(prepareFrame);
+    observer.addOnWindowFocusChangeListener(refreshOnWindowFocus);
     invalidateBackdrop();
   }
 
   @Override public void onViewDetachedFromWindow (View view) {
-    if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(prepareFrame);
+    if (observer != null && observer.isAlive()) {
+      observer.removeOnPreDrawListener(prepareFrame);
+      observer.removeOnWindowFocusChangeListener(refreshOnWindowFocus);
+    }
     observer = null;
+    windowCaptureGeneration++;
+    windowCapturePending = false;
+    requestedWindowBounds.setEmpty();
   }
 
   public void setEnabled (boolean enabled) {
@@ -627,22 +649,24 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     Rect local = new Rect(region);
     local.offset(-x, -y);
     // Position can change as the keyboard or a dialog's content changes size.
-    if (sample != null && region.equals(requestedWindowBounds) &&
+    if (!backdropDirty && sample != null && region.equals(requestedWindowBounds) &&
         sampleBounds.left == local.left && sampleBounds.top == local.top &&
         sampleBounds.right == local.right && sampleBounds.bottom == local.bottom) return;
     requestedWindowBounds.set(region);
     windowCapturePending = true;
+    backdropDirty = false;
+    long generation = windowCaptureGeneration;
     int step = Math.max(Screen.dp(6), Math.max(region.width(), region.height()) / 92);
     int width = Math.max(1, (region.width() + step - 1) / step);
     int height = Math.max(1, (region.height() + step - 1) / step);
     Bitmap bitmap = Bitmap.createBitmap(width * 2, height * 2, Bitmap.Config.ARGB_8888);
     try {
       PixelCopy.request(backdropWindow, region, bitmap, result -> {
-        windowCapturePending = false;
-        if (released) {
+        if (released || generation != windowCaptureGeneration) {
           bitmap.recycle();
           return;
         }
+        windowCapturePending = false;
         if (result == PixelCopy.SUCCESS) {
           new Canvas(bitmap).drawColor(backdropDimColor);
           sampleBounds.set(local);
@@ -656,7 +680,7 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
           windowCaptureFailed = true;
         }
         bitmap.recycle();
-        invalidateBackdrop();
+        host.invalidate();
       }, new Handler(Looper.getMainLooper()));
     } catch (IllegalArgumentException | IllegalStateException e) {
       windowCapturePending = false;

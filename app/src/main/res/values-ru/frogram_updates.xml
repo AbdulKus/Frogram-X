@@ -11,6 +11,7 @@
   <string name="FrogramUpdateReady">Обновление готово к установке</string>
   <string name="FrogramUpdateVerifying">Проверка файла…</string>
   <string name="FrogramUpToDate">Установлена последняя версия</string>
+  <string name="FrogramFullChangelog">Все изменения на GitHub</string>
   <string name="FrogramNoReleaseNotes">Изменения не указаны</string>
   <string name="FrogramUpdateCheckFailed">Не удалось проверить обновления</string>
   <string name="FrogramUpdateDownloadFailed">Не удалось скачать. Попробуйте ещё раз.</string>

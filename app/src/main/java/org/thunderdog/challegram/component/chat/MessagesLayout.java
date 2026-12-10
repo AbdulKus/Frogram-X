@@ -70,9 +70,6 @@ public class MessagesLayout extends RelativeLayout implements Animated {
     boolean emojiState = controller.getEmojiState();
     KeyboardFrameLayout emojiLayout = controller.getEmojiKeyboardLayout();
 
-    boolean commandsState = controller.getCommandsState();
-    CommandKeyboardLayout keyboardLayout = controller.getKeyboardLayout();
-
     int height = getMeasuredHeight();
     super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     if (controller.updateMeasuredFloatingInsets()) {
@@ -80,7 +77,7 @@ public class MessagesLayout extends RelativeLayout implements Animated {
       // any pending RecyclerView scroll is consumed by its first layout.
       super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
-    changedMin = height > getMeasuredHeight() && ((emojiState && emojiLayout != null) || (commandsState && keyboardLayout != null)) && getMeasuredWidth() == lastMeasuredWidth;
+    changedMin = height > getMeasuredHeight() && emojiState && emojiLayout != null && getMeasuredWidth() == lastMeasuredWidth;
     lastMeasuredWidth = getMeasuredWidth();
   }
 
@@ -98,14 +95,8 @@ public class MessagesLayout extends RelativeLayout implements Animated {
       boolean emojiState = controller.getEmojiState();
       KeyboardFrameLayout emojiLayout = controller.getEmojiKeyboardLayout();
 
-      boolean commandsState = controller.getCommandsState();
-      CommandKeyboardLayout keyboardLayout = controller.getKeyboardLayout();
-
       if (emojiState && emojiLayout != null) {
         emojiLayout.onKeyboardStateChanged(true);
-      }
-      if (commandsState && keyboardLayout != null) {
-        keyboardLayout.onKeyboardStateChanged(true);
       }
     }
     if (pendingAction != null) {

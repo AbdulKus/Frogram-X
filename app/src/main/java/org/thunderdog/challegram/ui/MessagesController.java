@@ -1282,6 +1282,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       emojiKeyboardFrameLayout.setExtraBottomInset(extraBottomInset, extraBottomInsetWithoutIme);
     }
     updateBottomWrapOffset();
+    updateCommandKeyboardHeight();
     iterateMediaTabs(c ->
       c.setBottomInset(extraBottomInset, extraBottomInsetWithoutIme)
     );
@@ -9061,6 +9062,29 @@ public class MessagesController extends ViewController<MessagesController.Argume
   private ScrollView keyboardWrapper;
   private CommandKeyboardLayout keyboardLayout;
   private ChatGlassDrawable keyboardGlass;
+  private boolean showCommandsAfterIme, hideCommandsAfterIme;
+  private final Runnable finishCommandsImeHandoff = () -> {
+    // An IME may refuse the request (for example with a physical keyboard).
+    showCommandsAfterIme = false;
+    if (hideCommandsAfterIme) {
+      hideCommandsAfterIme = false;
+      hideCommandsPanel();
+    }
+  };
+
+  private void hideCommandsPanel () {
+    if (keyboardWrapper != null) keyboardWrapper.setVisibility(View.GONE);
+    setCommandsShown(false);
+  }
+
+  private void showCommandsPanel () {
+    if (keyboardWrapper == null || commandsKeyboard == null) return;
+    updateCommandKeyboardHeight();
+    keyboardWrapper.setVisibility(View.VISIBLE);
+    setCommandsShown(true);
+    updateCommandButton(commandsState ? R.drawable.baseline_keyboard_24 : R.drawable.baseline_direction_arrow_down_24);
+  }
+
 
   private void setCommandsShown (boolean commandsShown) {
     if (this.commandsShown != commandsShown) {
@@ -9070,7 +9094,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   private void toggleCommandsKeyboard () {
-    if (commandsShown) {
+    if (showCommandsAfterIme) {
+      showCommandsAfterIme = false;
+      keyboardWrapper.removeCallbacks(finishCommandsImeHandoff);
+      Keyboard.show(inputView);
+    } else if (commandsShown) {
       closeCommandsKeyboard(true);
     } else {
       openCommandsKeyboard(true);
@@ -9082,37 +9110,29 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   private void closeCommandsKeyboardImpl (boolean destroy, boolean byUserEvent) {
+    if (keyboardWrapper != null) keyboardWrapper.removeCallbacks(finishCommandsImeHandoff);
+    showCommandsAfterIme = hideCommandsAfterIme = false;
     if (commandsShown) {
-      if (keyboardWrapper != null) {
-        keyboardWrapper.setVisibility(View.GONE);
-      }
-
-      // updateButtonsY();
-
-      if (commandsState && isFocused()) {
-        keyboardLayout.showKeyboard(inputView);
-      }
-
-      setCommandsShown(false);
-      if (destroy) {
-        updateCommandButton(R.drawable.deproko_baseline_bots_command_26);
-      } else {
-        updateCommandButton(R.drawable.deproko_baseline_bots_keyboard_26);
-        if (byUserEvent) {
-          Settings.instance().onRequestKeyboardClose(tdlib.id(), chat.id, chat.replyMarkupMessageId, true);
+      if (commandsState && isFocused() && !getKeyboardState()) {
+        if (byUserEvent && !destroy) {
+          hideCommandsAfterIme = true;
+          keyboardWrapper.postDelayed(finishCommandsImeHandoff, 550L);
         }
+        Keyboard.show(inputView);
       }
-    } else if (destroy) {
-      updateCommandButton(R.drawable.deproko_baseline_bots_command_26);
+      if (!hideCommandsAfterIme) hideCommandsPanel();
+      if (!destroy && byUserEvent) {
+        Settings.instance().onRequestKeyboardClose(tdlib.id(), chat.id, chat.replyMarkupMessageId, true);
+      }
     }
+    updateCommandButton(destroy ? R.drawable.deproko_baseline_bots_command_26 : R.drawable.deproko_baseline_bots_keyboard_26);
   }
 
   private void forceCloseCommandsKeyboard () {
+    if (keyboardWrapper != null) keyboardWrapper.removeCallbacks(finishCommandsImeHandoff);
+    showCommandsAfterIme = hideCommandsAfterIme = false;
     if (commandsShown) {
-      if (keyboardWrapper != null) {
-        keyboardWrapper.setVisibility(View.GONE);
-      }
-      setCommandsShown(false);
+      hideCommandsPanel();
       updateCommandButton(R.drawable.deproko_baseline_bots_keyboard_26);
     }
   }
@@ -9122,18 +9142,19 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   private void updateCommandKeyboardHeight () {
-    if (keyboardWrapper != null && keyboardLayout != null) {
-      int bottomInset = extraBottomInsetWithoutIme + Screen.dp(6f);
-      Views.setLayoutHeight(keyboardWrapper, Math.min(Keyboard.getSize(), keyboardLayout.getSize()) + bottomInset);
-      Views.applyBottomInset(keyboardWrapper, bottomInset);
-      if (keyboardGlass != null) {
-        keyboardWrapper.setBackground(new android.graphics.drawable.InsetDrawable(keyboardGlass, 0, 0, 0, bottomInset));
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) keyboardWrapper.invalidateOutline();
-      }
+    if (keyboardWrapper == null || keyboardLayout == null) return;
+    int clearance = extraBottomInsetWithoutIme + Screen.dp(6f) + getFloatingBottomClearance();
+    LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) keyboardWrapper.getLayoutParams();
+    int height = keyboardLayout.getViewportHeight(Keyboard.getSize());
+    if (params.height != height || params.bottomMargin != clearance) {
+      params.height = height;
+      params.bottomMargin = clearance;
+      keyboardWrapper.setLayoutParams(params);
     }
   }
 
   private void openCommandsKeyboard (long messageId, TdApi.ReplyMarkupShowKeyboard keyboard, boolean force, boolean byUserEvent) {
+    if (keyboard == null || keyboard.rows.length == 0) return;
     if (keyboardLayout == null) {
       keyboardWrapper = new ScrollView(context()) {
         @Override protected void onScrollChanged (int l, int t, int oldl, int oldt) {
@@ -9142,12 +9163,14 @@ public class MessagesController extends ViewController<MessagesController.Argume
         }
       };
       keyboardGlass = createGlassSurface(keyboardWrapper, ColorId.filling);
+      keyboardWrapper.setBackground(keyboardGlass);
+      keyboardWrapper.setClipToPadding(true);
+      keyboardWrapper.setVerticalScrollBarEnabled(false);
       keyboardGlass.setAdaptiveForegroundListener(drawable -> keyboardLayout.applyGlassForeground(drawable));
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
         keyboardWrapper.setOutlineProvider(new android.view.ViewOutlineProvider() {
           @Override public void getOutline (View view, android.graphics.Outline outline) {
-            int bottom = Math.max(0, view.getHeight() - extraBottomInsetWithoutIme - Screen.dp(6f));
-            outline.setRoundRect(0, 0, view.getWidth(), bottom, Screen.dp(26f));
+            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Screen.dp(26f));
           }
         });
         keyboardWrapper.setClipToOutline(true);
@@ -9158,7 +9181,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       keyboardLayout.setCallback(this);
       addDestroyListener(keyboardLayout);
 
-      keyboardWrapper.addView(keyboardLayout);
+      keyboardWrapper.addView(keyboardLayout, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
       LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0);
       params.leftMargin = params.rightMargin = Screen.dp(8f);
       params.topMargin = Screen.dp(6f);
@@ -9169,7 +9192,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       keyboardWrapper.setVisibility(View.GONE);
     }
 
-    if (commandsMessageId != messageId) {
+    if (commandsMessageId != messageId || commandsKeyboard != keyboard) {
       commandsMessageId = messageId;
       commandsKeyboard = keyboard;
       keyboardLayout.setKeyboard(keyboard);
@@ -9181,9 +9204,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
     }
 
     if (!force && (!keyboard.isPersonal || Settings.instance().shouldKeepKeyboardClosed(tdlib.id(), getChatId(), messageId))) {
-      keyboardWrapper.setVisibility(View.GONE);
+      hideCommandsPanel();
       updateCommandButton(R.drawable.deproko_baseline_bots_keyboard_26);
-      // updateButtonsY();
       return;
     }
 
@@ -9194,15 +9216,15 @@ public class MessagesController extends ViewController<MessagesController.Argume
       commandsState = getKeyboardState();
     }
 
-    keyboardWrapper.setVisibility(View.VISIBLE);
-    // updateButtonsY();
-    setCommandsShown(true);
-
-    if (commandsState) {
-      updateCommandButton(R.drawable.baseline_keyboard_24);
-      keyboardLayout.hideKeyboard(inputView);
+    keyboardWrapper.removeCallbacks(finishCommandsImeHandoff);
+    hideCommandsAfterIme = false;
+    if (getKeyboardState()) {
+      showCommandsAfterIme = true;
+      keyboardWrapper.postDelayed(finishCommandsImeHandoff, 550L);
+      Keyboard.hide(inputView);
     } else {
-      updateCommandButton(R.drawable.baseline_direction_arrow_down_24);
+      showCommandsAfterIme = false;
+      showCommandsPanel();
     }
   }
 
@@ -9658,11 +9680,6 @@ public class MessagesController extends ViewController<MessagesController.Argume
   @Override
   protected void onTranslationChanged (float newTranslationX) {
     context().reactionsOverlayManager().setControllerTranslationX((int) newTranslationX);
-  }
-
-  @Override
-  public void onResizeCommandKeyboard (int size) {
-    // updateButtonsY();
   }
 
   // Silent mode
@@ -10442,14 +10459,6 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   // Commands
 
-  public boolean getCommandsState () {
-    return commandsState;
-  }
-
-  public CommandKeyboardLayout getKeyboardLayout () {
-    return keyboardLayout;
-  }
-
   // Emoji
 
   public boolean getEmojiState () {
@@ -10494,15 +10503,21 @@ public class MessagesController extends ViewController<MessagesController.Argume
           closeEmojiKeyboard(true);
         }
         if (commandsShown) {
-          closeCommandsKeyboard(true);
+          boolean completedHandoff = hideCommandsAfterIme;
+          hideCommandsAfterIme = false;
+          keyboardWrapper.removeCallbacks(finishCommandsImeHandoff);
+          hideCommandsPanel();
+          updateCommandButton(completedHandoff ? R.drawable.deproko_baseline_bots_keyboard_26 : R.drawable.deproko_baseline_bots_command_26);
         }
       }
       boolean result = super.onKeyboardStateChanged(visible);
+      if (!visible && showCommandsAfterIme) {
+        showCommandsAfterIme = false;
+        keyboardWrapper.removeCallbacks(finishCommandsImeHandoff);
+        showCommandsPanel();
+      }
       if (emojiShown && emojiKeyboardFrameLayout != null) {
         emojiKeyboardFrameLayout.onKeyboardStateChanged(visible);
-      }
-      if (commandsShown && keyboardLayout != null) {
-        keyboardLayout.onKeyboardStateChanged(visible);
       }
       return result;
     } else {

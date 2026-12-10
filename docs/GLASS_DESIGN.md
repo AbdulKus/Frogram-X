@@ -262,6 +262,20 @@ This is the reference for new and existing floating UI. Shared implementation:
   inactive tint, and `glassActive` tinted halo/ring when toggled on to send the
   untruncated draft as `message.txt`.
 
+- Use the circular content mask for video notes in both the chat and its
+  backdrop. Reuse a completed small video sample while the next GPU readback
+  runs off the UI thread. On window return, renew the sample and blur history.
+  A delayed row refresh must still reach a stationary surface after an image
+  finishes loading. The recording mask belongs to the output circle and keeps
+  the same shape when the camera texture or orientation changes.
+- The bot keyboard sits at the composer's bottom clearance. Keep the system
+  inset in the outer margin, away from the scrollable viewport, and measure
+  every button against the same content height. Hand over to and from the
+  system keyboard without cancelling pre-draw frames.
+- Update notices use a rounded card above the system navigation inset, with a
+  version line and a compact action. The update dialog keeps a scrollable
+  changelog and separate progress and actions, using shared semantic colours.
+
 - Floating chat date labels gain a soft shade on light wallpaper or chat
   backgrounds. Introduce it as the label detaches from its row and fade it
   out with the label. Use the existing wallpaper fill or photo palette.

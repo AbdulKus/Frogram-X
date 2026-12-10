@@ -87,7 +87,11 @@ public class MessageViewGroup extends ViewGroup implements Destroyable, AttachDe
   private final android.graphics.RectF glassBitmapDst = new android.graphics.RectF();
   private boolean glassBitmapDirty = true;
   private boolean glassContentInvalidated;
+  private static final long GLASS_CONTENT_REFRESH_MS = 150L;
   private long lastGlassBitmapTime;
+  private final Runnable finishGlassContentRefresh = () -> {
+    if (glassContentInvalidated && isAttachedToWindow()) invalidate();
+  };
 
   public MessageViewGroup (Context context) {
     super(context);
@@ -152,8 +156,16 @@ public class MessageViewGroup extends ViewGroup implements Destroyable, AttachDe
     int targetH = Math.max(1, Math.round(height * scale));
     long now = android.os.SystemClock.uptimeMillis();
     boolean sizeChanged = glassBitmap == null || glassBitmap.getWidth() != targetW || glassBitmap.getHeight() != targetH;
-    boolean needRedraw = sizeChanged || glassBitmapDirty || (glassContentInvalidated && now - lastGlassBitmapTime >= 150L);
+    long remaining = GLASS_CONTENT_REFRESH_MS - (now - lastGlassBitmapTime);
+    boolean needRedraw = sizeChanged || glassBitmapDirty || (glassContentInvalidated && remaining <= 0);
+    if (!needRedraw && glassContentInvalidated) {
+      // A quiet image load may be the final invalidation. Refresh once when the
+      // row's capture budget opens, even if the user has stopped scrolling.
+      removeCallbacks(finishGlassContentRefresh);
+      postDelayed(finishGlassContentRefresh, remaining);
+    }
     if (needRedraw) {
+      removeCallbacks(finishGlassContentRefresh);
       if (sizeChanged) {
         glassBitmap = android.graphics.Bitmap.createBitmap(targetW, targetH, android.graphics.Bitmap.Config.ARGB_8888);
         glassCanvas = new Canvas(glassBitmap);

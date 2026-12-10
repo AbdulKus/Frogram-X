@@ -34,6 +34,8 @@ public class GlassVisibilityRegression {
   static void check(boolean value,String message){if(!value)throw new AssertionError(message);}
   static class Matrix {boolean isIdentity(){return true;}}
   static class View {
+    static final int VISIBLE=0;
+    int windowVisibility=VISIBLE;int getWindowVisibility(){return windowVisibility;}
     Object token=new Object(),parent;float alpha=1;boolean shown=true,dirty;int draws,locations;
     Object getWindowToken(){return token;}Object getParent(){return parent;}float getAlpha(){return alpha;}
     boolean isShown(){return shown;}void invalidate(){draws++;dirty=true;}boolean isDirty(){return dirty;}Matrix getMatrix(){return new Matrix();}
@@ -53,18 +55,19 @@ public class GlassVisibilityRegression {
   public static void main(String[] args){
     Glass visible=new Glass();visible.invalidateBackdrop();
     check(visible.backdropDirty&&visible.host.draws==1,"visible glass must request fresh content");
-    for(int mode=0;mode<4;mode++){
+    for(int mode=0;mode<5;mode++){
       Glass hidden=new Glass();
       if(mode==0)hidden.host.alpha=0;
       if(mode==1){View parent=new View();parent.alpha=0;hidden.host.parent=parent;}
       if(mode==2)hidden.host.shown=false;
       if(mode==3)hidden.host.token=null;
+      if(mode==4)hidden.host.windowVisibility=8;
       hidden.invalidateBackdrop();
       check(hidden.backdropDirty&&hidden.host.draws==0,"hidden or detached glass must remember changes without drawing");
       hidden.backdropDirty=false;View changed=new View();hidden.invalidateBackdrop(changed);
       check(hidden.backdropDirty&&hidden.host.draws==0,"animated children must not wake hidden controls");
       check(hidden.host.locations==0&&changed.locations==0,"hidden controls must skip coordinate walks");
-      hidden.host.alpha=1;hidden.host.parent=null;hidden.host.shown=true;hidden.host.token=new Object();
+      hidden.host.alpha=1;hidden.host.parent=null;hidden.host.shown=true;hidden.host.token=new Object();hidden.host.windowVisibility=View.VISIBLE;
       hidden.invalidateBackdrop();
       check(hidden.backdropDirty&&hidden.host.draws==1,"revealed controls must still refresh their previously dirty sample");
     }

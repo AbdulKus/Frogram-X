@@ -1,8 +1,10 @@
 package org.thunderdog.challegram.ui;
 
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -11,7 +13,10 @@ import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 import android.text.style.TypefaceSpan;
 import android.text.style.URLSpan;
+import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -21,11 +26,15 @@ import android.widget.TextView;
 import org.thunderdog.challegram.BaseActivity;
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.core.Lang;
+import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
+import org.thunderdog.challegram.tool.Fonts;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.Strings;
 import org.thunderdog.challegram.util.AppUpdater;
 import org.thunderdog.challegram.util.GitHubRelease;
+import org.thunderdog.challegram.widget.GlassMenuStyle;
+import org.thunderdog.challegram.widget.SettingsCardSurface;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -34,10 +43,13 @@ import java.util.regex.Pattern;
 public final class AppUpdateDialog implements AppUpdater.Listener {
   private final BaseActivity activity;
   private final AppUpdater updater;
-  private AlertDialog dialog;
+  private Dialog dialog;
   private ProgressBar progress;
-  private TextView status;
+  private TextView status, primary, cancel;
   private static final Pattern INLINE = Pattern.compile("\\*\\*(.+?)\\*\\*|`([^`]+)`|\\[([^\\]]+)\\]\\((https://[^\\s)]+)\\)");
+
+  private static final Pattern FULL_CHANGELOG = Pattern.compile(
+    "\\*\\*Full Changelog\\*\\*:\\s+(https://github\\.com/[^\\s]+)");
 
   public AppUpdateDialog (BaseActivity activity, AppUpdater updater) {
     this.activity = activity;
@@ -48,49 +60,106 @@ public final class AppUpdateDialog implements AppUpdater.Listener {
     if (dialog != null && dialog.isShowing()) return;
     GitHubRelease release = updater.release();
     if (release == null) return;
+    int screenWidth = activity.getResources().getDisplayMetrics().widthPixels;
+    int windowWidth = Math.min(Screen.dp(440), screenWidth - Screen.dp(32));
     LinearLayout content = new LinearLayout(activity);
     content.setOrientation(LinearLayout.VERTICAL);
-    content.setPadding(Screen.dp(24), Screen.dp(8), Screen.dp(24), 0);
-    TextView notes = new TextView(activity);
-    notes.setTextSize(15);
-    notes.setTextColor(Theme.textAccentColor());
-    notes.setLinkTextColor(Theme.progressColor());
+    content.setLayoutDirection(Lang.rtl() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+    content.setPadding(Screen.dp(20), Screen.dp(18), Screen.dp(20), Screen.dp(10));
+    content.setBackground(SettingsCardSurface.newCardDrawable());
+
+    TextView title = label(Lang.getString(R.string.FrogramUpdateAvailable), 21, ColorId.glassText, true);
+    content.addView(title);
+    TextView version = label("Frogram X · " + release.versionName, 14, ColorId.glassActive, true);
+    addRow(content, version, 4);
+
+    TextView notes = label(release.notes.trim().isEmpty() ? Lang.getString(R.string.FrogramNoReleaseNotes) : renderMarkdown(release.notes),
+      15, ColorId.glassText, false);
+    notes.setLinkTextColor(Theme.getColor(ColorId.glassActive));
     notes.setLineSpacing(Screen.dp(3), 1);
     notes.setMovementMethod(LinkMovementMethod.getInstance());
-    notes.setText(release.notes.trim().isEmpty() ? Lang.getString(R.string.FrogramNoReleaseNotes) : renderMarkdown(release.notes));
-    notes.setPadding(0, 0, 0, Screen.dp(16));
-    ScrollView scroll = new ScrollView(activity);
-    scroll.setFillViewport(false);
+    notes.setPadding(Screen.dp(12), Screen.dp(10), Screen.dp(12), Screen.dp(10));
+    ScrollView scroll = new ScrollView(activity) {
+      @Override protected void onMeasure (int widthSpec, int heightSpec) {
+        int screenHeight = activity.getResources().getDisplayMetrics().heightPixels;
+        int maximum = Math.min(Screen.dp(300), screenHeight * 38 / 100);
+        int limit = MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED ? maximum : Math.min(maximum, MeasureSpec.getSize(heightSpec));
+        super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
+      }
+    };
+    scroll.setBackground(SettingsCardSurface.newCardDrawable(null, 16f));
+    scroll.setVerticalScrollBarEnabled(false);
     scroll.addView(notes, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-    int maxHeight = Math.min(Screen.dp(320), activity.getResources().getDisplayMetrics().heightPixels / 2);
-    // Cap the changelog so the action and progress remain visible even for long releases.
-    notes.measure(View.MeasureSpec.makeMeasureSpec(Math.max(Screen.dp(120), activity.getResources().getDisplayMetrics().widthPixels - Screen.dp(96)), View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-    content.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.min(maxHeight, notes.getMeasuredHeight())));
+    addRow(content, scroll, 14);
+
     progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
     progress.setMax(1000);
-    if (Build.VERSION.SDK_INT >= 21) progress.setProgressTintList(ColorStateList.valueOf(Theme.progressColor()));
-    content.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(4)));
-    status = new TextView(activity);
-    status.setTextSize(13);
-    status.setTextColor(Theme.textDecentColor());
-    status.setPadding(0, Screen.dp(10), 0, Screen.dp(8));
-    content.addView(status);
-    String title = release.title.trim().isEmpty() ? "Frogram X " + release.versionName : release.title;
-    dialog = activity.showAlert(new AlertDialog.Builder(activity, Theme.dialogTheme())
-      .setTitle(title)
-      .setView(content)
-      .setPositiveButton(Lang.getString(R.string.FrogramUpdateDownload), null)
-      .setNegativeButton(Lang.getString(R.string.FrogramUpdateLater), (ignored, which) -> updater.postponeUpdate())
-      .setNeutralButton(Lang.getString(R.string.Cancel), null));
-    if (dialog == null) return;
-    updater.addListener(this);
-    dialog.setOnDismissListener(ignored -> { updater.removeListener(this); dialog = null; });
-    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+    if (Build.VERSION.SDK_INT >= 21) {
+      ColorStateList accent = ColorStateList.valueOf(Theme.getColor(ColorId.glassActive));
+      progress.setProgressTintList(accent);
+      progress.setIndeterminateTintList(accent);
+    }
+    LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(4));
+    progressParams.topMargin = Screen.dp(14);
+    content.addView(progress, progressParams);
+    status = label("", 13, ColorId.glassTextSecondary, false);
+    status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    addRow(content, status, 10);
+
+    primary = action(R.string.FrogramUpdateDownload, true, () -> {
       if (updater.state() == AppUpdater.State.READY_TO_INSTALL) updater.installUpdate();
       else updater.downloadUpdate();
     });
-    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> updater.cancelDownload());
+    addRow(content, primary, 12);
+    LinearLayout actions = new LinearLayout(activity);
+    actions.setGravity(Gravity.END);
+    actions.addView(action(R.string.FrogramUpdateLater, false, () -> {
+      updater.postponeUpdate();
+      dismiss();
+    }));
+    cancel = action(R.string.Cancel, false, updater::cancelDownload);
+    actions.addView(cancel);
+    addRow(content, actions, 2);
+
+    dialog = new Dialog(activity, Theme.dialogTheme());
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    dialog.setContentView(content);
+    dialog.setOnDismissListener(ignored -> { updater.removeListener(this); dialog = null; });
+    Window window = dialog.getWindow();
+    if (window != null) {
+      window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+      window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+      window.setDimAmount(.36f);
+    }
+    dialog.show();
+    if (window != null) window.setLayout(windowWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+    updater.addListener(this);
     refresh();
+  }
+
+  private TextView label (CharSequence text, int sp, int colorId, boolean medium) {
+    TextView view = new TextView(activity);
+    view.setText(text);
+    view.setTextSize(sp);
+    view.setTextColor(Theme.getColor(colorId));
+    if (medium) view.setTypeface(Fonts.getRobotoMedium());
+    return view;
+  }
+
+  private TextView action (int textId, boolean prominent, Runnable callback) {
+    TextView view = label(Lang.getString(textId), 14, ColorId.glassActive, true);
+    view.setGravity(Gravity.CENTER);
+    view.setMinHeight(Screen.dp(44));
+    view.setPadding(Screen.dp(14), Screen.dp(5), Screen.dp(14), Screen.dp(5));
+    view.setBackground(GlassMenuStyle.rowBackground(prominent));
+    view.setOnClickListener(v -> callback.run());
+    return view;
+  }
+
+  private static void addRow (LinearLayout parent, View row, float gapDp) {
+    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    params.topMargin = Screen.dp(gapDp);
+    parent.addView(row, params);
   }
 
   public void dismiss () { if (dialog != null) dialog.dismiss(); }
@@ -109,9 +178,10 @@ public final class AppUpdateDialog implements AppUpdater.Listener {
     else if (downloading) status.setText(Strings.buildSize(bytes) + " / " + Strings.buildSize(total));
     else if (ready) status.setText(Lang.getString(R.string.FrogramUpdateReady));
     else status.setText(Strings.buildSize(total));
-    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!downloading);
-    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(Lang.getString(ready ? R.string.FrogramUpdateInstall : R.string.FrogramUpdateDownload));
-    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setVisibility(downloading ? View.VISIBLE : View.GONE);
+    primary.setEnabled(!downloading);
+    primary.setAlpha(downloading ? .5f : 1f);
+    primary.setText(Lang.getString(ready ? R.string.FrogramUpdateInstall : R.string.FrogramUpdateDownload));
+    cancel.setVisibility(downloading ? View.VISIBLE : View.GONE);
   }
 
   @Override public void onAppUpdateStateChanged (int state, int oldState, boolean isApk) { refresh(); }
@@ -120,6 +190,14 @@ public final class AppUpdateDialog implements AppUpdater.Listener {
   private static CharSequence renderMarkdown (String markdown) {
     SpannableStringBuilder result = new SpannableStringBuilder();
     for (String raw : markdown.replace("\r", "").split("\n", -1)) {
+      Matcher changelog = FULL_CHANGELOG.matcher(raw.trim());
+      if (changelog.matches()) {
+        int start = result.length();
+        result.append(Lang.getString(R.string.FrogramFullChangelog));
+        result.setSpan(new URLSpan(changelog.group(1)), start, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        result.append('\n');
+        continue;
+      }
       boolean heading = raw.matches("^#{1,6}\\s+.*");
       String line = raw.replaceFirst("^#{1,6}\\s+", "").replaceFirst("^\\s*[-*]\\s+", "• ");
       int start = result.length();

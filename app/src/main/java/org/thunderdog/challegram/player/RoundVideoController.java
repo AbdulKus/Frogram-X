@@ -386,7 +386,7 @@ public class RoundVideoController extends BasePlaybackController implements
     float width = texture.getWidth() * mainPlayerView.getScaleX();
     float height = texture.getHeight() * mainPlayerView.getScaleY();
     glassVideoRect.set(left, top, left + width, top + height);
-    if (!canvas.quickReject(glassVideoRect, Canvas.EdgeType.AA)) {
+    if (width > 0 && height > 0 && !canvas.quickReject(glassVideoRect, Canvas.EdgeType.AA)) {
       Bitmap frame = glassVideoSnapshot.frame(texture, videoFrameRevision, glassVideoReady);
       if (frame != null) {
         int save = canvas.save();
@@ -1614,6 +1614,7 @@ public class RoundVideoController extends BasePlaybackController implements
 
   @Override
   public void onActivityPause () {
+    glassVideoSnapshot.reset();
     if (isPlaying) {
       pausedByRequest = true;
       playPause(false);
@@ -1622,6 +1623,9 @@ public class RoundVideoController extends BasePlaybackController implements
 
   @Override
   public void onActivityResume () {
+    glassVideoSnapshot.reset();
+    videoFrameRevision++;
+    invalidateVideoFrameBackdrop();
     if (pausedByRequest) {
       pausedByRequest = false;
       playPause(true);

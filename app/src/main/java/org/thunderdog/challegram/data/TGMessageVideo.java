@@ -17,6 +17,7 @@ package org.thunderdog.challegram.data;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Path;
 import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.view.MotionEvent;
@@ -392,6 +393,7 @@ public class TGMessageVideo extends TGMessage implements FileProgressComponent.S
   // View utils
 
   private int videoSmallSize;
+  private final Path videoContentClip = new Path();
   private int videoSize;
   private int videoFullSize;
 
@@ -521,29 +523,37 @@ public class TGMessageVideo extends TGMessage implements FileProgressComponent.S
     startX = getContentX();
     preview.setBounds(startX, startY, startX + videoSize, startY + videoSize);
     preview.setRadius(getImageContentRadius(true));
-    if (preview.needPlaceholder()) {
-      preview.drawPlaceholderRounded(c, videoSize / 2f);
-    }
+    int save = c.save();
+    videoContentClip.reset();
+    videoContentClip.addCircle(startX + videoSize / 2f, startY + videoSize / 2f, videoSize / 2f, Path.Direction.CW);
+    c.clipPath(videoContentClip);
+    try {
+      if (preview.needPlaceholder()) {
+        preview.drawPlaceholderRounded(c, videoSize / 2f);
+      }
 
-    final boolean drawSpoiler = TD.isSelfDestructTypeImmediately(getMessage());
-    final float radius = videoSize / 2f;
-    final float cx = preview.centerX(), cy = preview.centerY();
+      final boolean drawSpoiler = TD.isSelfDestructTypeImmediately(getMessage());
+      final float radius = videoSize / 2f;
+      final float cx = preview.centerX(), cy = preview.centerY();
 
-    if (drawSpoiler) {
-      Receiver spoilerReceiver;
-      if (preview instanceof DoubleImageReceiver) {
-        spoilerReceiver = ((DoubleImageReceiver) preview).getPreview();
+      if (drawSpoiler) {
+        Receiver spoilerReceiver;
+        if (preview instanceof DoubleImageReceiver) {
+          spoilerReceiver = ((DoubleImageReceiver) preview).getPreview();
+        } else {
+          spoilerReceiver = preview;
+        }
+        if (spoilerReceiver.isEmpty()) {
+          spoilerReceiver = preview;
+        }
+        spoilerReceiver.draw(c);
+
+        c.drawCircle(cx, cy, radius, Paints.fillingPaint(Theme.getColor(ColorId.spoilerMediaOverlay)));
       } else {
-        spoilerReceiver = preview;
+        preview.draw(c);
       }
-      if (spoilerReceiver.isEmpty()) {
-        spoilerReceiver = preview;
-      }
-      spoilerReceiver.draw(c);
-
-      c.drawCircle(cx, cy, radius, Paints.fillingPaint(Theme.getColor(ColorId.spoilerMediaOverlay)));
-    } else {
-      preview.draw(c);
+    } finally {
+      c.restoreToCount(save);
     }
   }
 

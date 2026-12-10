@@ -131,14 +131,13 @@ public class RoundVideoRecorder {
       backgroundHandler.sendMessage(Message.obtain(backgroundHandler, BG_ACTION_SET_SIZES, width, height, orientation));
       return;
     }
-    if (mPreviewWidth != 0 || mPreviewHeight != 0) {
-      return;
+    if (width <= 0 || height <= 0) return;
+    synchronized (cameraFrameLock) {
+      mPreviewWidth = width;
+      mPreviewHeight = height;
+      mOrientation = orientation;
+      updateSizes();
     }
-    this.mPreviewWidth = width;
-    this.mPreviewHeight = height;
-    this.mOrientation = orientation;
-
-    updateSizes();
   }
 
   public void openCamera () {
@@ -152,7 +151,7 @@ public class RoundVideoRecorder {
   private volatile boolean isSwitchingToNewCamera;
 
   public boolean canSwitchToNewCamera () {
-    return !isSwitchingToNewCamera && initied; // && eglSurface != null;
+    return !isSwitchingToNewCamera && cameraReady;
   }
 
   public void switchToNewCamera () {
@@ -195,19 +194,18 @@ public class RoundVideoRecorder {
 
   public void startCapture (Delegate delegate, String key, String outputPath) {
     Log.i(Log.TAG_ROUND, "startCapture: %s, path: %s, isCapturing: %b", key, outputPath, isCapturing);
-    if (!isCapturing) {
-      this.isCapturing = true;
+    synchronized (cameraFrameLock) {
+      if (isCapturing) return;
       this.mDelegate = delegate;
       this.workingKey = key;
       this.outputPath = outputPath;
-      boolean success = false;
       try {
-        success = startCaptureImpl();
+        if (startCaptureImpl()) {
+          cameraReady = false;
+          isCapturing = true;
+        }
       } catch (Throwable t) {
         Log.w(Log.TAG_ROUND, "Cannot start round video capture", t);
-      }
-      if (!success) {
-        this.isCapturing = false;
       }
     }
   }
@@ -259,7 +257,7 @@ public class RoundVideoRecorder {
         onCameraClose();
         break;
       case BG_ACTION_RENDER:
-        doRender((Integer) msg.obj);
+        onDraw((SurfaceTexture) msg.obj);
         break;
       case BG_ACTION_SET_SIZES:
         setPreviewSizes(msg.arg1, msg.arg2, (Integer) msg.obj);
@@ -372,13 +370,17 @@ public class RoundVideoRecorder {
 
   // Copypasting
 
-  private void requestRender() {
-    if (!checkBackgroundThread()) {
-      backgroundHandler.sendMessage(Message.obtain(backgroundHandler, BG_ACTION_RENDER, cameraId));
-    } else {
-      doRender(cameraId);
-    }
+  private void requestRender (SurfaceTexture source) {
+    if (source != cameraSurface) return;
+    backgroundHandler.removeMessages(BG_ACTION_RENDER);
+    backgroundHandler.obtainMessage(BG_ACTION_RENDER, source).sendToTarget();
   }
+
+  private final Object cameraFrameLock = new Object();
+  private long cameraTimestamp;
+  private SurfaceTexture oldCameraSurface;
+  private final float[] oldMvpMatrix = new float[16];
+  private FloatBuffer oldTextureBuffer;
 
   private volatile boolean cameraReady;
 
@@ -391,8 +393,10 @@ public class RoundVideoRecorder {
       "attribute vec4 aPosition;\n" +
       "attribute vec4 aTextureCoord;\n" +
       "varying vec2 vTextureCoord;\n" +
+      "varying vec2 vOutputCoord;\n" +
       "void main() {\n" +
       "   gl_Position = uMVPMatrix * aPosition;\n" +
+      "   vOutputCoord = aPosition.xy;\n" +
       "   vTextureCoord = (uSTMatrix * aTextureCoord).xy;\n" +
       "}\n";
 
@@ -400,15 +404,13 @@ public class RoundVideoRecorder {
     "#extension GL_OES_EGL_image_external : require\n" +
       "precision highp float;\n" +
       "varying vec2 vTextureCoord;\n" +
-      "uniform float scaleX;\n" +
-      "uniform float scaleY;\n" +
+      "varying vec2 vOutputCoord;\n" +
       "uniform float alpha;\n" +
       "uniform samplerExternalOES sTexture;\n" +
       "void main() {\n" +
-      "   vec2 coord = vec2((vTextureCoord.x - 0.5) * scaleX, (vTextureCoord.y - 0.5) * scaleY);\n" +
-      "   float coef = ceil(clamp(0.2601 - dot(coord, coord), 0.0, 1.0));\n" +
-      "   vec3 color = texture2D(sTexture, vTextureCoord).rgb * coef + (1.0 - step(0.001, coef));\n" +
-      "   gl_FragColor = vec4(color * alpha, alpha);\n" +
+      "   float mask = 1.0 - smoothstep(0.99, 1.01, length(vOutputCoord));\n" +
+      "   vec3 color = mix(vec3(1.0), texture2D(sTexture, vTextureCoord).rgb, mask);\n" +
+      "   gl_FragColor = vec4(color, alpha);\n" +
       "}\n";
 
   private static final String FRAGMENT_SCREEN_SHADER =
@@ -434,28 +436,16 @@ public class RoundVideoRecorder {
   }
 
   private void updateSizes () {
-    int width, height;
-
-    width = mPreviewWidth;
-    height = mPreviewHeight;
-
-    int minSide = Math.min(width, height);
-    float scale = mSurfaceWidth / (float) minSide;
-
-    width *= scale;
-    height *= scale;
-    if (width > height) {
-      scaleX = 1.0f;
-      scaleY = (float) width / (float) mSurfaceHeight;
-    } else {
-      scaleX = (float) height / (float) mSurfaceWidth;
-      scaleY = 1.0f;
-    }
+    int width = Math.max(1, mPreviewWidth);
+    int height = Math.max(1, mPreviewHeight);
+    scaleX = Math.max(1f, (float) width / height);
+    scaleY = Math.max(1f, (float) height / width);
     if (!U.isRotated(mOrientation)) {
       float temp = scaleX;
       scaleX = scaleY;
       scaleY = temp;
     }
+    if (textureBuffer != null) updateCropBuffer();
     rotationAngle = mOrientation;
     surfaceTexture = mSurfaceTexture;
 
@@ -463,6 +453,15 @@ public class RoundVideoRecorder {
     if (rotationAngle != 0) {
       android.opengl.Matrix.rotateM(mMVPMatrix, 0, rotationAngle, 0, 0, 1);
     }
+  }
+
+  private void updateCropBuffer () {
+    float x = .5f / scaleX, y = .5f / scaleY;
+    textureBuffer.position(0);
+    textureBuffer.put(.5f - x).put(.5f - y)
+      .put(.5f + x).put(.5f - y)
+      .put(.5f - x).put(.5f + y)
+      .put(.5f + x).put(.5f + y).position(0);
   }
 
   private static int loadShader (int type, String shaderCode) {
@@ -489,7 +488,7 @@ public class RoundVideoRecorder {
   private EGLSurface eglSurface;
   private GL gl;
 
-  private SurfaceTexture cameraSurface;
+  private volatile SurfaceTexture cameraSurface;
 
   private int drawProgram;
   private int vertexMatrixHandle;
@@ -576,28 +575,20 @@ public class RoundVideoRecorder {
     }
     gl = eglContext.getGL();
 
-    float tX = 1.0f / scaleX / 2.0f;
-    float tY = 1.0f / scaleY / 2.0f;
     float[] verticesData = {
       -1.0f, -1.0f, 0,
       1.0f, -1.0f, 0,
       -1.0f, 1.0f, 0,
       1.0f, 1.0f, 0
     };
-    float[] texData = {
-      0.5f - tX, 0.5f - tY,
-      0.5f + tX, 0.5f - tY,
-      0.5f - tX, 0.5f + tY,
-      0.5f + tX, 0.5f + tY
-    };
-
     videoEncoder = new VideoRecorder();
 
     vertexBuffer = ByteBuffer.allocateDirect(verticesData.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
     vertexBuffer.put(verticesData).position(0);
 
-    textureBuffer = ByteBuffer.allocateDirect(texData.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
-    textureBuffer.put(texData).position(0);
+    textureBuffer = ByteBuffer.allocateDirect(8 * Float.BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    oldTextureBuffer = ByteBuffer.allocateDirect(8 * Float.BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    updateCropBuffer();
 
     android.opengl.Matrix.setIdentityM(mSTMatrix, 0);
 
@@ -633,10 +624,8 @@ public class RoundVideoRecorder {
     GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
     GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
 
-    android.opengl.Matrix.setIdentityM(mMVPMatrix, 0);
-
     cameraSurface = new SurfaceTexture(cameraTexture[0]);
-    cameraSurface.setOnFrameAvailableListener(surfaceTexture -> requestRender());
+    cameraSurface.setOnFrameAvailableListener(this::requestRender);
     createCamera(cameraSurface);
     Log.i(Log.TAG_ROUND, "gl initied");
 
@@ -661,10 +650,6 @@ public class RoundVideoRecorder {
 
   private void doSwitchToNewCamera () {
     context.openCameraIfStillNeeded(this);
-  }
-
-  private void doRender (Integer cameraId) {
-    onDraw(cameraId);
   }
 
   private void createCamera(final SurfaceTexture surfaceTexture) {
@@ -717,31 +702,62 @@ public class RoundVideoRecorder {
       return;
     }
 
-    if (cameraSurface != null) {
-      cameraSurface.getTransformMatrix(moldSTMatrix);
-      cameraSurface.setOnFrameAvailableListener(null);
-      cameraSurface.release();
-      oldCameraTexture[0] = cameraTexture[0];
-      cameraTextureAlpha = 0.0f;
-      cameraTexture[0] = 0;
+    synchronized (cameraFrameLock) {
+      releaseOldCameraFrame();
+      if (cameraSurface != null) {
+        cameraSurface.setOnFrameAvailableListener(null);
+        if (recording && cameraReady && cameraTimestamp > 0) {
+          oldCameraSurface = cameraSurface;
+          oldCameraTexture[0] = cameraTexture[0];
+          System.arraycopy(mSTMatrix, 0, moldSTMatrix, 0, 16);
+          System.arraycopy(mMVPMatrix, 0, oldMvpMatrix, 0, 16);
+          oldTextureBuffer.position(0);
+          oldTextureBuffer.put(textureBuffer).position(0);
+          textureBuffer.position(0);
+          cameraTextureAlpha = 0f;
+        } else {
+          cameraSurface.release();
+          GLES20.glDeleteTextures(1, cameraTexture, 0);
+          cameraTextureAlpha = 1f;
+        }
+      }
+      cameraId++;
+      cameraTimestamp = 0;
+      cameraReady = false;
+
+      GLES20.glGenTextures(1, cameraTexture, 0);
+      GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexture[0]);
+      GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+      GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+      GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+      GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+
+      cameraSurface = new SurfaceTexture(cameraTexture[0]);
+      cameraSurface.setOnFrameAvailableListener(this::requestRender);
     }
-    cameraId++;
-    cameraReady = false;
-
-    GLES20.glGenTextures(1, cameraTexture, 0);
-    GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexture[0]);
-    GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
-    GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
-    GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
-    GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
-
-    cameraSurface = new SurfaceTexture(cameraTexture[0]);
-    cameraSurface.setOnFrameAvailableListener(surfaceTexture -> requestRender());
     createCamera(cameraSurface);
   }
 
+  private void releaseOldCameraFrame () {
+    if (oldCameraSurface != null) {
+      oldCameraSurface.release();
+      oldCameraSurface = null;
+      GLES20.glDeleteTextures(1, oldCameraTexture, 0);
+      oldCameraTexture[0] = 0;
+    }
+  }
+
   private void doDestroy () {
-    finish();
+    synchronized (cameraFrameLock) {
+      backgroundHandler.removeMessages(BG_ACTION_RENDER);
+      releaseOldCameraFrame();
+      if (cameraSurface != null) {
+        cameraSurface.setOnFrameAvailableListener(null);
+        cameraSurface.release();
+        cameraSurface = null;
+      }
+      finish();
+    }
     if (recording) {
       videoEncoder.stopRecording(finishCapture ? 1 : 0);
     }
@@ -751,8 +767,15 @@ public class RoundVideoRecorder {
     return isCapturing || finishCapture || recording;
   }
 
-  private void onDraw(Integer cameraId) {
-    if (!initied || eglSurface == null) {
+  private void onDraw (SurfaceTexture source) {
+    synchronized (cameraFrameLock) {
+      if (source != cameraSurface) return;
+      drawCameraFrame();
+    }
+  }
+
+  private void drawCameraFrame () {
+    if (!initied || eglSurface == null || cameraSurface == null) {
       return;
     }
 
@@ -763,6 +786,10 @@ public class RoundVideoRecorder {
       }
     }
     cameraSurface.updateTexImage();
+    long timestamp = cameraSurface.getTimestamp();
+    if (timestamp <= cameraTimestamp) return;
+    cameraTimestamp = timestamp;
+    cameraSurface.getTransformMatrix(mSTMatrix);
 
     if (isCapturing()) {
       if (!recording) {
@@ -778,19 +805,14 @@ public class RoundVideoRecorder {
         videoEncoder.startRecording(cameraFile, resolution, bitrate, EGL14.eglGetCurrentContext());
         recordStartTime = SystemClock.uptimeMillis();
         recording = true;
-        int orientation = rotationAngle;
-        if (orientation == 90 || orientation == 270) {
-          float temp = scaleX;
-          scaleX = scaleY;
-          scaleY = temp;
-        }
         dispatchVideoRecordStarted(workingKey, recordStartTime);
       }
 
-      videoEncoder.frameAvailable(cameraSurface, cameraId);
+      videoEncoder.frameAvailable(timestamp, cameraId);
+    } else {
+      cameraReady = true;
+      isSwitchingToNewCamera = false;
     }
-
-    cameraSurface.getTransformMatrix(mSTMatrix);
 
     GLES20.glUseProgram(drawProgram);
     GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
@@ -904,7 +926,6 @@ public class RoundVideoRecorder {
     private int videoHeight;
     private int videoBitrate;
     private boolean videoConvertFirstWrite = true;
-    private boolean blendEnabled;
 
     private Surface surface;
     private android.opengl.EGLDisplay eglDisplay = EGL14.EGL_NO_DISPLAY;
@@ -943,8 +964,6 @@ public class RoundVideoRecorder {
     private int textureMatrixHandle;
     private int positionHandle;
     private int textureHandle;
-    private int scaleXHandle;
-    private int scaleYHandle;
     private int alphaHandle;
 
     private Integer lastCameraId = 0;
@@ -1046,18 +1065,14 @@ public class RoundVideoRecorder {
       handler.sendMessage(handler.obtainMessage(MSG_STOP_RECORDING, send, 0));
     }
 
-    public void frameAvailable(SurfaceTexture st, Integer cameraId) {
+    public void frameAvailable(long timestamp, Integer cameraId) {
       synchronized (sync) {
         if (!ready) {
           return;
         }
       }
 
-      long timestamp = st.getTimestamp();
-      if (timestamp == 0) {
-        return;
-      }
-
+      handler.removeMessages(MSG_VIDEOFRAME_AVAILABLE);
       handler.sendMessage(handler.obtainMessage(MSG_VIDEOFRAME_AVAILABLE, (int) (timestamp >> 32), (int) timestamp, cameraId));
     }
 
@@ -1140,6 +1155,13 @@ public class RoundVideoRecorder {
       } catch (Exception e) {
         Log.e(Log.TAG_ROUND, "Error", e);
       }
+      synchronized (cameraFrameLock) {
+        if (cameraSurface == null || !RoundVideoRecorder.this.cameraId.equals(cameraId) || timestampNanos != cameraTimestamp) return;
+        encodeCameraFrame(timestampNanos, cameraId);
+      }
+    }
+
+    private void encodeCameraFrame (long timestampNanos, Integer cameraId) {
       long dt, alphaDt;
       if (!lastCameraId.equals(cameraId)) {
         lastTimestamp = -1;
@@ -1172,23 +1194,21 @@ public class RoundVideoRecorder {
       GLES20.glEnableVertexAttribArray(positionHandle);
       GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 8, textureBuffer);
       GLES20.glEnableVertexAttribArray(textureHandle);
-      GLES20.glUniform1f(scaleXHandle, scaleX);
-      GLES20.glUniform1f(scaleYHandle, scaleY);
-      GLES20.glUniformMatrix4fv(vertexMatrixHandle, 1, false, mMVPMatrix, 0);
-
+      GLES20.glDisable(GLES20.GL_BLEND);
       GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
       if (oldCameraTexture[0] != 0) {
-        if (!blendEnabled) {
-          GLES20.glEnable(GLES20.GL_BLEND);
-          blendEnabled = true;
-        }
+        GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 8, oldTextureBuffer);
+        GLES20.glUniformMatrix4fv(vertexMatrixHandle, 1, false, oldMvpMatrix, 0);
         GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false, moldSTMatrix, 0);
         GLES20.glUniform1f(alphaHandle, 1.0f);
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oldCameraTexture[0]);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        GLES20.glEnable(GLES20.GL_BLEND);
       }
+      GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 8, textureBuffer);
+      GLES20.glUniformMatrix4fv(vertexMatrixHandle, 1, false, mMVPMatrix, 0);
       GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false, mSTMatrix, 0);
-      GLES20.glUniform1f(alphaHandle, cameraTextureAlpha);
+      GLES20.glUniform1f(alphaHandle, oldCameraTexture[0] != 0 ? cameraTextureAlpha : 1f);
       GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexture[0]);
       GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
 
@@ -1199,23 +1219,15 @@ public class RoundVideoRecorder {
 
       // Log.i(Log.TAG_ROUND, "frame time = " + currentTimestamp);
       EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, currentTimestamp);
-      EGL14.eglSwapBuffers(eglDisplay, eglSurface);
+      if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) return;
 
-      if (oldCameraTexture[0] != 0 && cameraTextureAlpha < 1.0f) {
-        cameraTextureAlpha += alphaDt / 200000000.0f;
-        if (cameraTextureAlpha > 1) {
-          GLES20.glDisable(GLES20.GL_BLEND);
-          blendEnabled = false;
-          cameraTextureAlpha = 1;
-          isSwitchingToNewCamera = false;
-          GLES20.glDeleteTextures(1, oldCameraTexture, 0);
-          oldCameraTexture[0] = 0;
-          if (!cameraReady) {
-            cameraReady = true;
-          }
-        }
-      } else if (!cameraReady) {
+      if (oldCameraTexture[0] != 0) {
+        cameraTextureAlpha = Math.min(1f, cameraTextureAlpha + alphaDt / 200000000f);
+        if (cameraTextureAlpha >= 1f) releaseOldCameraFrame();
+      }
+      if (oldCameraTexture[0] == 0) {
         cameraReady = true;
+        isSwitchingToNewCamera = false;
       }
     }
 
@@ -1432,8 +1444,6 @@ public class RoundVideoRecorder {
         } else {
           positionHandle = GLES20.glGetAttribLocation(drawProgram, "aPosition");
           textureHandle = GLES20.glGetAttribLocation(drawProgram, "aTextureCoord");
-          scaleXHandle = GLES20.glGetUniformLocation(drawProgram, "scaleX");
-          scaleYHandle = GLES20.glGetUniformLocation(drawProgram, "scaleY");
           alphaHandle = GLES20.glGetUniformLocation(drawProgram, "alpha");
           vertexMatrixHandle = GLES20.glGetUniformLocation(drawProgram, "uMVPMatrix");
           textureMatrixHandle = GLES20.glGetUniformLocation(drawProgram, "uSTMatrix");

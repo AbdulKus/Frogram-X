@@ -1411,6 +1411,8 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
     }
     boolean ready = context().appUpdater().state() == AppUpdater.State.READY_TO_INSTALL;
     updateSnackBar.setText(Lang.getString(ready ? R.string.FrogramUpdateReady : R.string.FrogramUpdateAvailable));
+    org.thunderdog.challegram.util.GitHubRelease release = context().appUpdater().release();
+    updateSnackBar.setVersion(release != null ? release.versionName : null);
     updateSnackBar.setAction(Lang.getString(ready ? R.string.FrogramUpdateInstall : R.string.FrogramWhatsNew),
       ready ? context().appUpdater()::installUpdate : context().appUpdater()::showUpdateDetails, true);
     updateSnackBar.showSnackBar(!immediate && isFocused());

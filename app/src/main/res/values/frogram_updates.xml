@@ -11,6 +11,7 @@
   <string name="FrogramUpdateReady">Update ready to install</string>
   <string name="FrogramUpdateVerifying">Verifying file…</string>
   <string name="FrogramUpToDate">You’re up to date</string>
+  <string name="FrogramFullChangelog">Full changelog on GitHub</string>
   <string name="FrogramNoReleaseNotes">No release notes</string>
   <string name="FrogramUpdateCheckFailed">Couldn’t check for updates</string>
   <string name="FrogramUpdateDownloadFailed">Download failed. Try again.</string>
