@@ -20,7 +20,7 @@
   <string name="FrogramAiQuota">The Telegram AI quota is exhausted. Premium provides a higher limit.</string>
   <string name="FrogramAiFailed">Telegram AI is unavailable. Please try again later.</string>
   <string name="FrogramOfflineUnsupported">Offline recognition requires Android 5 or later.</string>
-  <string name="FrogramOfflineDownload">Telegram transcription is unavailable. Download the 190 MB model to transcribe on this device.</string>
+  <string name="FrogramOfflineDownload">Telegram transcription is unavailable. Download a compact language model (~38 MB) to transcribe on this device.</string>
   <string name="FrogramOfflineDownloadButton">Download model</string>
   <string name="FrogramOfflineFailed">Could not transcribe this audio on the device. Try again.</string>
   <string name="FrogramGroupCall">Voice chat</string>

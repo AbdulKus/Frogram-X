@@ -1,0 +1,18 @@
+[package]
+name = "frogram_speech_rs"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "@RUST_BRIDGE_LIB_RS@"
+crate-type = ["staticlib"]
+
+[dependencies]
+tinyasr = { path = "@TINYASR_DIR@" }
+tinylid = { path = "@TINYLID_DIR@" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"

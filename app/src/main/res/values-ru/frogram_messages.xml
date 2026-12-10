@@ -17,7 +17,7 @@
   <string name="FrogramAiQuota">Лимит ИИ Telegram исчерпан. У Premium лимит выше.</string>
   <string name="FrogramAiFailed">ИИ Telegram недоступен. Попробуйте позже.</string>
   <string name="FrogramOfflineUnsupported">Для локального распознавания нужен Android 5 или новее.</string>
-  <string name="FrogramOfflineDownload">Расшифровка в Telegram недоступна. Скачайте модель на 190 МБ для распознавания на телефоне.</string>
+  <string name="FrogramOfflineDownload">Расшифровка в Telegram недоступна. Скачайте компактную модель языка (~38 МБ) для быстрого распознавания на телефоне.</string>
   <string name="FrogramOfflineDownloadButton">Скачать модель</string>
   <string name="FrogramOfflineFailed">Не удалось расшифровать аудио на устройстве. Попробуйте ещё раз.</string>
   <string name="FrogramGroupCall">Аудиочат</string>

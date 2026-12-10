@@ -270,7 +270,7 @@ android {
         )
         externalNativeBuild.cmake {
           targets += arrayOf("tgxjni", "tgcallsjni")
-          if (selectedMinSdk >= 21) targets += "frogram_whisper"
+          if (selectedMinSdk >= 21) targets += "frogram_speech"
           arguments(
             "-DANDROID_PLATFORM=android-${selectedMinSdk}",
             "-DTDLIB_BINARY_VARIANT=${tdlibBinaryVariant(selectedMinSdk)}",

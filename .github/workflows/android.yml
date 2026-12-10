@@ -39,8 +39,11 @@ jobs:
         run: |
           python3 -B -m unittest discover -s tests/updates -p 'test_*.py'
           python3 -B -m unittest discover -s tests/performance -p 'test_*.py'
+          json_path=org/json/json/20250517/json-20250517.jar
+          curl --fail --silent --show-error --location --retry 1 \
+            "https://repo.maven.apache.org/maven2/$json_path" -o "$RUNNER_TEMP/json.jar" ||
           curl --fail --silent --show-error --location --retry 3 \
-            https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar -o "$RUNNER_TEMP/json.jar"
+            "https://maven-central.storage-download.googleapis.com/maven2/$json_path" -o "$RUNNER_TEMP/json.jar"
           echo "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796  $RUNNER_TEMP/json.jar" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/update-tests"
           javac -cp "$RUNNER_TEMP/json.jar" -d "$RUNNER_TEMP/update-tests" \
@@ -112,6 +115,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes clang git-lfs jq make perl unzip wget
+
+      - name: Set up Android Rust target
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android
+          rustup default stable
 
       - name: Prepare API credentials, Firebase and signing
         env:

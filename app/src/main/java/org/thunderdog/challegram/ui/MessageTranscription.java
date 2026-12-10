@@ -249,7 +249,7 @@ final class MessageTranscription {
       if (Build.VERSION.SDK_INT < 21) {
         finish(null, R.string.FrogramOfflineUnsupported);
       } else if (OfflineSpeech.hasModel()) {
-        startLocal(false);
+        startLocal(true);
       } else {
         MessagesController owner = focusedOwner();
         if (owner == null) {
