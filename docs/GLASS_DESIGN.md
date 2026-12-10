@@ -267,7 +267,10 @@ This is the reference for new and existing floating UI. Shared implementation:
   runs off the UI thread. On window return, renew the sample and blur history.
   A delayed row refresh must still reach a stationary surface after an image
   finishes loading. The recording mask belongs to the output circle and keeps
-  the same shape when the camera texture or orientation changes.
+  the same shape when the camera texture or orientation changes. Compute the
+  square crop in display coordinates and use the camera's SurfaceTexture
+  transform once for both the live preview and the encoder. Keep the outgoing
+  camera's crop during a switch.
 - The bot keyboard sits at the composer's bottom clearance. Keep the system
   inset in the outer margin, away from the scrollable viewport, and measure
   every button against the same content height. Hand over to and from the

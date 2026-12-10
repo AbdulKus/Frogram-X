@@ -106,8 +106,7 @@ public class RoundVideoRecorder {
 
   private final Handler cameraHandler, backgroundHandler;
 
-  private final SurfaceTexture mSurfaceTexture;
-  private final int mSurfaceWidth, mSurfaceHeight;
+  private final SurfaceTexture previewSurface;
   private int mPreviewWidth, mPreviewHeight;
   private int mOrientation;
 
@@ -117,13 +116,11 @@ public class RoundVideoRecorder {
   private volatile boolean isCapturing; // Whether capture should be in progress
   private volatile boolean finishCapture; // Whether capture result should be saved
 
-  public RoundVideoRecorder (CameraApi context, SurfaceTexture surfaceTexture, int surfaceWidth, int surfaceHeight) {
+  public RoundVideoRecorder (CameraApi context, SurfaceTexture previewSurface) {
     this.context = context;
     this.cameraHandler = new RoundHandler(context.getCameraHandler().getLooper(), this, false);
     this.backgroundHandler = new RoundHandler(context.getBackgroundHandler().getLooper(), this, true);
-    this.mSurfaceTexture = surfaceTexture;
-    this.mSurfaceWidth = surfaceWidth;
-    this.mSurfaceHeight = surfaceHeight;
+    this.previewSurface = previewSurface;
   }
 
   public void setPreviewSizes (int width, int height, int orientation) {
@@ -136,7 +133,7 @@ public class RoundVideoRecorder {
       mPreviewWidth = width;
       mPreviewHeight = height;
       mOrientation = orientation;
-      updateSizes();
+      if (textureBuffer != null) updateCropBuffer();
     }
   }
 
@@ -379,7 +376,6 @@ public class RoundVideoRecorder {
   private final Object cameraFrameLock = new Object();
   private long cameraTimestamp;
   private SurfaceTexture oldCameraSurface;
-  private final float[] oldMvpMatrix = new float[16];
   private FloatBuffer oldTextureBuffer;
 
   private volatile boolean cameraReady;
@@ -388,14 +384,13 @@ public class RoundVideoRecorder {
   private FloatBuffer textureBuffer;
 
   private static final String VERTEX_SHADER =
-    "uniform mat4 uMVPMatrix;\n" +
-      "uniform mat4 uSTMatrix;\n" +
+    "uniform mat4 uSTMatrix;\n" +
       "attribute vec4 aPosition;\n" +
       "attribute vec4 aTextureCoord;\n" +
       "varying vec2 vTextureCoord;\n" +
       "varying vec2 vOutputCoord;\n" +
       "void main() {\n" +
-      "   gl_Position = uMVPMatrix * aPosition;\n" +
+      "   gl_Position = aPosition;\n" +
       "   vOutputCoord = aPosition.xy;\n" +
       "   vTextureCoord = (uSTMatrix * aTextureCoord).xy;\n" +
       "}\n";
@@ -427,36 +422,21 @@ public class RoundVideoRecorder {
   private int[] oldCameraTexture = new int[1];
   private float cameraTextureAlpha = 1.0f;
 
-  private float scaleX, scaleY;
   private boolean initied;
 
   private void prepareGL () {
-    updateSizes();
     initied = initGL();
   }
 
-  private void updateSizes () {
-    int width = Math.max(1, mPreviewWidth);
-    int height = Math.max(1, mPreviewHeight);
-    scaleX = Math.max(1f, (float) width / height);
-    scaleY = Math.max(1f, (float) height / width);
-    if (!U.isRotated(mOrientation)) {
-      float temp = scaleX;
-      scaleX = scaleY;
-      scaleY = temp;
-    }
-    if (textureBuffer != null) updateCropBuffer();
-    rotationAngle = mOrientation;
-    surfaceTexture = mSurfaceTexture;
-
-    android.opengl.Matrix.setIdentityM(mMVPMatrix, 0);
-    if (rotationAngle != 0) {
-      android.opengl.Matrix.rotateM(mMVPMatrix, 0, rotationAngle, 0, 0, 1);
-    }
-  }
-
   private void updateCropBuffer () {
-    float x = .5f / scaleX, y = .5f / scaleY;
+    // Camera.setDisplayOrientation is already included in the SurfaceTexture
+    // transform. Centre-crop in display coordinates before that transform maps
+    // the crop back onto the sensor texture.
+    boolean rotated = U.isRotated(mOrientation);
+    int width = Math.max(1, rotated ? mPreviewHeight : mPreviewWidth);
+    int height = Math.max(1, rotated ? mPreviewWidth : mPreviewHeight);
+    float halfSide = Math.min(width, height) * .5f;
+    float x = halfSide / width, y = halfSide / height;
     textureBuffer.position(0);
     textureBuffer.put(.5f - x).put(.5f - y)
       .put(.5f + x).put(.5f - y)
@@ -480,7 +460,6 @@ public class RoundVideoRecorder {
 
   private static final int EGL_CONTEXT_CLIENT_VERSION = 0x3098;
   private static final int EGL_OPENGL_ES2_BIT = 4;
-  private SurfaceTexture surfaceTexture;
   private EGL10 egl10;
   private EGLDisplay eglDisplay;
   private EGLConfig eglConfig;
@@ -491,18 +470,15 @@ public class RoundVideoRecorder {
   private volatile SurfaceTexture cameraSurface;
 
   private int drawProgram;
-  private int vertexMatrixHandle;
   private int textureMatrixHandle;
   private int positionHandle;
   private int textureHandle;
 
-  private int rotationAngle;
 
   private Integer cameraId = 0;
 
   private VideoRecorder videoEncoder;
 
-  private float[] mMVPMatrix = new float[16];
   private float[] mSTMatrix = new float[16];
   private float[] moldSTMatrix = new float[16];
 
@@ -556,8 +532,8 @@ public class RoundVideoRecorder {
       return false;
     }
 
-    if (surfaceTexture instanceof SurfaceTexture) {
-      eglSurface = egl10.eglCreateWindowSurface(eglDisplay, eglConfig, surfaceTexture, null);
+    if (previewSurface != null) {
+      eglSurface = egl10.eglCreateWindowSurface(eglDisplay, eglConfig, previewSurface, null);
     } else {
       finish();
       return false;
@@ -608,7 +584,6 @@ public class RoundVideoRecorder {
       } else {
         positionHandle = GLES20.glGetAttribLocation(drawProgram, "aPosition");
         textureHandle = GLES20.glGetAttribLocation(drawProgram, "aTextureCoord");
-        vertexMatrixHandle = GLES20.glGetUniformLocation(drawProgram, "uMVPMatrix");
         textureMatrixHandle = GLES20.glGetUniformLocation(drawProgram, "uSTMatrix");
       }
     } else {
@@ -710,7 +685,6 @@ public class RoundVideoRecorder {
           oldCameraSurface = cameraSurface;
           oldCameraTexture[0] = cameraTexture[0];
           System.arraycopy(mSTMatrix, 0, moldSTMatrix, 0, 16);
-          System.arraycopy(mMVPMatrix, 0, oldMvpMatrix, 0, 16);
           oldTextureBuffer.position(0);
           oldTextureBuffer.put(textureBuffer).position(0);
           textureBuffer.position(0);
@@ -825,7 +799,6 @@ public class RoundVideoRecorder {
     GLES20.glEnableVertexAttribArray(textureHandle);
 
     GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false, mSTMatrix, 0);
-    GLES20.glUniformMatrix4fv(vertexMatrixHandle, 1, false, mMVPMatrix, 0);
 
     GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
 
@@ -960,7 +933,6 @@ public class RoundVideoRecorder {
     private boolean skippedFirst;
 
     private int drawProgram;
-    private int vertexMatrixHandle;
     private int textureMatrixHandle;
     private int positionHandle;
     private int textureHandle;
@@ -1198,7 +1170,6 @@ public class RoundVideoRecorder {
       GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
       if (oldCameraTexture[0] != 0) {
         GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 8, oldTextureBuffer);
-        GLES20.glUniformMatrix4fv(vertexMatrixHandle, 1, false, oldMvpMatrix, 0);
         GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false, moldSTMatrix, 0);
         GLES20.glUniform1f(alphaHandle, 1.0f);
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oldCameraTexture[0]);
@@ -1206,7 +1177,6 @@ public class RoundVideoRecorder {
         GLES20.glEnable(GLES20.GL_BLEND);
       }
       GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 8, textureBuffer);
-      GLES20.glUniformMatrix4fv(vertexMatrixHandle, 1, false, mMVPMatrix, 0);
       GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false, mSTMatrix, 0);
       GLES20.glUniform1f(alphaHandle, oldCameraTexture[0] != 0 ? cameraTextureAlpha : 1f);
       GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexture[0]);
@@ -1445,7 +1415,6 @@ public class RoundVideoRecorder {
           positionHandle = GLES20.glGetAttribLocation(drawProgram, "aPosition");
           textureHandle = GLES20.glGetAttribLocation(drawProgram, "aTextureCoord");
           alphaHandle = GLES20.glGetUniformLocation(drawProgram, "alpha");
-          vertexMatrixHandle = GLES20.glGetUniformLocation(drawProgram, "uMVPMatrix");
           textureMatrixHandle = GLES20.glGetUniformLocation(drawProgram, "uSTMatrix");
         }
       }

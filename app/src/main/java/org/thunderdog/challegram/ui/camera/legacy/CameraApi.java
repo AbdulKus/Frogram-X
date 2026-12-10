@@ -777,7 +777,7 @@ public abstract class CameraApi {
             }
             if (manager.useRoundRender()) {
               if (roundRecorder == null) {
-                roundRecorder = new RoundVideoRecorder(this, surface, mSurfaceWidth, mSurfaceHeight);
+                roundRecorder = new RoundVideoRecorder(this, surface);
                 roundRecorder.setPreviewSizes(getCameraOutputWidth(), getCameraOutputHeight(), calculateDisplayOrientation());
                 roundRecorder.openCamera();
               } else {
