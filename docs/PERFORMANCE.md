@@ -468,3 +468,57 @@ These are UI-thread section durations, not average FPS or presentation latency.
 The largest initial gap is chat-list scrolling. Subsequent source A/B measurements
 use identical x64 release native libraries and full ART compilation, separately
 from this ARM64 official-client comparison.
+
+## Live backdrop and transition costs, 2026-12-10
+
+The app's window and transition compositing use HWUI. The live backdrop starts
+as a small software bitmap because it replays just the scene behind each panel
+and also supplies the pixels used for adaptive foreground contrast. The stock
+Android blur effect filters an input layer. Switching the final filter alone
+would still require the backdrop replay and CPU-readable contrast samples.
+
+The composer retains one sample of its reserved bounds while the reply strip
+reveals it. The panel clip and sheen follow the reveal. Source changes,
+movement and real bounds changes can still refresh the sample. History samples
+reject out-of-bounds rows before touching the canvas stack, with the full
+transformed path kept for animating rows. Header foregrounds share their
+current rounded clip. Transition endpoints omit fully transparent halo draws.
+A native drawable check exercised 24 reveal steps and observed 24 backdrop
+replays before the change and zero after it. It also checked the intermediate
+clip and fresh samples after movement, content changes and resizing.
+
+The software filter uses the same sampling weights, edge clamping and rounding.
+An exact input comparison replaces the frame hash; integer channel packing
+reduces the averaging and blur work. The foreground contrast uses precomputed
+sRGB channel values. A paired ART microbenchmark on the API 36 Intel-backed
+AVD measured 61 to 55 µs for a changed 68 × 24 sample and 14.5 to 9.4 µs for
+an unchanged sample, including downsampling and the cache check. The equivalent
+96 × 96 results were 334 to 300 µs and 85 to 55 µs. The contrast check covered
+8,192 bit-identical luminance calculations. These isolated timings exclude
+Android view replay, pixel transfer and GPU composition.
+
+The `Frogram.glass.replay`, `Frogram.glass.filter` and
+`Frogram.glass.foregroundTint` trace sections distinguish those three stages
+on the UI thread. The filter section includes bitmap pixel access, downsampling,
+cache comparison, blur and any write into the display bitmap.
+
+The light-theme A/B used x64 debug builds of `bdd9774c` and this change on the
+same AVD, with three rounds per scenario. The transition window starts 20 ms
+before the navigation marker and ends 450 ms after it. Scroll timings cover the
+gesture and settling sequence. Deadline misses cover the complete run.
+
+| Scenario | UI-thread p95 before → after | Deadline misses / frames before → after |
+| --- | ---: | ---: |
+| Opening chat | 44.49 → 27.03 ms | 206 / 954 → 216 / 951 |
+| Scrolling chat list | 18.78 → 18.48 ms | 53 / 1087 → 49 / 1048 |
+| Scrolling chat history | 22.33 → 21.98 ms | 131 / 1276 → 155 / 1251 |
+
+These are emulator observations with warmed message caches. Frame deadlines
+and p95 do not show a uniform improvement. The captured backdrop replay was
+more expensive than filtering in each candidate trace. In the chat-list test
+their per-round p95 medians were 1.34 and 0.40 ms respectively. On the slow
+frames, the trace also shows time in RecyclerView layout and waiting for
+RenderThread. The A/B excludes a separate run on Night Blue.
+
+Visual checks covered the expanded profile, avatar collapse and the back
+gesture before release on Green, Black-white and Night Blue.

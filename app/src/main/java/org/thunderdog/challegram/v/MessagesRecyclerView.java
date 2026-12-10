@@ -16,6 +16,7 @@ package org.thunderdog.challegram.v;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
@@ -63,14 +64,20 @@ public class MessagesRecyclerView extends RecyclerView implements FactorAnimator
     capturingGlass = true;
     org.thunderdog.challegram.util.GlassRenderState.begin();
     try {
+      boolean software = !canvas.isHardwareAccelerated();
       for (int i = 0; i < getChildCount(); i++) {
         View child = getChildAt(i);
-        if (child.getVisibility() != View.VISIBLE || child.getAlpha() == 0f) continue;
+        float alpha = child.getAlpha();
+        if (child.getVisibility() != View.VISIBLE || alpha == 0f) continue;
+        Matrix matrix = child.getMatrix();
+        boolean transformed = !matrix.isIdentity();
+        if (software && !transformed && canvas.quickReject(child.getLeft(), child.getTop(),
+          child.getRight(), child.getBottom(), Canvas.EdgeType.AA)) continue;
         int save = canvas.save();
         canvas.translate(child.getLeft(), child.getTop());
-        canvas.concat(child.getMatrix());
+        if (transformed) canvas.concat(matrix);
         if (canvas.clipRect(0, 0, child.getWidth(), child.getHeight())) {
-          if (child.getAlpha() < 1f) canvas.saveLayerAlpha(0, 0, child.getWidth(), child.getHeight(), Math.round(255f * child.getAlpha()));
+          if (alpha < 1f) canvas.saveLayerAlpha(0, 0, child.getWidth(), child.getHeight(), Math.round(255f * alpha));
           if (child instanceof org.thunderdog.challegram.component.chat.MessageView) {
             org.thunderdog.challegram.component.chat.MessageView message = (org.thunderdog.challegram.component.chat.MessageView) child;
             if (message.getMessage() != null) message.drawForGlass(canvas);

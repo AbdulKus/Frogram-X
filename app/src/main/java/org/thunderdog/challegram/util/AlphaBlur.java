@@ -27,6 +27,7 @@ public final class AlphaBlur {
       for (int x = 0; x < length; x++) {
         target[base + x * step] = alpha == 0 ? 0 : (alpha / count << 24) | (red / alpha << 16) | (green / alpha << 8) | blue / alpha;
         int old = source[base + Math.max(0, x - radius) * step], next = source[base + Math.min(length - 1, x + radius + 1) * step];
+        if (old == next) continue;
         int oldAlpha = old >>> 24, nextAlpha = next >>> 24;
         alpha += nextAlpha - oldAlpha;
         red += ((next >>> 16) & 255) * nextAlpha - ((old >>> 16) & 255) * oldAlpha;

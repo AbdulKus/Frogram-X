@@ -2,6 +2,14 @@ package org.thunderdog.challegram.util;
 
 /** Shared foreground roles for translucent surfaces. All returned colours are opaque. */
 public final class GlassPalette {
+  private static final double[] LINEAR_SRGB = new double[256];
+  static {
+    for (int channel = 0; channel < LINEAR_SRGB.length; channel++) {
+      double value = channel / 255.0;
+      LINEAR_SRGB[channel] = value <= .04045 ? value / 12.92 : Math.pow((value + .055) / 1.055, 2.4);
+    }
+  }
+
   // The light veil must protect content from the darkest possible photo underneath.
   public static final float LIGHT_VEIL = .78f;
 
@@ -40,13 +48,8 @@ public final class GlassPalette {
     return 0xff000000 | r << 16 | g << 8 | b;
   }
 
-  private static double linear (int channel) {
-    double value = channel / 255.0;
-    return value <= .04045 ? value / 12.92 : Math.pow((value + .055) / 1.055, 2.4);
-  }
-
   public static double luminance (int color) {
-    return .2126 * linear((color >> 16) & 255) + .7152 * linear((color >> 8) & 255) + .0722 * linear(color & 255);
+    return .2126 * LINEAR_SRGB[(color >> 16) & 255] + .7152 * LINEAR_SRGB[(color >> 8) & 255] + .0722 * LINEAR_SRGB[color & 255];
   }
 
   public static double ratio (int first, int second) {

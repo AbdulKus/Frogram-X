@@ -124,8 +124,6 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
       // View backgrounds acquire their bounds during draw; prepare them before freezing.
       if (!sharedHeader && surface.getBackground() != null) surface.getBackground().setBounds(0, 0, surface.getWidth(), surface.getHeight());
       if (player != null && player.view.getBackground() != null) player.view.getBackground().setBounds(0, 0, player.view.getWidth(), player.view.getHeight());
-      for (Surface entry : bottomSurfaces) entry.update(this, root);
-      updateBounds(root);
       refresh(root);
       for (ChatGlassDrawable drawable : drawables) drawable.freezeForNavigation(true);
       // RecyclerView already reuses its children's hardware display lists.

@@ -73,6 +73,18 @@ public final class GlassMathTest {
       previous = edge;
     }
     Random random = new Random(42);
+    for (int i = 0; i < fine.length; i++) fine[i] = random.nextInt();
+    GlassSampling.downsample2x(fine, coarse, 96, 24);
+    for (int y = 0; y < 24; y++) for (int x = 0; x < 96; x++) {
+      int topLeft = y * 384 + x * 2;
+      int expected = 0xff000000;
+      for (int shift = 0; shift <= 16; shift += 8) {
+        int sum = 0;
+        for (int offset : new int[] {0, 1, 192, 193}) sum += (fine[topLeft + offset] >>> shift) & 255;
+        expected |= (sum / 4) << shift;
+      }
+      check(coarse[y * 96 + x] == expected, "area averaging changed a pixel");
+    }
     int cases = 0;
     // Reuse one blur instance across thin composers, tall menus and differently sized chats.
     for (int[] size : new int[][] {{1,1},{1,12},{12,1},{2,3},{48,7},{96,32},{32,96},{96,96},{3,2},{48,7}}) {
@@ -103,6 +115,9 @@ public final class GlassMathTest {
     raw[0] = 0xffff0000;
     check(cache.update(raw, 24, 28, false), "new message pixels ignored");
     check(Arrays.equals(cache.pixels(), reference(raw, 24, 28)), "changed scene not blurred");
+    raw[raw.length - 1] = 0xff2a5912;
+    check(cache.update(raw, 24, 28, false), "change at the far edge ignored");
+    check(!cache.update(raw.clone(), 24, 28, false), "unchanged pixels in a new buffer caused upload");
     // The post crosses a fixed edge, then the preview animates without another
     // scroll. It must never toggle just because a different row becomes 'last visible'.
     boolean preview = false;

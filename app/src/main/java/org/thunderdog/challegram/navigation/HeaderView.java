@@ -111,6 +111,7 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
   private final java.util.IdentityHashMap<View, GlassContentSnapshot> glassNavigationSnapshots = new java.util.IdentityHashMap<>();
 
   private final android.graphics.RectF glassNavigationBounds = new android.graphics.RectF();
+  private final android.graphics.RectF glassNavigationClipBounds = new android.graphics.RectF();
   private final android.graphics.Path glassNavigationClip = new android.graphics.Path();
 
   void setGlassNavigationBounds (android.graphics.RectF bounds, View root) {
@@ -118,8 +119,7 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
     getLocationInWindow(headerLocation);
     glassNavigationBounds.set(bounds);
     if (!glassNavigationBounds.isEmpty()) {
-      // Shell bounds match ChatGlassDrawable.panel (inset by 0.5dp for centered stroke).
-      // Foreground hero covers fill out to the outer card edge (ComplexHeaderView.floatingCardClip).
+      // Shell bounds match the inset panel. The hero covers the full stroke.
       float strokeHalf = Screen.dp(.5f);
       glassNavigationBounds.inset(-strokeHalf, -strokeHalf);
     }
@@ -272,10 +272,13 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
 
   private void clipGlassNavigationForeground (Canvas canvas, View child) {
     if ((child == title || child == preview) && !glassNavigationBounds.isEmpty()) {
-      glassNavigationClip.reset();
-      float radius = Math.min(Screen.dp(org.thunderdog.challegram.widget.GlassStyle.RADIUS_DP),
-        Math.min(glassNavigationBounds.width(), glassNavigationBounds.height()) / 2f);
-      glassNavigationClip.addRoundRect(glassNavigationBounds, radius, radius, android.graphics.Path.Direction.CW);
+      if (!glassNavigationClipBounds.equals(glassNavigationBounds)) {
+        glassNavigationClipBounds.set(glassNavigationBounds);
+        glassNavigationClip.rewind();
+        float radius = Math.min(Screen.dp(org.thunderdog.challegram.widget.GlassStyle.RADIUS_DP),
+          Math.min(glassNavigationBounds.width(), glassNavigationBounds.height()) / 2f);
+        glassNavigationClip.addRoundRect(glassNavigationBounds, radius, radius, android.graphics.Path.Direction.CW);
+      }
       canvas.clipPath(glassNavigationClip);
     }
   }

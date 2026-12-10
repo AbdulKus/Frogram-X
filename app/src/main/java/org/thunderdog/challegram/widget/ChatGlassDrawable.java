@@ -26,6 +26,7 @@ import androidx.annotation.Nullable;
 
 import org.thunderdog.challegram.util.GlassFrameCache;
 import org.thunderdog.challegram.util.GlassSampling;
+import org.thunderdog.challegram.util.PerformanceTrace;
 import me.vkryl.core.ColorUtils;
 import org.thunderdog.challegram.component.chat.WallpaperView;
 import org.thunderdog.challegram.theme.Theme;
@@ -178,8 +179,7 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   private final RectF navigationSampleBounds = new RectF();
   private final Path navigationClip = new Path();
   private final Matrix navigationSheenMatrix = new Matrix();
-  private final Shader navigationSheen = new LinearGradient(0, 0, 0, 1,
-    new int[] {0x28ffffff, 0x06ffffff, 0x00000000}, null, Shader.TileMode.CLAMP);
+  private final Shader navigationSheen = newSheen();
   private ViewTreeObserver observer;
   private final ViewTreeObserver.OnPreDrawListener prepareFrame;
   private final ViewTreeObserver.OnWindowFocusChangeListener refreshOnWindowFocus;
@@ -192,7 +192,9 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   public void setTopInset (float inset) {
     if (topInset != inset) {
       topInset = inset;
-      onBoundsChange(getBounds());
+      // The reply animation reveals more of the reserved composer capture.
+      // Only a move, resize or content change needs fresh backdrop pixels.
+      updatePanelGeometry(getBounds());
       invalidateSelf();
       host.invalidate();
     }
@@ -231,8 +233,14 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   private boolean windowCapturePending;
   private boolean windowCaptureFailed;
   private Canvas sampleCanvas;
-  private Shader sheen;
+  private final Matrix sheenMatrix = new Matrix();
+  private final Shader sheen = newSheen();
   private int alpha = 255;
+
+  private static Shader newSheen () {
+    return new LinearGradient(0, 0, 0, 1,
+      new int[] {0x28ffffff, 0x06ffffff, 0x00000000}, null, Shader.TileMode.CLAMP);
+  }
 
   public ChatGlassDrawable (WallpaperView wallpaper, View host, int colorId) {
     this(wallpaper, host, colorId, null);
@@ -382,8 +390,9 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
       paint.setAlpha(Math.round(opacity * 255f));
       canvas.drawBitmap(sample, null, navigationSampleBounds, paint);
     }
+    drawNavigationFills(canvas, bounds, opacity, surfaceColor(colorId), sample != null);
     canvas.restoreToCount(save);
-    drawNavigationChrome(canvas, bounds, opacity, surfaceColor(colorId), sample != null);
+    drawNavigationOutline(canvas, bounds, radius, opacity);
   }
 
   private void drawNavigationChrome (Canvas canvas, RectF bounds, float opacity, int color, boolean sampled) {
@@ -392,6 +401,12 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     navigationClip.reset();
     navigationClip.addRoundRect(bounds, radius, radius, Path.Direction.CW);
     canvas.clipPath(navigationClip);
+    drawNavigationFills(canvas, bounds, opacity, color, sampled);
+    canvas.restoreToCount(save);
+    drawNavigationOutline(canvas, bounds, radius, opacity);
+  }
+
+  private void drawNavigationFills (Canvas canvas, RectF bounds, float opacity, int color, boolean sampled) {
     paint.setShader(null);
     paint.setColor(color);
     paint.setAlpha(Math.round(opacity * 255f * (sampled ? (Theme.isDark() ? .54f : org.thunderdog.challegram.util.GlassPalette.LIGHT_VEIL) : .82f)));
@@ -403,7 +418,9 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     paint.setAlpha(Math.round(opacity * 255f));
     canvas.drawRect(bounds, paint);
     paint.setShader(null);
-    canvas.restoreToCount(save);
+  }
+
+  private void drawNavigationOutline (Canvas canvas, RectF bounds, float radius, float opacity) {
     paint.setStyle(Paint.Style.STROKE);
     paint.setStrokeWidth(Screen.dp(1f));
     paint.setColor(Theme.isDark() ? 0x38ffffff : ColorUtils.alphaColor(.28f, ColorUtils.fromToArgb(Theme.headerColor(), Theme.textAccentColor(), .25f)));
@@ -445,6 +462,10 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   @Override protected void onBoundsChange (Rect bounds) {
     backdropDirty = true;
     geometryDirty = true;
+    updatePanelGeometry(bounds);
+  }
+
+  private void updatePanelGeometry (Rect bounds) {
     customShape = false;
     panel.set(bounds);
     panel.top = Math.min(panel.bottom, panel.top + topInset);
@@ -452,8 +473,11 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     clip.reset();
     float radius = getRadius();
     clip.addRoundRect(panel, radius, radius, Path.Direction.CW);
-    sheen = new LinearGradient(0, panel.top, 0, panel.bottom,
-      new int[] {0x28ffffff, 0x06ffffff, 0x00000000}, null, Shader.TileMode.CLAMP);
+    if (!panel.isEmpty()) {
+      sheenMatrix.setScale(1f, panel.height());
+      sheenMatrix.postTranslate(0f, panel.top);
+      sheen.setLocalMatrix(sheenMatrix);
+    }
   }
 
   @Override public void draw (@NonNull Canvas canvas) {
@@ -553,11 +577,11 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   }
 
   private boolean prepareBackdrop () {
-    org.thunderdog.challegram.util.PerformanceTrace.begin("Frogram.glass.backdrop");
+    PerformanceTrace.begin("Frogram.glass.backdrop");
     try {
       return prepareBackdropContents();
     } finally {
-      org.thunderdog.challegram.util.PerformanceTrace.end();
+      PerformanceTrace.end();
     }
   }
 
@@ -614,21 +638,23 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
       sampleCanvas = new Canvas(capture);
       frames.clear();
     }
-    capture.eraseColor(Theme.getColor(colorId));
-
-    float x = relativeX + sampleBounds.left;
-    float y = relativeY + sampleBounds.top;
+    PerformanceTrace.begin("Frogram.glass.replay");
     int sampleSave = sampleCanvas.save();
-    sampleCanvas.scale(capture.getWidth() / sampleBounds.width(), capture.getHeight() / sampleBounds.height());
-    sampleCanvas.translate(-x, -y);
-    if (backdrop != null) backdrop.draw(sampleCanvas);
-    else if (wallpaper != null) wallpaper.drawForGlass(sampleCanvas);
-    if (messages != null && messages.getWidth() > 0) {
-      sampleCanvas.translate(messagesX, messagesY);
-      messages.drawForGlass(sampleCanvas);
-      if (videoLayer != null) videoLayer.draw(sampleCanvas);
+    try {
+      capture.eraseColor(color);
+      sampleCanvas.scale(capture.getWidth() / sampleBounds.width(), capture.getHeight() / sampleBounds.height());
+      sampleCanvas.translate(-relativeX - sampleBounds.left, -relativeY - sampleBounds.top);
+      if (backdrop != null) backdrop.draw(sampleCanvas);
+      else if (wallpaper != null) wallpaper.drawForGlass(sampleCanvas);
+      if (messages != null && messages.getWidth() > 0) {
+        sampleCanvas.translate(messagesX, messagesY);
+        messages.drawForGlass(sampleCanvas);
+        if (videoLayer != null) videoLayer.draw(sampleCanvas);
+      }
+    } finally {
+      sampleCanvas.restoreToCount(sampleSave);
+      PerformanceTrace.end();
     }
-    sampleCanvas.restoreToCount(sampleSave);
     if (backdropDimColor != 0) sampleCanvas.drawColor(backdropDimColor);
     return blurCapture(capture, width, height);
   }
@@ -690,16 +716,29 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   }
 
   private boolean blurCapture (Bitmap bitmap, int width, int height) {
-    if (pixels.length < width * height) pixels = new int[width * height];
-    if (capturePixels.length < width * height * 4) capturePixels = new int[width * height * 4];
-    bitmap.getPixels(capturePixels, 0, width * 2, 0, 0, width * 2, height * 2);
-    GlassSampling.downsample2x(capturePixels, pixels, width, height);
-    if (!frames.update(pixels, width, height, false)) return false;
-    blurredPixels = frames.pixels();
-    blurredWidth = width;
-    blurredHeight = height;
-    sample.setPixels(blurredPixels, 0, width, 0, 0, width, height);
-    if (adaptiveListener != null) adaptiveListener.onGlassBackdropSampled(this);
+    PerformanceTrace.begin("Frogram.glass.filter");
+    try {
+      int size = width * height;
+      if (pixels.length < size) pixels = new int[size];
+      if (capturePixels.length < size * 4) capturePixels = new int[size * 4];
+      bitmap.getPixels(capturePixels, 0, width * 2, 0, 0, width * 2, height * 2);
+      GlassSampling.downsample2x(capturePixels, pixels, width, height);
+      if (!frames.update(pixels, width, height, false)) return false;
+      blurredPixels = frames.pixels();
+      blurredWidth = width;
+      blurredHeight = height;
+      sample.setPixels(blurredPixels, 0, width, 0, 0, width, height);
+    } finally {
+      PerformanceTrace.end();
+    }
+    if (adaptiveListener != null) {
+      PerformanceTrace.begin("Frogram.glass.foregroundTint");
+      try {
+        adaptiveListener.onGlassBackdropSampled(this);
+      } finally {
+        PerformanceTrace.end();
+      }
+    }
     return true;
   }
 

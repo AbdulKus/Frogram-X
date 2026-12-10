@@ -83,8 +83,11 @@ final class GlassContentSnapshot {
     visibility = Math.min(1f, visibility);
     target.set(left - padding, top - padding, left + width + padding, top + height + padding);
     // The halo grows as the foreground disappears; arrival reverses the same effect.
-    paint.setAlpha(Math.round(255f * visibility * (1f - visibility)));
-    canvas.drawBitmap(blurred, null, target, paint);
+    int haloAlpha = Math.round(255f * visibility * (1f - visibility));
+    if (haloAlpha != 0) {
+      paint.setAlpha(haloAlpha);
+      canvas.drawBitmap(blurred, null, target, paint);
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hardware != null && canvas.isHardwareAccelerated()) {
       int save = canvas.save();
       canvas.translate(left - padding, top - padding);

@@ -79,20 +79,20 @@ public class SnapshotRegression {
       check(gpu.images.size()==2&&gpu.alpha.equals(Arrays.asList(54,125)),"halo and foreground alpha changed");
       check((gpu.images.get(1).config==Bitmap.Config.HARDWARE)==(api>=29&&accelerated),"wrong API/acceleration gate");
       Canvas cpu=new Canvas(false);s.draw(cpu,10,20,.7f);s.draw(cpu,10,20,1.5f);
-      check(cpu.images.get(1).config==Bitmap.Config.ARGB_8888&&cpu.images.get(1)==cpu.images.get(3),"software fallback not retained");
-      check(cpu.alpha.get(2)==0&&cpu.alpha.get(3)==255,"visibility not clamped");
-      check(v.draws==1,"canvas fallback recaptured live view");s.draw(cpu,0,0,0);check(cpu.images.size()==4,"invisible snapshot drew");
+      check(cpu.images.get(1).config==Bitmap.Config.ARGB_8888&&cpu.images.get(1)==cpu.images.get(2),"software fallback not retained");
+      check(cpu.alpha.equals(Arrays.asList(54,125,255)),"visibility not clamped or a transparent halo was submitted");
+      check(v.draws==1,"canvas fallback recaptured live view");s.draw(cpu,0,0,0);check(cpu.images.size()==3,"invisible snapshot drew");
       check(PerformanceTrace.depth==0,"unbalanced capture trace");
     }
     Build.VERSION.SDK_INT=34;View icon=new View();GlassContentSnapshot small=new GlassContentSnapshot();small.capture(icon,icon.height,false);
-    Canvas iconCanvas=new Canvas(true);small.draw(iconCanvas,0,0,1);check(iconCanvas.images.get(1).config==Bitmap.Config.ARGB_8888,"composer texture override ignored");
+    Canvas iconCanvas=new Canvas(true);small.draw(iconCanvas,0,0,1);check(iconCanvas.images.get(0).config==Bitmap.Config.ARGB_8888,"composer texture override ignored");
     // Reversing a gesture after HWUI drops an offscreen RenderNode display list must re-record from Picture.
     View rev=new View();GlassContentSnapshot revSnap=new GlassContentSnapshot();check(revSnap.capture(rev),"reversal capture failed");
     RenderNode evicted=RenderNode.last;check(evicted.recordings==1,"initial hardware record missing");
     evicted.displayList=false;Canvas revCanvas=new Canvas(true);revSnap.draw(revCanvas,0,0,1);
-    check(evicted.recordings==2&&evicted.hasDisplayList()&&revCanvas.images.size()==2&&revCanvas.alpha.get(1)==255,"evicted RenderNode did not recover on reversal");
+    check(evicted.recordings==2&&evicted.hasDisplayList()&&revCanvas.alpha.equals(Arrays.asList(255)),"evicted RenderNode did not recover on reversal");
     View huge=new View();huge.width=4000;huge.height=4000;huge.hardware=false;GlassContentSnapshot bounded=new GlassContentSnapshot();bounded.capture(huge);
-    Canvas cpu=new Canvas(false);bounded.draw(cpu,0,0,1);Bitmap foreground=cpu.images.get(1);
+    Canvas cpu=new Canvas(false);bounded.draw(cpu,0,0,1);Bitmap foreground=cpu.images.get(0);
     check((long)foreground.w*foreground.h<502000,"unbounded legacy foreground allocation");
     View empty=new View();empty.width=0;check(!new GlassContentSnapshot().capture(empty),"empty capture accepted");
     View bad=new View();bad.fail=true;try{new GlassContentSnapshot().capture(bad);throw new AssertionError("draw failure swallowed");}catch(IllegalStateException expected){}
