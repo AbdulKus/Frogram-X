@@ -522,3 +522,51 @@ RenderThread. The A/B excludes a separate run on Night Blue.
 
 Visual checks covered the expanded profile, avatar collapse and the back
 gesture before release on Green, Black-white and Night Blue.
+
+## Raster reuse while scrolling the chat list
+
+The chat-list row's software backdrop now reuses a transparent raster up to
+256 pixels on its longest side. The backdrop capture itself is at most 192
+pixels on either side before downsampling. Scrolling repositions the cached
+pixels. Binding, measurement, avatar and emoji callbacks refresh the cache.
+The bitmap allocation is reused while the row is attached and released when
+it detaches. The visible row still uses its ordinary hardware drawing.
+
+A glass surface requests one redraw for all invalidations before its next
+capture. Navigation and a pending window copy already have a completion path
+that refreshes the surface. Capture clears the pending redraw first so a later
+change can request the next frame. Light-theme folder tabs also reuse their
+foreground drawing between samples of the same backdrop. Dark themes
+continue sampling the adaptive ink.
+
+On the API 36 Intel-backed AVD, an in-process comparison drew 10 actual chat
+rows 200 times each into the small software capture. The median of seven
+paired rounds was 91.28 ms with the cached Picture and 42.03 ms with the cached
+raster. This isolates warm row replay. Across 200 clip and subpixel test cases
+on light and dark fills, the largest mean RGB change after downsampling and
+blur was 1.50/255 and the largest single-channel change was 27/255, measured
+before the glass tint. A native check also confirmed that 40 updates before
+capture trigger one host redraw and that a later update refreshes the next
+sample.
+
+An application A/B used x64 debug builds of `303718eb` and this change on
+Green. Both variants ran three rounds of six matching gestures. The replay
+p95 is the median of the three per-round backdrop replay percentiles.
+
+| Scenario | Backdrop replay p95 before → after | UI-thread p95 before → after | Deadline misses / frames before → after |
+| --- | ---: | ---: | ---: |
+| Chat list | 1.27 → 1.10 ms | 20.12 → 21.13 ms | 44 / 1091 → 62 / 1032 |
+| Chat history | 1.04 → 1.04 ms | 19.70 → 18.56 ms | 165 / 1310 → 132 / 1296 |
+
+The chat-list replay section spent a median of 236 ms before and 194 ms
+after over the complete round. The scrolling frame metrics also include
+layout, renderer synchronization and presentation on the emulator, and
+varied in both directions. The row benchmark above establishes the reduction
+in backdrop drawing work.
+
+A second chat-list run reversed the build order and used `gfxinfo` alone.
+Frame-duration p95 was 32 ms for both builds, with 39 / 1088 deadlines missed
+before and 45 / 1026 after. Each of the last two rounds recorded 11 misses in
+both builds. Visual checks covered the list beneath the header, avatar
+collapse and the back gesture before release on Green, Black-white and
+Night Blue.

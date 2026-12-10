@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class GlassVisibilityTest(unittest.TestCase):
     def test_hidden_changes_are_ready_when_the_surface_reappears(self):
         source = (ROOT / "app/src/main/java/org/thunderdog/challegram/widget/ChatGlassDrawable.java").read_text()
-        signatures = ["private boolean hasVisibleAlpha (", "private boolean isHostVisible (",
+        signatures = ["private boolean hasVisibleAlpha (", "private boolean isHostVisible (", "private void requestBackdropDraw (",
                       "public void invalidateBackdrop ()", "public void invalidateBackdrop (@Nullable View changed)"]
         methods = "\n".join(method(source, signature) for signature in signatures)
         start = source.index("    prepareFrame = () -> {")
@@ -45,11 +45,11 @@ public class GlassVisibilityRegression {
   }
   static class Bounds {int left=0,top=0,right=100,bottom=100;}
   static class Glass {
-    View host=new View();boolean released,enabled=true,backdropDirty,geometryDirty;
+    View host=new View();boolean released,enabled=true,backdropDirty,backdropDrawRequested,geometryDirty,windowCapturePending;
     Object sample=new Object();Bounds sampleBounds=new Bounds();int[] hostPosition=new int[2],changedPosition=new int[2];
     interface PreDraw {boolean onPreDraw();}
     PreDraw prepareFrame;boolean navigationFrozen,sampleChanged=true;int prepares;
-    boolean prepareBackdrop(){prepares++;boolean changed=sampleChanged;sampleChanged=false;return changed;}
+    boolean prepareBackdrop(){prepares++;backdropDrawRequested=false;backdropDirty=false;boolean changed=sampleChanged;sampleChanged=false;return changed;}
     PRODUCTION_METHODS
   }
   public static void main(String[] args){
@@ -88,6 +88,20 @@ public class GlassVisibilityRegression {
     }
     Glass changed=new Glass();changed.invalidateBackdrop(new View());
     check(changed.backdropDirty&&changed.host.draws==1,"visible intersecting changes must retain region invalidation");
+    changed.setup();
+    View repeated=new View();
+    for(int i=0;i<20;i++){changed.invalidateBackdrop(repeated);changed.invalidateBackdrop();}
+    check(changed.host.draws==1&&repeated.locations==0,"invalidations already covered by this frame repeated geometry or redraws");
+    changed.prepareFrame.onPreDraw();
+    changed.invalidateBackdrop(repeated);
+    check(changed.host.draws==3&&repeated.locations==1,"changes after capture must schedule another frame");
+    for(int mode=0;mode<2;mode++){
+      Glass deferred=new Glass();
+      deferred.navigationFrozen=mode==0;
+      deferred.windowCapturePending=mode==1;
+      deferred.invalidateBackdrop();
+      check(deferred.backdropDirty&&deferred.host.draws==0,"transition/copy must remember changes without a separate redraw");
+    }
   }
 }
 """

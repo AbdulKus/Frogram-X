@@ -1071,11 +1071,15 @@ public class ViewPagerTopView extends FrameLayoutFix implements RtlCheckListener
 
   private boolean glassSelection;
   private ChatGlassDrawable adaptiveBackdrop;
+  private boolean darkAdaptiveBackdrop;
   private final Rect adaptiveBounds = new Rect();
 
   public void setAdaptiveBackdrop (ChatGlassDrawable glass) {
     if (!glassSelection) return;
+    boolean dark = Theme.isDark();
+    if (adaptiveBackdrop == glass && !dark && !darkAdaptiveBackdrop) return;
     adaptiveBackdrop = glass;
+    darkAdaptiveBackdrop = dark;
     invalidate();
   }
 

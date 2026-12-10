@@ -170,6 +170,7 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     host.invalidate();
   }
   private boolean backdropDirty = true;
+  private boolean backdropDrawRequested;
   private boolean geometryDirty = true;
   private boolean released;
   private int lastX = Integer.MIN_VALUE, lastY, lastColor;
@@ -306,6 +307,7 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
       observer.removeOnWindowFocusChangeListener(refreshOnWindowFocus);
     }
     observer = null;
+    backdropDrawRequested = false;
     windowCaptureGeneration++;
     windowCapturePending = false;
     requestedWindowBounds.setEmpty();
@@ -314,6 +316,7 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   public void setEnabled (boolean enabled) {
     this.enabled = enabled;
     if (enabled) invalidateBackdrop();
+    else backdropDrawRequested = false;
   }
 
   public void freezeForNavigation (boolean frozen) {
@@ -519,17 +522,23 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   }
 
   public void invalidateBackdrop () {
-    if (!released && enabled) {
-      backdropDirty = true;
-      // Hidden FAB menu items still need a fresh sample when shown, but must
-      // not request frames or dirty their RenderNodes while the menu is closed.
-      if (isHostVisible()) host.invalidate();
+    if (released || !enabled || backdropDrawRequested) return;
+    if (isHostVisible()) requestBackdropDraw();
+    else backdropDirty = true;
+  }
+
+  private void requestBackdropDraw () {
+    backdropDirty = true;
+    // The navigation overlay and PixelCopy completion own their next redraw.
+    if (!navigationFrozen && !windowCapturePending) {
+      backdropDrawRequested = true;
+      host.invalidate();
     }
   }
 
   /** Ignore animated rows outside the captured area, including the blur overscan. */
   public void invalidateBackdrop (@Nullable View changed) {
-    if (released || !enabled) return;
+    if (released || !enabled || backdropDrawRequested) return;
     if (!isHostVisible()) {
       backdropDirty = true;
       return;
@@ -538,7 +547,7 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
         !changed.getMatrix().isIdentity()) {
       // Transformed rows can expose their previous position as well as the new
       // one. Layout/scroll changes also use the full invalidation path.
-      invalidateBackdrop();
+      requestBackdropDraw();
       return;
     }
     if (host.getWindowToken() == changed.getWindowToken()) {
@@ -550,18 +559,18 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     }
     int left = changedPosition[0] - hostPosition[0], top = changedPosition[1] - hostPosition[1];
     if (left < sampleBounds.right && left + changed.getWidth() > sampleBounds.left &&
-        top < sampleBounds.bottom && top + changed.getHeight() > sampleBounds.top) invalidateBackdrop();
+        top < sampleBounds.bottom && top + changed.getHeight() > sampleBounds.top) requestBackdropDraw();
   }
 
   /** Content-only changes (video frames) already have their transformed window bounds. */
   public void invalidateBackdropRegion (RectF region) {
-    if (released || !enabled || region.isEmpty()) return;
+    if (released || !enabled || backdropDrawRequested || region.isEmpty()) return;
     if (!isHostVisible()) {
       backdropDirty = true;
       return;
     }
     if (sample == null || geometryDirty) {
-      invalidateBackdrop();
+      requestBackdropDraw();
       return;
     }
     host.getLocationInWindow(hostPosition);
@@ -573,10 +582,12 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
       hostPosition[1] -= wallpaperPosition[1] - changedPosition[1];
     }
     if (region.left < hostPosition[0] + sampleBounds.right && region.right > hostPosition[0] + sampleBounds.left &&
-        region.top < hostPosition[1] + sampleBounds.bottom && region.bottom > hostPosition[1] + sampleBounds.top) invalidateBackdrop();
+        region.top < hostPosition[1] + sampleBounds.bottom && region.bottom > hostPosition[1] + sampleBounds.top) requestBackdropDraw();
   }
 
   private boolean prepareBackdrop () {
+    // Any invalidation emitted during sampling belongs to the next pass.
+    backdropDrawRequested = false;
     PerformanceTrace.begin("Frogram.glass.backdrop");
     try {
       return prepareBackdropContents();
