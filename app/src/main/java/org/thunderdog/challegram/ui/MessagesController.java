@@ -9135,8 +9135,14 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   private void openCommandsKeyboard (long messageId, TdApi.ReplyMarkupShowKeyboard keyboard, boolean force, boolean byUserEvent) {
     if (keyboardLayout == null) {
-      keyboardWrapper = new ScrollView(context());
+      keyboardWrapper = new ScrollView(context()) {
+        @Override protected void onScrollChanged (int l, int t, int oldl, int oldt) {
+          super.onScrollChanged(l, t, oldl, oldt);
+          if (keyboardGlass != null && keyboardLayout != null) keyboardLayout.applyGlassForeground(keyboardGlass);
+        }
+      };
       keyboardGlass = createGlassSurface(keyboardWrapper, ColorId.filling);
+      keyboardGlass.setAdaptiveForegroundListener(drawable -> keyboardLayout.applyGlassForeground(drawable));
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
         keyboardWrapper.setOutlineProvider(new android.view.ViewOutlineProvider() {
           @Override public void getOutline (View view, android.graphics.Outline outline) {

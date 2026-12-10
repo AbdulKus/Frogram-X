@@ -43,6 +43,13 @@ This is the reference for new and existing floating UI. Shared implementation:
   its current active/inactive roles. Only neutral black themes reverse those
   folder roles. Badge fill follows its own tab's animated icon/text colour;
   badge digits contrast with the fill and inactive folders retain the filled badge.
+- On dark glass, use the existing blurred backdrop to brighten foreground
+  content by region. Sample each visible tab's icon/label area and use the same
+  animated ink for its badge fill. Apply the same rule to floating menu rows,
+  archive headers, composer actions, formatting tools, bot keyboards and
+  recording controls, preserving the contrast of solid-colour buttons and avatars.
+  Keep light glass on its semantic palette. Reuse the surface's existing capture;
+  foreground changes inside a glass panel must not feed back into that capture.
 - The status scrim is neutral white/black, never accent-tinted, and ends 12dp below
   the status inset with a smooth fade. Android owns the actual status icon colour.
   On Android 11+, connection-state UI never requests LOW_PROFILE: notification

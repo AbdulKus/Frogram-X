@@ -35,6 +35,7 @@ import androidx.annotation.IdRes;
 import androidx.annotation.NonNull;
 import androidx.core.content.res.ResourcesCompat;
 
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.support.RippleSupport;
 import org.thunderdog.challegram.theme.ColorId;
@@ -123,7 +124,12 @@ public class OverlayButtonWrap extends FrameLayoutFix implements View.OnClickLis
     if (!glassMode) return;
     org.thunderdog.challegram.widget.ChatGlassDrawable glass = ((org.thunderdog.challegram.ui.MainController) parent).createComposeGlass(host);
     if (host instanceof CircleButton) ((CircleButton) host).setGlassDrawable(glass);
-    else host.setBackground(glass);
+    else {
+      host.setBackground(glass);
+      if (host instanceof TextView) glass.setAdaptiveForegroundListener(drawable ->
+        GlassAdaptiveForeground.applyLabel(drawable, (TextView) host,
+          Theme.getColor(ColorId.glassIcon), GlassAdaptiveForeground.BRIGHT_INK));
+    }
   }
 
   public void updateRtl () {

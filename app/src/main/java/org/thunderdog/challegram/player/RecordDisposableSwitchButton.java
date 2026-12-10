@@ -25,7 +25,6 @@ import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Paints;
-import org.thunderdog.challegram.tool.PorterDuffPaint;
 
 import me.vkryl.core.ColorUtils;
 
@@ -46,14 +45,8 @@ public class RecordDisposableSwitchButton extends RecordControllerButton {
     final float active = getActiveFactor();
     final int iconColorId = hasGlassSurface() ? org.thunderdog.challegram.ui.MessagesController.getGlassIconColorId() : ColorId.icon;
 
-    if (active == 0f) {
-      Drawables.drawCentered(canvas, drawable, cx, cy, PorterDuffPaint.get(iconColorId));
-    } else if (active == 1f) {
-      Drawables.drawCentered(canvas, drawable, cx, cy, PorterDuffPaint.get((hasGlassSurface() ? ColorId.glassActive : ColorId.fillingPositiveContent)));
-    } else {
-      Drawables.drawCentered(canvas, drawable, cx, cy, Paints.getPorterDuffPaint(
-        ColorUtils.fromToArgb(Theme.getColor(iconColorId), Theme.getColor((hasGlassSurface() ? ColorId.glassActive : ColorId.fillingPositiveContent)), active)
-      ));
-    }
+    int color = ColorUtils.fromToArgb(Theme.getColor(iconColorId),
+      Theme.getColor(hasGlassSurface() ? ColorId.glassActive : ColorId.fillingPositiveContent), active);
+    Drawables.drawCentered(canvas, drawable, cx, cy, Paints.getPorterDuffPaint(adaptiveIconColor(color)));
   }
 }

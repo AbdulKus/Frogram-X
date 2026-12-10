@@ -1,5 +1,6 @@
 package org.thunderdog.challegram.widget;
 
+import android.content.res.ColorStateList;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.view.View;
@@ -7,6 +8,9 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import androidx.core.widget.TextViewCompat;
+
+import org.thunderdog.challegram.component.chat.MessageSenderButton;
 import org.thunderdog.challegram.component.chat.ChatBottomBarView;
 import org.thunderdog.challegram.component.chat.InputView;
 import org.thunderdog.challegram.component.chat.MessagePreviewView;
@@ -15,7 +19,9 @@ import org.thunderdog.challegram.component.chat.VoiceVideoButtonView;
 import org.thunderdog.challegram.component.inline.CustomResultView;
 import org.thunderdog.challegram.navigation.BackHeaderButton;
 import org.thunderdog.challegram.navigation.ComplexHeaderView;
+import org.thunderdog.challegram.navigation.CounterHeaderView;
 import org.thunderdog.challegram.navigation.HeaderButton;
+import org.thunderdog.challegram.navigation.ViewPagerTopView;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
 
@@ -29,9 +35,32 @@ public final class GlassAdaptiveForeground {
   public static final int BRIGHT_INK_DIMMED = 0xccffffff;
   public static final int BRIGHT_INK_SECONDARY = BRIGHT_INK_DIMMED;
 
+  public static int tint (int baseColor, int brightColor, float factor) {
+    return factor > 0f ? ColorUtils.fromToArgb(baseColor, brightColor, factor) : baseColor;
+  }
+
+  public static void applyLabel (ChatGlassDrawable glass, TextView label, int baseColor, int brightColor) {
+    float factor = glass.darkFactorForViewRegion(label, .15f, .22f, .85f, .78f);
+    int color = tint(baseColor, brightColor, factor);
+    if (label.getCurrentTextColor() != color) label.setTextColor(color);
+  }
+
+  public static void applyMenuRow (ChatGlassDrawable glass, TextView row, int baseColor, int iconColor) {
+    applyLabel(glass, row, baseColor, BRIGHT_INK);
+    // The icon occupies the start gutter; don't derive its tint from the label.
+    boolean rtl = org.thunderdog.challegram.core.Lang.rtl();
+    float factor = glass.darkFactorForViewRegion(row, rtl ? .72f : .03f, .24f, rtl ? .97f : .28f, .76f);
+    int color = tint(iconColor, BRIGHT_INK, factor);
+    ColorStateList current = TextViewCompat.getCompoundDrawableTintList(row);
+    if (current == null || current.getDefaultColor() != color) {
+      TextViewCompat.setCompoundDrawableTintList(row, ColorStateList.valueOf(color));
+    }
+  }
+
+
   private final WeakHashMap<View, Float> lastFactors = new WeakHashMap<>();
   private final WeakHashMap<View, float[]> multiFactors = new WeakHashMap<>();
-  private final WeakHashMap<View, Integer> baseTextColors = new WeakHashMap<>();
+  private final WeakHashMap<TextView, LabelColors> labelColors = new WeakHashMap<>();
   private final Rect tempRectA = new Rect();
   private final Rect tempRectB = new Rect();
   private final Rect tempRectC = new Rect();
@@ -40,18 +69,14 @@ public final class GlassAdaptiveForeground {
   public void apply (ChatGlassDrawable drawable, View... targets) {
     if (drawable == null || targets == null) return;
     int sig = Theme.getColor(ColorId.glassText) ^ Theme.getColor(ColorId.glassIcon) ^ Theme.getColor(ColorId.glassTextSecondary);
-    if (lastThemeSignature != sig) {
-      lastThemeSignature = sig;
-      lastFactors.clear();
-      multiFactors.clear();
-      baseTextColors.clear();
-    }
+    boolean themeChanged = lastThemeSignature != sig;
+    lastThemeSignature = sig;
     for (View target : targets) {
-      applyView(drawable, target, 0);
+      applyView(drawable, target, 0, themeChanged);
     }
   }
 
-  private void applyView (ChatGlassDrawable drawable, View view, int depth) {
+  private void applyView (ChatGlassDrawable drawable, View view, int depth, boolean themeChanged) {
     if (view == null || view.getVisibility() != View.VISIBLE || depth > 5) return;
     if (view instanceof PinnedMessagesBar) {
       PinnedMessagesBar bar = (PinnedMessagesBar) view;
@@ -65,24 +90,25 @@ public final class GlassAdaptiveForeground {
         }
       }
     }
+    if (view instanceof ViewPagerTopView) {
+      ((ViewPagerTopView) view).setAdaptiveBackdrop(drawable);
+      return;
+    }
     if (view instanceof ComplexHeaderView) {
-      applyComplexHeader(drawable, (ComplexHeaderView) view);
+      applyComplexHeader(drawable, (ComplexHeaderView) view, themeChanged);
       return;
     }
     if (view instanceof MessagePreviewView) {
-      applyMessagePreview(drawable, (MessagePreviewView) view);
+      applyMessagePreview(drawable, (MessagePreviewView) view, themeChanged);
       return;
     }
     if (isLeafTarget(view)) {
       float factor = sampleFactorForView(drawable, view);
-      if (!shouldUpdate(view, factor)) return;
-      Float prev = lastFactors.get(view);
-      float prevFactor = prev != null ? prev : 0f;
       if (view instanceof TextView && !(view instanceof InputView)) {
-        if (factor > 0f && prevFactor <= 0f) {
-          baseTextColors.put(view, ((TextView) view).getCurrentTextColor());
-        }
+        applyTextView((TextView) view, factor);
+        return;
       }
+      if (!shouldUpdate(view, factor) && !(themeChanged && factor > 0f)) return;
       lastFactors.put(view, factor);
       tintLeaf(view, factor);
       return;
@@ -91,7 +117,43 @@ public final class GlassAdaptiveForeground {
       ViewGroup group = (ViewGroup) view;
       int count = group.getChildCount();
       for (int i = 0; i < count; i++) {
-        applyView(drawable, group.getChildAt(i), depth + 1);
+        applyView(drawable, group.getChildAt(i), depth + 1, themeChanged);
+      }
+    }
+  }
+
+  private static final class LabelColors {
+    ColorStateList text, hint, appliedText, appliedHint;
+  }
+
+  private void applyTextView (TextView view, float factor) {
+    LabelColors state = labelColors.get(view);
+    if (state == null) {
+      if (factor <= 0f) return;
+      state = new LabelColors();
+      labelColors.put(view, state);
+    }
+    // A theme change or rebinding can supply a new base colour while the view
+    // is still tinted. Keep that colour and its original state list.
+    ColorStateList text = view.getTextColors(), hint = view.getHintTextColors();
+    if (text != state.appliedText) state.text = text;
+    if (hint != state.appliedHint) state.hint = hint;
+    if (factor <= 0f) {
+      if (state.text != null && text != state.text) view.setTextColor(state.text);
+      if (state.hint != null && hint != state.hint) view.setHintTextColor(state.hint);
+      labelColors.remove(view);
+      return;
+    }
+    int color = tint(state.text.getColorForState(view.getDrawableState(), state.text.getDefaultColor()), BRIGHT_INK, factor);
+    if (view.getCurrentTextColor() != color) {
+      view.setTextColor(color);
+      state.appliedText = view.getTextColors();
+    }
+    if (state.hint != null) {
+      int hintColor = tint(state.hint.getColorForState(view.getDrawableState(), state.hint.getDefaultColor()), BRIGHT_INK_DIMMED, factor);
+      if (view.getCurrentHintTextColor() != hintColor) {
+        view.setHintTextColor(hintColor);
+        state.appliedHint = view.getHintTextColors();
       }
     }
   }
@@ -99,25 +161,26 @@ public final class GlassAdaptiveForeground {
   private boolean shouldUpdate (View view, float factor) {
     Float prev = lastFactors.get(view);
     float prevFactor = prev != null ? prev : 0f;
-    if (factor <= 0f && prevFactor <= 0f) return false;
-    return factor <= 0f || factor >= 1f || Math.abs(factor - prevFactor) >= .01f;
+    return factorChanged(factor, prevFactor);
   }
 
   private static boolean factorChanged (float next, float prev) {
-    if (next <= 0f && prev <= 0f) return false;
+    if (next == prev) return false;
     return next <= 0f || next >= 1f || Math.abs(next - prev) >= .01f;
   }
 
   private static float sampleFactorForView (ChatGlassDrawable drawable, View view) {
     if (!Theme.isDark()) return 0f;
     if (view instanceof HeaderButton || view instanceof VoiceVideoButtonView
-        || view instanceof SendAsFileButton || view instanceof CircleButton || view instanceof ImageView) {
+        || view instanceof SendButton
+      || view instanceof MessageSenderButton
+      || view instanceof SendAsFileButton || view instanceof CircleButton || view instanceof ImageView) {
       return drawable.darkFactorForViewRegion(view, .2f, .2f, .8f, .8f);
     }
     return drawable.darkFactorForView(view);
   }
 
-  private void applyComplexHeader (ChatGlassDrawable drawable, ComplexHeaderView header) {
+  private void applyComplexHeader (ChatGlassDrawable drawable, ComplexHeaderView header, boolean themeChanged) {
     float titleFactor = 0f, subFactor = 0f, muteFactor = 0f;
     if (Theme.isDark()) {
       boolean hasMute = header.fillAdaptiveBounds(tempRectA, tempRectB, tempRectC);
@@ -126,7 +189,7 @@ public final class GlassAdaptiveForeground {
       muteFactor = hasMute && !tempRectC.isEmpty() ? drawable.darkFactorForViewRegion(header, tempRectC) : titleFactor;
     }
     float[] prev = multiFactors.get(header);
-    if (prev != null && !factorChanged(titleFactor, prev[0]) && !factorChanged(subFactor, prev[1]) && !factorChanged(muteFactor, prev[2])) {
+    if (!themeChanged && prev != null && !factorChanged(titleFactor, prev[0]) && !factorChanged(subFactor, prev[1]) && !factorChanged(muteFactor, prev[2])) {
       return;
     }
     if (prev == null) {
@@ -147,7 +210,7 @@ public final class GlassAdaptiveForeground {
     );
   }
 
-  private void applyMessagePreview (ChatGlassDrawable drawable, MessagePreviewView preview) {
+  private void applyMessagePreview (ChatGlassDrawable drawable, MessagePreviewView preview, boolean themeChanged) {
     float titleFactor = 0f, contentFactor = 0f;
     if (Theme.isDark()) {
       preview.fillAdaptiveBounds(tempRectA, tempRectB);
@@ -155,7 +218,7 @@ public final class GlassAdaptiveForeground {
       contentFactor = tempRectB.isEmpty() ? titleFactor : drawable.darkFactorForViewRegion(preview, tempRectB);
     }
     float[] prev = multiFactors.get(preview);
-    if (prev != null && !factorChanged(titleFactor, prev[0]) && !factorChanged(contentFactor, prev[1])) {
+    if (!themeChanged && prev != null && !factorChanged(titleFactor, prev[0]) && !factorChanged(contentFactor, prev[1])) {
       return;
     }
     if (prev == null) {
@@ -178,6 +241,7 @@ public final class GlassAdaptiveForeground {
   private static boolean isLeafTarget (View view) {
     return view instanceof BackHeaderButton
       || view instanceof HeaderButton
+      || view instanceof CounterHeaderView
       || view instanceof VoiceVideoButtonView
       || view instanceof SendAsFileButton
       || view instanceof CircleButton
@@ -198,6 +262,13 @@ public final class GlassAdaptiveForeground {
     } else if (view instanceof VoiceVideoButtonView) {
       int base = Theme.getColor(ColorId.glassIcon);
       ((VoiceVideoButtonView) view).setAdaptiveColor(factor > 0f ? ColorUtils.fromToArgb(base, BRIGHT_INK, factor) : 0);
+    } else if (view instanceof CounterHeaderView) {
+      ((CounterHeaderView) view).setAdaptiveInkFactor(factor);
+    } else if (view instanceof SendButton) {
+      ((SendButton) view).setAdaptiveInkFactor(factor);
+    } else if (view instanceof MessageSenderButton) {
+      int base = Theme.getColor(ColorId.glassIcon);
+      ((MessageSenderButton) view).setAdaptiveIconColor(factor > 0f ? tint(base, BRIGHT_INK, factor) : 0);
     } else if (view instanceof SendAsFileButton) {
       int base = Theme.getColor(ColorId.glassIcon);
       ((SendAsFileButton) view).setAdaptiveColor(factor > 0f ? ColorUtils.fromToArgb(base, BRIGHT_INK, factor) : 0);
@@ -232,14 +303,6 @@ public final class GlassAdaptiveForeground {
         factor > 0f ? ColorUtils.fromToArgb(baseHint, BRIGHT_INK_DIMMED, factor) : 0,
         factor > 0f ? ColorUtils.fromToArgb(baseIcon, BRIGHT_INK_DIMMED, factor) : 0
       );
-    } else if (view instanceof TextView) {
-      TextView tv = (TextView) view;
-      Integer stored = baseTextColors.get(tv);
-      int baseText = stored != null ? stored : Theme.getColor(ColorId.glassText);
-      int baseHint = Theme.getColor(ColorId.glassPlaceholder);
-      tv.setTextColor(factor > 0f ? ColorUtils.fromToArgb(baseText, BRIGHT_INK, factor) : baseText);
-      tv.setHintTextColor(factor > 0f ? ColorUtils.fromToArgb(baseHint, BRIGHT_INK_DIMMED, factor) : baseHint);
-      if (factor <= 0f) baseTextColors.remove(tv);
     } else if (view instanceof ImageView) {
       ImageView iv = (ImageView) view;
       int base = Theme.getColor(ColorId.glassIcon);

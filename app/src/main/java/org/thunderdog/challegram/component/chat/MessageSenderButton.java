@@ -90,6 +90,13 @@ public class MessageSenderButton extends FrameLayout implements ReplaceAnimator.
     return currentButtonView;
   }
 
+  public void setAdaptiveIconColor (int color) {
+    if (currentButtonView.adaptiveIconColor == color) return;
+    currentButtonView.adaptiveIconColor = oldButtonView.adaptiveIconColor = color;
+    currentButtonView.invalidate();
+    oldButtonView.invalidate();
+  }
+
   public void setGlassMode (boolean enabled) {
     currentButtonView.glassMode = oldButtonView.glassMode = enabled;
     currentButtonView.invalidate();
@@ -303,6 +310,7 @@ public class MessageSenderButton extends FrameLayout implements ReplaceAnimator.
 
   private static class ButtonView extends FrameLayout {
     private boolean glassMode;
+    private int adaptiveIconColor;
     private final AvatarView avatarView;
 
     private TdApi.MessageSender sender;
@@ -360,6 +368,7 @@ public class MessageSenderButton extends FrameLayout implements ReplaceAnimator.
       if (mode != MODE_CHAT_BUTTON) {
         if (sendModeFactor != 1f) {
           int iconColor = glassMode ? Theme.getColor(MessagesController.getGlassIconColorId()) : Theme.iconColor();
+          if (glassMode && adaptiveIconColor != 0) iconColor = adaptiveIconColor;
           int color = ColorUtils.alphaColor(1f - sendModeFactor, ColorUtils.fromToArgb(iconColor, Theme.radioFillingColor(), quickSelectFactor));
 
           Drawable drawable = Drawables.get(getResources(), mode == MODE_ANONYMOUS_BUTTON ? R.drawable.dot_baseline_acc_anon_24 : R.drawable.dot_baseline_acc_personal_24);

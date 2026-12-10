@@ -23,6 +23,9 @@ import android.text.TextPaint;
 import android.view.View;
 import android.view.ViewGroup;
 
+import org.thunderdog.challegram.widget.ChatGlassDrawable;
+import org.thunderdog.challegram.theme.ColorId;
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.U;
 import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.Paints;
@@ -32,6 +35,18 @@ import me.vkryl.android.AnimatorUtils;
 import me.vkryl.core.ColorUtils;
 
 public class RecordDurationView extends View {
+  private ChatGlassDrawable adaptiveBackdrop;
+
+  public void setAdaptiveBackdrop (ChatGlassDrawable glass) {
+    adaptiveBackdrop = glass;
+    invalidate();
+  }
+
+  private int adaptiveInk (int base) {
+    return adaptiveBackdrop == null ? base : GlassAdaptiveForeground.tint(base, GlassAdaptiveForeground.BRIGHT_INK,
+      adaptiveBackdrop.darkFactorForViewRegion(this, .22f, .22f, .78f, .78f));
+  }
+
   private int alpha = 255;
   private float circleAlpha = 1f;
   private ValueAnimator animator;
@@ -150,11 +165,12 @@ public class RecordDurationView extends View {
   }
 
   public void draw (Canvas c, float centerY) {
+    int color = adaptiveInk(adaptiveBackdrop != null ? Theme.getColor(ColorId.glassText) : Theme.textAccentColor());
     c.drawCircle(circleCenterX, centerY, circleRadius, Paints.fillingPaint(ColorUtils.alphaColor((float) alpha / 255f * circleAlpha, 0xffff3b36)));
 
     float cx = textLeft, cy = centerY + textOffset;
     for (Cell cell : cells) {
-      cell.draw(c, cx, cy, alpha);
+      cell.draw(c, cx, cy, alpha, color);
       cx += cell.width;
     }
   }
@@ -265,8 +281,8 @@ public class RecordDurationView extends View {
       return updated == 1;
     }
 
-    public void draw (Canvas c, float x, float y, int alpha) {
-      TextPaint textPaint = Paints.getRegularTextPaint(15f, ColorUtils.color(alpha, Theme.textAccentColor()));
+    public void draw (Canvas c, float x, float y, int alpha, int color) {
+      TextPaint textPaint = Paints.getRegularTextPaint(15f, ColorUtils.color(alpha, color));
       if (factor == 0f || number == next) {
         if (number != 0 || !noZero) {
           c.drawText(str, x, y, textPaint);

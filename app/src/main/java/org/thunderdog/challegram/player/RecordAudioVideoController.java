@@ -31,6 +31,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import org.drinkless.tdlib.TdApi;
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.BaseActivity;
 import org.thunderdog.challegram.Log;
 import org.thunderdog.challegram.N;
@@ -208,12 +209,26 @@ public class RecordAudioVideoController implements
       if (inputGlass != null) inputGlass.setRadius(org.thunderdog.challegram.widget.ChatGlassDrawable.composerRadius());
       inputOverlayView.setBackground(null);
       recordingSurface.setGlass(inputGlass);
+      durationView.setAdaptiveBackdrop(inputGlass);
+      lockView.setAdaptiveBackdrop(inputGlass);
+      if (inputGlass != null) {
+        GlassAdaptiveForeground foreground = new GlassAdaptiveForeground();
+        inputGlass.setAdaptiveForegroundListener(drawable -> {
+          foreground.apply(drawable, voiceVideoButtonView);
+          durationView.invalidate();
+          lockView.invalidate();
+        });
+      }
       recordingSurface.setVisibility(inputGlass != null ? View.VISIBLE : View.GONE);
       recordBackground.setGlassMode(inputGlass != null);
       voiceVideoButtonView.setGlassMode(inputGlass != null);
       lockView.setGlassMode(inputGlass != null);
       switchCameraButtonWrap.setGlassSurface(controller);
       switchCameraButton.setGlassMode(controller != null);
+      switchCameraButton.setAdaptiveBackdrop(switchCameraButtonWrap.getGlassSurface());
+      if (switchCameraButtonWrap.getGlassSurface() != null) {
+        switchCameraButtonWrap.getGlassSurface().setAdaptiveForegroundListener(drawable -> switchCameraButton.invalidate());
+      }
       disposableSwitchButton.setGlassSurface(controller);
       stopGlassSpring();
       FrameLayoutFix.LayoutParams params = (FrameLayoutFix.LayoutParams) inputOverlayView.getLayoutParams();

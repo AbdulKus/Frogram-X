@@ -108,6 +108,7 @@ import org.thunderdog.challegram.util.FloatingPlayerGeometry;
 import org.thunderdog.challegram.util.StatusBarScrim;
 import org.thunderdog.challegram.v.CustomRecyclerView;
 import org.thunderdog.challegram.widget.ChatGlassDrawable;
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.util.RateLimiter;
 import org.thunderdog.challegram.util.StringList;
 import org.thunderdog.challegram.v.ChatsRecyclerView;
@@ -573,6 +574,8 @@ public class ChatsController extends TelegramViewController<ChatsController.Argu
       }
     };
     archiveGlass = new ChatGlassDrawable(contentView, archiveGlassView, ColorId.filling, this::drawArchiveBackdrop);
+    GlassAdaptiveForeground archiveForeground = new GlassAdaptiveForeground();
+    archiveGlass.setAdaptiveForegroundListener(drawable -> archiveForeground.apply(drawable, headerView));
     archiveGlassView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     contentView.addView(archiveGlassView, FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
     addThemeInvalidateListener(archiveGlassView);

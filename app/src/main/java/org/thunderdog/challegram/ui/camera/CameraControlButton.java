@@ -26,6 +26,8 @@ import android.view.ViewParent;
 
 import androidx.annotation.DrawableRes;
 
+import org.thunderdog.challegram.widget.ChatGlassDrawable;
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Paints;
@@ -41,6 +43,18 @@ public class CameraControlButton extends View implements FactorAnimator.Target {
   private Drawable icon, toIcon;
 
   private boolean isSmall, glassMode;
+  private ChatGlassDrawable adaptiveBackdrop;
+
+  public void setAdaptiveBackdrop (ChatGlassDrawable glass) {
+    adaptiveBackdrop = glass;
+    invalidate();
+  }
+
+  private int adaptiveInk (int base) {
+    return adaptiveBackdrop == null ? base : GlassAdaptiveForeground.tint(base, GlassAdaptiveForeground.BRIGHT_INK,
+      adaptiveBackdrop.darkFactorForViewRegion(this, .22f, .22f, .78f, .78f));
+  }
+
 
   public void setGlassMode (boolean enabled) { glassMode = enabled; invalidate(); }
 
@@ -285,7 +299,7 @@ public class CameraControlButton extends View implements FactorAnimator.Target {
       }
     }
 
-    Paint paint = glassMode ? Paints.getPorterDuffPaint(org.thunderdog.challegram.theme.Theme.getColor(org.thunderdog.challegram.ui.MessagesController.getGlassIconColorId())) : isSmall ? Paints.getIconGrayPorterDuffPaint() : Paints.whitePorterDuffPaint();
+    Paint paint = glassMode ? Paints.getPorterDuffPaint(adaptiveInk(org.thunderdog.challegram.theme.Theme.getColor(org.thunderdog.challegram.theme.ColorId.glassIcon))) : isSmall ? Paints.getIconGrayPorterDuffPaint() : Paints.whitePorterDuffPaint();
     if (changeFactor == 0f) {
       Drawables.draw(c, icon, cx - icon.getMinimumWidth() / 2, cy - icon.getMinimumHeight() / 2, paint);
     } else {

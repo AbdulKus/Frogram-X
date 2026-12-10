@@ -58,6 +58,8 @@ import org.thunderdog.challegram.telegram.TGLegacyManager;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.PropertyId;
 import org.thunderdog.challegram.theme.Theme;
+import org.thunderdog.challegram.widget.ChatGlassDrawable;
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Paints;
 import org.thunderdog.challegram.tool.Screen;
@@ -93,6 +95,7 @@ public class ViewPagerTopView extends FrameLayoutFix implements RtlCheckListener
   private static final boolean APPLY_HORIZONTAL_MARGIN = false; // BuildConfig.DEBUG
 
   public static class Item {
+    private float adaptiveInkFactor;
     public final CharSequence string;
     public final boolean needFakeBold;
     public final @DrawableRes int iconRes;
@@ -947,16 +950,21 @@ public class ViewPagerTopView extends FrameLayoutFix implements RtlCheckListener
 
   /** The same animated colour used by this tab's label and icon. */
   public int getItemTextColor (int itemIndex) {
-    return ColorUtils.fromToArgb(getTabTextColor(false), getTabTextColor(true),
-      getItemSelectionFactor(itemIndex, selectionFactor) * (1f - disabledFactor));
+    float selected = getItemSelectionFactor(itemIndex);
+    int base = ColorUtils.fromToArgb(getTabTextColor(false), getTabTextColor(true), selected);
+    if (!glassSelection || !Theme.isDark() || items == null || itemIndex < 0 || itemIndex >= items.size()) return base;
+    return tintTabInk(base, selected, items.get(itemIndex).adaptiveInkFactor);
+  }
+
+  private boolean useReversedGlassTabRoles () {
+    if (!glassSelection || !Theme.isDark()) return false;
+    int surface = Theme.getColor(ColorId.filling);
+    // Reverse only neutral black themes; Night Blue keeps its existing roles.
+    return ((surface >> 16) & 255) == ((surface >> 8) & 255) && ((surface >> 8) & 255) == (surface & 255);
   }
 
   private int getTabTextColor (boolean selected) {
-    if (glassSelection && Theme.isDark()) {
-      int surface = Theme.getColor(ColorId.filling);
-      // Reverse only neutral black themes; Night Blue keeps its existing roles.
-      if (((surface >> 16) & 255) == ((surface >> 8) & 255) && ((surface >> 8) & 255) == (surface & 255)) selected = !selected;
-    }
+    if (useReversedGlassTabRoles()) selected = !selected;
     if (selected) return Theme.getColor(toTextColorId);
     return fromTextColorId != ColorId.NONE ?
       ColorUtils.alphaColor(fromTextColorAlphaId != PropertyId.NONE ? Theme.getProperty(fromTextColorAlphaId) : 1f, Theme.getColor(fromTextColorId)) :
@@ -1062,6 +1070,27 @@ public class ViewPagerTopView extends FrameLayoutFix implements RtlCheckListener
   }
 
   private boolean glassSelection;
+  private ChatGlassDrawable adaptiveBackdrop;
+  private final Rect adaptiveBounds = new Rect();
+
+  public void setAdaptiveBackdrop (ChatGlassDrawable glass) {
+    if (!glassSelection) return;
+    adaptiveBackdrop = glass;
+    invalidate();
+  }
+
+  private float sampleTabInk (int left, int width, int height) {
+    if (adaptiveBackdrop == null || !Theme.isDark()) return 0f;
+    adaptiveBounds.set(left, height / 4, left + width, height - height / 4);
+    return adaptiveBackdrop.darkFactorForViewRegion(this, adaptiveBounds);
+  }
+
+  private int tintTabInk (int base, float selected, float factor) {
+    int bright = ColorUtils.fromToArgb(GlassAdaptiveForeground.BRIGHT_INK_DIMMED,
+      GlassAdaptiveForeground.BRIGHT_INK, useReversedGlassTabRoles() ? 1f - selected : selected);
+    return GlassAdaptiveForeground.tint(base, bright, factor);
+  }
+
   private final android.graphics.Paint glassTabPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
   private final android.graphics.RectF glassTabBounds = new android.graphics.RectF();
   private android.graphics.Shader glassTabSheen;
@@ -1071,6 +1100,7 @@ public class ViewPagerTopView extends FrameLayoutFix implements RtlCheckListener
   public void setGlassSelection (boolean enabled) {
     if (glassSelection == enabled) return;
     glassSelection = enabled;
+    if (!enabled) adaptiveBackdrop = null;
     for (int i = 0; i < getChildCount(); i++) {
       View child = getChildAt(i);
       if (child instanceof BackgroundView) styleTabBackground(child);
@@ -1139,7 +1169,8 @@ public class ViewPagerTopView extends FrameLayoutFix implements RtlCheckListener
     glassTabBounds.set(left + Screen.dp(4f) - swell, Screen.dp(7f), left + width - Screen.dp(4f) + swell, height - Screen.dp(7f));
     if (glassTabBounds.isEmpty()) return;
     float radius = glassTabBounds.height() / 2f;
-    int tint = getGlassTabTint();
+    float ink = sampleTabInk(Math.round(glassTabBounds.left), Math.round(glassTabBounds.width()), height);
+    int tint = GlassAdaptiveForeground.tint(getGlassTabTint(), GlassAdaptiveForeground.BRIGHT_INK, .28f * ink);
     float alpha = 1f - disabledFactor;
     glassTabPaint.setShader(null);
     glassTabPaint.setColor(ColorUtils.alphaColor((Theme.isDark() ? .30f : .10f) * alpha, tint));
@@ -1221,7 +1252,12 @@ public class ViewPagerTopView extends FrameLayoutFix implements RtlCheckListener
         if (!item.hidden) {
           int contentWidth = Math.min(item.getContentWidth(labelFactor), item.getWidth(labelFactor));
           int horizontalPadding = Math.max(itemWidth - contentWidth, 0) / 2;
-          int color = ColorUtils.fromToArgb(textFromColor, textToColor, itemSelectionFactor * (1f - disabledFactor));
+          float selected = itemSelectionFactor * (1f - disabledFactor);
+          int color = ColorUtils.fromToArgb(textFromColor, textToColor, selected);
+          if (glassSelection) {
+            item.adaptiveInkFactor = sampleTabInk(cx + horizontalPadding + Math.round(item.translationX), contentWidth, viewHeight);
+            color = tintTabInk(color, selected, item.adaptiveInkFactor);
+          }
           if (item.counter != null) {
             float alphaFactor = itemSelectionFactor;
             float imageAlpha = glassSelection ? 1f - disabledFactor : counterAlphaProvider.getDrawableAlpha(item.counter, alphaFactor);

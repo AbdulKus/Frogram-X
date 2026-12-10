@@ -19,6 +19,8 @@ import android.graphics.Canvas;
 
 import androidx.annotation.NonNull;
 
+import org.thunderdog.challegram.widget.ChatGlassDrawable;
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.support.RippleSupport;
 import org.thunderdog.challegram.theme.ColorId;
@@ -38,6 +40,13 @@ public class RecordControllerButton extends FrameLayoutFix {
   public static final int PADDING = 5;
 
   private ViewController<?> themeProvider;
+  protected int adaptiveIconColor (int color) {
+    return glass == null ? color : GlassAdaptiveForeground.tint(color, GlassAdaptiveForeground.BRIGHT_INK,
+      glass.darkFactorForViewRegion(this, .25f, .25f, .75f, .75f));
+  }
+
+  public ChatGlassDrawable getGlassSurface () { return glass; }
+
   private org.thunderdog.challegram.widget.ChatGlassDrawable glass;
   private android.graphics.drawable.Drawable classicBackground;
   private org.thunderdog.challegram.ui.MessagesController glassController;

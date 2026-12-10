@@ -196,6 +196,13 @@ public class TextFormattingLayout extends FrameLayout implements TranslationsMan
     ChatGlassDrawable glass = glassFactory.apply(glassSurface, ColorId.filling);
     glass.setRadius(Screen.dp(20f));
     glassSurface.setBackground(glass);
+    glass.setAdaptiveForegroundListener(drawable -> {
+      for (int i = 0; i < buttons.size(); i++) buttons.valueAt(i).applyGlassInk(drawable);
+      linkInput.applyGlassInk(drawable);
+      langSelector.applyGlassInk(drawable);
+      GlassAdaptiveForeground.applyLabel(drawable, linkInput.textView, Theme.getColor(ColorId.glassText), GlassAdaptiveForeground.BRIGHT_INK);
+      GlassAdaptiveForeground.applyLabel(drawable, langSelector.textView, Theme.getColor(ColorId.glassText), GlassAdaptiveForeground.BRIGHT_INK);
+    });
     for (int a = 0; a < buttons.size(); a++) {
       Button button = buttons.valueAt(a);
       button.setGlassStyle(parent, button.getId() == R.id.btn_frogramAi);
@@ -597,6 +604,15 @@ public class TextFormattingLayout extends FrameLayout implements TranslationsMan
     protected Drawable drawable;
     protected boolean glassStyle;
     private boolean primary;
+    protected float glassInkFactor;
+
+    void applyGlassInk (ChatGlassDrawable glass) {
+      float factor = glass.darkFactorForViewRegion(this, .25f, .25f, .75f, .75f);
+      if (glassInkFactor != factor) {
+        glassInkFactor = factor;
+        invalidate();
+      }
+    }
 
     public Button (Context context) {
       super(context);
@@ -667,7 +683,7 @@ public class TextFormattingLayout extends FrameLayout implements TranslationsMan
         int color = glassStyle ?
           ColorUtils.fromToArgb(Theme.getColor(ColorId.glassIcon), Theme.getColor(ColorId.glassActive), primary ? 1f : isActive.getFloatValue()) :
           ColorUtils.fromToArgb(Theme.iconColor(), Theme.getColor(ColorId.iconActive), isActive.getFloatValue());
-        color = ColorUtils.alphaColor(alpha, color);
+        color = ColorUtils.alphaColor(alpha, GlassAdaptiveForeground.tint(color, GlassAdaptiveForeground.BRIGHT_INK, glassInkFactor));
         Drawables.drawCentered(canvas, drawable, cx, cy, needDrawWithoutRepainting ? null : Paints.getPorterDuffPaint(color));
       }
     }
@@ -758,7 +774,7 @@ public class TextFormattingLayout extends FrameLayout implements TranslationsMan
     @Override
     protected void dispatchDraw (Canvas canvas) {
       super.dispatchDraw(canvas);
-      Drawables.draw(canvas, arrowDrawable, getMeasuredWidth() - Screen.dp(26), (getHeight() - arrowDrawable.getIntrinsicHeight()) / 2f, Paints.getPorterDuffPaint(Theme.getColor(glassStyle ? ColorId.glassIcon : ColorId.icon)));
+      Drawables.draw(canvas, arrowDrawable, getMeasuredWidth() - Screen.dp(26), (getHeight() - arrowDrawable.getIntrinsicHeight()) / 2f, Paints.getPorterDuffPaint(GlassAdaptiveForeground.tint(Theme.getColor(glassStyle ? ColorId.glassIcon : ColorId.icon), GlassAdaptiveForeground.BRIGHT_INK, glassInkFactor)));
     }
   }
 

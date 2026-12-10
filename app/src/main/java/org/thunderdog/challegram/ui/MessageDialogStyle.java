@@ -15,6 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
@@ -28,6 +29,7 @@ import me.vkryl.core.lambda.Destroyable;
 final class MessageDialogStyle {
   private final ViewController<?> owner;
   private final Dialog dialog;
+  private final java.util.WeakHashMap<TextView, Integer> glassLabels = new java.util.WeakHashMap<>();
   private final ChatGlassDrawable glass;
   final LinearLayout content;
   private final boolean compact;
@@ -48,6 +50,8 @@ final class MessageDialogStyle {
       glass = ((MessagesController) owner).createGlassSurface(content, ColorId.filling);
       glass.setBackdropDimAmount(dimAmount);
       glass.setWindowBackdrop(owner.context().getWindow());
+      glass.setAdaptiveForegroundListener(drawable -> glassLabels.forEach((label, color) ->
+        GlassAdaptiveForeground.applyLabel(drawable, label, color, GlassAdaptiveForeground.BRIGHT_INK)));
       content.setBackground(glass);
     } else {
       glass = null;
@@ -73,6 +77,7 @@ final class MessageDialogStyle {
     view.setTextColor(color);
     view.setTypeface(bold ? Fonts.getRobotoMedium() : Fonts.getRobotoRegular());
     view.setText(text);
+    if (glass != null) glassLabels.put(view, color);
     return view;
   }
 
@@ -97,6 +102,7 @@ final class MessageDialogStyle {
 
   TextView button (CharSequence text, int color, boolean filled, Runnable action) {
     TextView view = label(text, 14, filled ? Color.WHITE : color, true);
+    if (filled) glassLabels.remove(view);
     view.setGravity(Gravity.CENTER);
     view.setMinHeight(Screen.dp(44));
     view.setPadding(Screen.dp(10), Screen.dp(8), Screen.dp(10), Screen.dp(8));

@@ -34,6 +34,8 @@ import android.widget.ScrollView;
 import androidx.annotation.Nullable;
 
 import org.drinkless.tdlib.TdApi;
+import org.thunderdog.challegram.widget.ChatGlassDrawable;
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.FillingDrawable;
 import org.thunderdog.challegram.tool.Fonts;
 import org.thunderdog.challegram.navigation.ViewController;
@@ -216,6 +218,18 @@ public class CommandKeyboardLayout extends ViewGroup implements ViewTreeObserver
     return TD.toCharSequence(new TdApi.FormattedText(placeholder + " " + text, new TdApi.TextEntity[] {
       new TdApi.TextEntity(0, placeholder.length(), new TdApi.TextEntityTypeCustomEmoji(button.iconCustomEmojiId))
     }));
+  }
+
+  public void applyGlassForeground (ChatGlassDrawable glass) {
+    if (!glassColors()) return;
+    int color = Theme.getColor(ColorId.glassIcon);
+    for (int i = 0; i < getChildCount(); i++) {
+      View view = getChildAt(i);
+      if (view instanceof TextView && view.getVisibility() == VISIBLE &&
+          view.getTag() instanceof TdApi.KeyboardButton && buttonStyleColor(((TdApi.KeyboardButton) view.getTag()).style) == 0) {
+        GlassAdaptiveForeground.applyLabel(glass, (TextView) view, color, GlassAdaptiveForeground.BRIGHT_INK);
+      }
+    }
   }
 
   private boolean glassColors () {

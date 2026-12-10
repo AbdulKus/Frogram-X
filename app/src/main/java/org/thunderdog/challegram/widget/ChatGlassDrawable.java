@@ -65,7 +65,7 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   }
 
   public float darkFactorForViewRegion (View target, float relLeft, float relTop, float relRight, float relBottom) {
-    if (!Theme.isDark() || target == null || blurredPixels == null || blurredWidth <= 0 || blurredHeight <= 0 || sampleBounds.isEmpty() || host.getWindowToken() == null || target.getWindowToken() == null) {
+    if (!Theme.isDark() || target == null || sample == null || blurredPixels == null || blurredWidth <= 0 || blurredHeight <= 0 || sampleBounds.isEmpty() || host.getWindowToken() == null || target.getWindowToken() == null) {
       return 0f;
     }
     int w = target.getWidth();
@@ -85,7 +85,7 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   }
 
   public float darkFactorForViewRegion (View target, Rect subRect) {
-    if (!Theme.isDark() || target == null || subRect == null || subRect.isEmpty() || blurredPixels == null || blurredWidth <= 0 || blurredHeight <= 0 || sampleBounds.isEmpty() || host.getWindowToken() == null || target.getWindowToken() == null) {
+    if (!Theme.isDark() || target == null || subRect == null || subRect.isEmpty() || sample == null || blurredPixels == null || blurredWidth <= 0 || blurredHeight <= 0 || sampleBounds.isEmpty() || host.getWindowToken() == null || target.getWindowToken() == null) {
       return 0f;
     }
     host.getLocationInWindow(hostPosition);
@@ -102,7 +102,7 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   }
 
   public float sampleBlendedLuminance (int localLeft, int localTop, int localRight, int localBottom) {
-    if (!Theme.isDark() || blurredPixels == null || blurredWidth <= 0 || blurredHeight <= 0 || sampleBounds.isEmpty()) {
+    if (!Theme.isDark() || sample == null || blurredPixels == null || blurredWidth <= 0 || blurredHeight <= 0 || sampleBounds.isEmpty()) {
       return 0f;
     }
     float sw = sampleBounds.width();

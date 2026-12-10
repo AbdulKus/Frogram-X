@@ -120,6 +120,19 @@ public class SendButton extends View implements FactorAnimator.Target, TooltipOv
     setInInlineProgress(inInlineProgress);
   }
 
+  private float adaptiveInkFactor;
+
+  public void setAdaptiveInkFactor (float factor) {
+    if (adaptiveInkFactor != factor) {
+      adaptiveInkFactor = factor;
+      invalidate();
+    }
+  }
+
+  private int adaptiveInk (int baseColor) {
+    return Theme.isDark() ? GlassAdaptiveForeground.tint(baseColor, GlassAdaptiveForeground.BRIGHT_INK, adaptiveInkFactor) : baseColor;
+  }
+
   @Override
   protected void onDraw (Canvas c) {
     final int cx = getMeasuredWidth() / 2;
@@ -132,8 +145,8 @@ public class SendButton extends View implements FactorAnimator.Target, TooltipOv
 
     if (sendScale > 0f) {
       if (editFactor != 1f) {
-        final Paint paint = Paints.getSendButtonPaint();
-        final Paint paintBg = PorterDuffPaint.get(ColorId.iconLight);
+        final Paint paint = Paints.getPorterDuffPaint(adaptiveInk(Theme.chatSendButtonColor()));
+        final Paint paintBg = Paints.getPorterDuffPaint(adaptiveInk(Theme.iconLightColor()));
         final int sourceAlpha = Color.alpha(Theme.chatSendButtonColor());
         final boolean saved = editFactor != 0f || sendScale != 1f;
         if (saved) {
@@ -180,7 +193,7 @@ public class SendButton extends View implements FactorAnimator.Target, TooltipOv
       }
       final float editScaleFactor = editFactor * sendScale;
       if (editScaleFactor != 0f) {
-        final int color = ColorUtils.color((int) (255f * editScaleFactor), ColorUtils.fromToArgb(Theme.iconLightColor(), Theme.chatSendButtonColor(), activeFactor));
+        final int color = ColorUtils.color((int) (255f * editScaleFactor), ColorUtils.fromToArgb(adaptiveInk(Theme.iconLightColor()), adaptiveInk(Theme.chatSendButtonColor()), activeFactor));
 
         c.save();
 
@@ -207,8 +220,8 @@ public class SendButton extends View implements FactorAnimator.Target, TooltipOv
           c.drawRect(left, top1, right1, bottom1, Paints.fillingPaint(color));
           c.drawRect(left, top2, right2, cy, Paints.fillingPaint(color));
         } else {
-          final int inactiveColor = ColorUtils.color((int) (255f * editScaleFactor), Theme.iconLightColor());
-          final int activeColor = ColorUtils.color((int) (255f * editScaleFactor), Theme.chatSendButtonColor());
+          final int inactiveColor = ColorUtils.color((int) (255f * editScaleFactor), adaptiveInk(Theme.iconLightColor()));
+          final int activeColor = ColorUtils.color((int) (255f * editScaleFactor), adaptiveInk(Theme.chatSendButtonColor()));
 
           int diff1x = right1 - left;
           int diff2y = cy - top2;
@@ -241,7 +254,7 @@ public class SendButton extends View implements FactorAnimator.Target, TooltipOv
     }
 
     if (inlineFactor > 0f) {
-      int color = ColorUtils.color((int) (255f * inlineFactor), Theme.iconColor());
+      int color = ColorUtils.color((int) (255f * inlineFactor), adaptiveInk(Theme.iconColor()));
       final boolean saved = inlineProgressFactor != 1f;
       if (saved) {
         c.save();

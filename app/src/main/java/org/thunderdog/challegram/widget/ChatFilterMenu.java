@@ -6,7 +6,10 @@ import android.graphics.Path;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.TextView;
 
+import org.thunderdog.challegram.theme.ColorId;
+import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.util.ViewCoordinateMapper;
 
@@ -41,7 +44,12 @@ public class ChatFilterMenu extends FrameLayoutFix implements FactorAnimator.Tar
     });
     setAlpha(0f);
     setVisibility(INVISIBLE);
-    scroll = new ScrollView(context);
+    scroll = new ScrollView(context) {
+      @Override protected void onScrollChanged (int l, int t, int oldl, int oldt) {
+        super.onScrollChanged(l, t, oldl, oldt);
+        ChatFilterMenu.this.invalidate();
+      }
+    };
     scroll.setVerticalScrollBarEnabled(false);
     scroll.setOverScrollMode(OVER_SCROLL_NEVER);
     items = new LinearLayout(context);
@@ -100,6 +108,16 @@ public class ChatFilterMenu extends FrameLayoutFix implements FactorAnimator.Tar
     clip.reset();
     clip.addRoundRect(0, 0, getWidth(), getHeight(), Screen.dp(26f), Screen.dp(26f), Path.Direction.CW);
     canvas.clipPath(clip);
+    if (surface != null && canvas.isHardwareAccelerated()) {
+      for (int i = 0; i < items.getChildCount(); i++) {
+        View item = items.getChildAt(i);
+        if (item instanceof TextView && item.getVisibility() == VISIBLE) {
+          int color = Theme.getColor(item.isSelected()
+            ? ColorId.glassActive : ColorId.glassIcon);
+          GlassAdaptiveForeground.applyMenuRow(surface, (TextView) item, color, color);
+        }
+      }
+    }
     super.dispatchDraw(canvas);
     canvas.restoreToCount(save);
   }

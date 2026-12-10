@@ -26,13 +26,14 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 
+import org.thunderdog.challegram.widget.ChatGlassDrawable;
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.DrawAlgorithms;
 import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Paints;
-import org.thunderdog.challegram.tool.PorterDuffPaint;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.Views;
 
@@ -88,6 +89,18 @@ public class RecordLockView extends View {
   }
 
   private boolean glassMode;
+  private ChatGlassDrawable adaptiveBackdrop;
+
+  public void setAdaptiveBackdrop (ChatGlassDrawable glass) {
+    adaptiveBackdrop = glass;
+    invalidate();
+  }
+
+  private int adaptiveInk (int base) {
+    return adaptiveBackdrop == null ? base : GlassAdaptiveForeground.tint(base, GlassAdaptiveForeground.BRIGHT_INK,
+      adaptiveBackdrop.darkFactorForViewRegion(this, .22f, .22f, .78f, .78f));
+  }
+
   private android.animation.StateListAnimator classicAnimator;
   public void setGlassMode (boolean enabled) {
     if (glassMode == enabled) return;
@@ -158,7 +171,7 @@ public class RecordLockView extends View {
     int cx = viewWidth / 2;
     int cy = Screen.dp(BUTTON_SIZE) / 2;
 
-    final int grayColor = glassMode ? Theme.getColor(org.thunderdog.challegram.ui.MessagesController.getGlassIconColorId()) : Theme.iconColor();
+    final int grayColor = adaptiveInk(glassMode ? Theme.getColor(ColorId.glassIcon) : Theme.iconColor());
     final int redColor = Theme.getColor(ColorId.iconNegative);
 
     int totalDy = (int) (Screen.dp(2f) * collapseFactor * (1f - sendFactor));
@@ -184,7 +197,7 @@ public class RecordLockView extends View {
       }
 
       if (editFactor > 0f) {
-        Drawables.drawCentered(c, mode == MODE_VIDEO ? drawableRound : drawableVoice, rectF.centerX(), rectF.centerY(), PorterDuffPaint.get(glassMode ? org.thunderdog.challegram.ui.MessagesController.getGlassIconColorId() : ColorId.icon, alpha));
+        Drawables.drawCentered(c, mode == MODE_VIDEO ? drawableRound : drawableVoice, rectF.centerX(), rectF.centerY(), Paints.getPorterDuffPaint(ColorUtils.alphaColor(alpha, grayColor)));
       }
     }
 

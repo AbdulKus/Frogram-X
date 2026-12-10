@@ -33,6 +33,7 @@ import android.widget.TextView;
 
 import androidx.annotation.Nullable;
 
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.loader.AvatarReceiver;
@@ -47,7 +48,6 @@ import org.thunderdog.challegram.theme.ThemeListenerList;
 import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Fonts;
 import org.thunderdog.challegram.tool.Paints;
-import org.thunderdog.challegram.tool.PorterDuffPaint;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.Views;
 import org.thunderdog.challegram.util.HapticMenuHelper;
@@ -137,7 +137,35 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
     setTranslationX(Lang.rtl() ? Screen.dp(8f) : -Screen.dp(8f));
   }
 
+  private int adaptiveMenuIcon (View row, boolean trailing, int baseColor) {
+    if (glass == null || forcedTheme != null) return baseColor;
+    float factor = glass.darkFactorForViewRegion(row, trailing ? .78f : .03f, .22f, trailing ? .97f : .22f, .78f);
+    return GlassAdaptiveForeground.tint(baseColor, GlassAdaptiveForeground.BRIGHT_INK, factor);
+  }
+
+  private void applyAdaptiveMenuColors () {
+    int ink = Theme.getColor(ColorId.glassIcon);
+    int secondary = Theme.getColor(ColorId.glassTextSecondary);
+    for (int i = 0; i < itemsLayout.getChildCount(); i++) {
+      View item = itemsLayout.getChildAt(i);
+      if (item.getVisibility() != VISIBLE) continue;
+      if (item instanceof TextView) {
+        GlassAdaptiveForeground.applyMenuRow(glass, (TextView) item, ink, ink);
+      } else if (item instanceof ViewGroup) {
+        ViewGroup group = (ViewGroup) item;
+        for (int j = 0; j < group.getChildCount(); j++) {
+          View child = group.getChildAt(j);
+          if (child instanceof TextView) {
+            GlassAdaptiveForeground.applyLabel(glass, (TextView) child, j == 0 ? ink : secondary,
+              j == 0 ? GlassAdaptiveForeground.BRIGHT_INK : GlassAdaptiveForeground.BRIGHT_INK_DIMMED);
+          }
+        }
+      }
+    }
+  }
+
   @Override protected void dispatchDraw (Canvas canvas) {
+    if (glass != null && forcedTheme == null && canvas.isHardwareAccelerated()) applyAdaptiveMenuColors();
     int save = canvas.save();
     if (glass != null) {
       surfaceClip.reset();
@@ -167,7 +195,12 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
     if (scrollable) {
       itemsLayout = new LinearLayout(context);
       itemsLayout.setOrientation(LinearLayout.VERTICAL);
-      ScrollView scrollView = new ScrollView(context);
+      ScrollView scrollView = new ScrollView(context) {
+        @Override protected void onScrollChanged (int l, int t, int oldl, int oldt) {
+          super.onScrollChanged(l, t, oldl, oldt);
+          if (glass != null) MenuMoreWrap.this.invalidate();
+        }
+      };
       scrollView.addView(itemsLayout, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
       scrollView.setLayoutParams(new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
       addView(scrollView);
@@ -297,7 +330,7 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
           if (icon != null) {
             float x = getMeasuredWidth() - Screen.dp(17 + 16);
             float y = (getMeasuredHeight() - icon.getMinimumHeight()) / 2f;
-            Drawables.draw(canvas, icon, x, y, PorterDuffPaint.get(ColorId.text));
+            Drawables.draw(canvas, icon, x, y, Paints.getPorterDuffPaint(adaptiveMenuIcon(this, true, Theme.getColor(glass == null ? ColorId.text : ColorId.glassIcon))));
           }
         }
 
@@ -310,7 +343,7 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
           } else {
             fillingColor = Theme.checkFillingColor();
             checkColor = Theme.checkCheckColor();
-            outlineColor = Theme.getColor(glassIconColorId());
+            outlineColor = adaptiveMenuIcon(this, false, Theme.getColor(glassIconColorId()));
           }
 
           // TODO move into SimplestCheckbox
@@ -341,7 +374,7 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
           if (menuItem.iconResId == 0) {
             finalIcon.draw(canvas);
           } else {
-            Drawables.draw(canvas, finalIcon, 0, 0, PorterDuffPaint.get(glassIconColorId()));
+            Drawables.draw(canvas, finalIcon, 0, 0, Paints.getPorterDuffPaint(adaptiveMenuIcon(this, false, Theme.getColor(glassIconColorId()))));
           }
           canvas.restore();
         }

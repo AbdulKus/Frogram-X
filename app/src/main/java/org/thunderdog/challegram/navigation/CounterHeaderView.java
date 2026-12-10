@@ -27,6 +27,7 @@ import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.U;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
@@ -69,6 +70,20 @@ public class CounterHeaderView extends View {
   }
 
   private @ColorId int colorId;
+  private float adaptiveInkFactor;
+
+  public void setAdaptiveInkFactor (float factor) {
+    if (adaptiveInkFactor != factor) {
+      adaptiveInkFactor = factor;
+      invalidate();
+    }
+  }
+
+  private int getInkColor () {
+    int base = Theme.getColor(colorId);
+    return Theme.isDark() ? GlassAdaptiveForeground.tint(base, GlassAdaptiveForeground.BRIGHT_INK, adaptiveInkFactor) : base;
+  }
+
   private float textSizeDp;
 
   public void setTextColorId (@ColorId int colorId) {
@@ -186,7 +201,7 @@ public class CounterHeaderView extends View {
 
   private TextPaint getPaint (boolean fakeBold, boolean willDraw) {
     if (willDraw) {
-      return Paints.getMediumTextPaint(textSizeDp, Theme.getColor(colorId), fakeBold);
+      return Paints.getMediumTextPaint(textSizeDp, getInkColor(), fakeBold);
     } else {
       return Paints.getMediumTextPaint(textSizeDp, fakeBold);
     }
@@ -422,10 +437,11 @@ public class CounterHeaderView extends View {
   }
 
   private float drawCounter (Canvas c, float cx) {
+    int color = getInkColor();
     if (isAnimating) {
       for (int i = 0; i < drawingSize; i++) {
         DigitView v = numbers[i];
-        v.draw(this, c, Theme.getColor(colorId), cx, textTop, factor, animDirection);
+        v.draw(this, c, color, cx, textTop, factor, animDirection);
         cx += v.getWidth();
       }
       if (drawingSizeChanged) {
@@ -434,7 +450,7 @@ public class CounterHeaderView extends View {
     } else {
       for (int i = 0; i < drawingSize; i++) {
         DigitView v = numbers[i];
-        v.draw(this, c, Theme.getColor(colorId), cx, textTop, 0f, false);
+        v.draw(this, c, color, cx, textTop, 0f, false);
         cx += v.getWidth();
       }
     }

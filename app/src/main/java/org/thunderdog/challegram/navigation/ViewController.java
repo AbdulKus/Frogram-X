@@ -1299,9 +1299,12 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
 
   protected void onGlassPageContentInvalidated () {
     if (glassPageHeader != null && !isHeaderBackgroundOccluded()) glassPageHeader.invalidateBackdrop();
+    ChatGlassDrawable menuGlass = glassPageMenu != null ? glassPageMenu.get() : null;
+    if (menuGlass != null) menuGlass.invalidateBackdrop();
   }
 
   private org.thunderdog.challegram.widget.GlassPageHeader glassPageHeader;
+  private java.lang.ref.WeakReference<ChatGlassDrawable> glassPageMenu;
 
   public boolean hasFloatingHeader () { return usesGlassPageHeader() && !isInForceTouchMode(); }
 
@@ -1333,7 +1336,11 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
   }
 
   public @Nullable org.thunderdog.challegram.widget.ChatGlassDrawable createMenuGlassSurface (View host) {
-    return usesGlassPageHeader() ? new org.thunderdog.challegram.widget.ChatGlassDrawable(getValue(), host, ColorId.filling, null) : null;
+    if (!hasFloatingHeader()) return null;
+    View content = getValue();
+    ChatGlassDrawable glass = new ChatGlassDrawable(content, host, ColorId.filling, canvas -> GlassPageContent.drawViewForGlass(canvas, content));
+    glassPageMenu = new java.lang.ref.WeakReference<>(glass);
+    return glass;
   }
 
   public int getFloatingMenuAnchorBottom () {
