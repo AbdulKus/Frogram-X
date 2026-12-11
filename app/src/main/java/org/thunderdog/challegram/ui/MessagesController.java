@@ -1561,7 +1561,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     liveLocationView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, liveLocationHeight));
     addThemeInvalidateListener(liveLocationView);
 
-    int actionBarHeight = Screen.dp(36f);
+    int actionBarHeight = Screen.dp(useFloatingChatHeader() ? TopBarView.FLOATING_HEIGHT_DP : 36f);
     actionView = new TopBarView(context);
     actionView.setDismissListener(barView ->
       dismissActionBar()
@@ -1569,7 +1569,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     actionView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, actionBarHeight));
     actionView.addThemeListeners(this);
 
-    int topicBarHeight = Screen.dp(36f);
+    int topicBarHeight = Screen.dp(useFloatingChatHeader() ? TopBarView.FLOATING_HEIGHT_DP : 36f);
     topicView = new TopBarView(context);
     topicView.setDismissListener(barView -> setForumTopic(null));
     topicView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, topicBarHeight));
@@ -5492,11 +5492,17 @@ public class MessagesController extends ViewController<MessagesController.Argume
     if (activeForumTopic != null && activeForumTopic.info.forumTopicId == forumTopicId) {
       topicView.setItems(new TopBarView.Item(R.id.btn_topics, activeForumTopic.info.name, v -> showForumTopics()).setNoUppercase());
       topBar.setItemVisible(topicItem, true, animated && isFocused());
+      if (headerGlass != null && useFloatingChatHeader()) {
+        headerGlass.invalidateForeground();
+      }
       return;
     }
 
     topicView.setItems(new TopBarView.Item(R.id.btn_topics, R.string.Topics, v -> showForumTopics()).setNoUppercase());
     topBar.setItemVisible(topicItem, true, animated && isFocused());
+    if (headerGlass != null && useFloatingChatHeader()) {
+      headerGlass.invalidateForeground();
+    }
     int requestId = ++forumTopicRequestId;
     long chatId = chat.id;
     tdlib.send(new TdApi.GetForumTopic(chatId, forumTopicId), (forumTopic, error) -> runOnUiThreadOptional(() -> {
@@ -10124,6 +10130,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
       actionView.setItems(items.toArray(new TopBarView.Item[0]));
     }
     topBar.setItemVisible(actionItem, !items.isEmpty(), isFocused());
+    if (headerGlass != null && useFloatingChatHeader()) {
+      headerGlass.invalidateForeground();
+    }
   }
 
   // Callback shit
@@ -14770,6 +14779,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
     glassControlsColor = 0;
     adaptiveForeground.resetTargets();
     if (replyBarView != null) replyBarView.setFloatingSurface(newChatInput);
+    if (actionView != null) actionView.refreshTheme();
+    if (topicView != null) topicView.refreshTheme();
     if (sendAsFileButton != null) sendAsFileButton.onThemeColorsChanged();
     if (inputGlass != null) inputGlass.invalidateForeground();
     if (headerGlass != null && useFloatingChatHeader()) headerGlass.invalidateForeground();

@@ -469,6 +469,7 @@ public class MessageView extends SparseDrawableView implements Destroyable, Draw
   private final android.graphics.RectF glassBitmapDst = new android.graphics.RectF();
   private boolean glassBitmapDirty = true;
   private boolean glassContentInvalidated;
+  private float glassBitmapTranslation;
   private static final long GLASS_CONTENT_REFRESH_MS = 150L;
   private long lastGlassBitmapTime;
   private final Runnable finishGlassContentRefresh = () -> {
@@ -503,7 +504,9 @@ public class MessageView extends SparseDrawableView implements Destroyable, Draw
     long now = android.os.SystemClock.uptimeMillis();
     boolean sizeChanged = glassBitmap == null || glassBitmap.getWidth() != targetW || glassBitmap.getHeight() != targetH;
     long remaining = GLASS_CONTENT_REFRESH_MS - (now - lastGlassBitmapTime);
-    boolean needRedraw = sizeChanged || glassBitmapDirty || (glassContentInvalidated && remaining <= 0);
+    float currentTranslation = msg.getTranslation();
+    boolean translationChanged = glassBitmap == null || glassBitmapTranslation != currentTranslation;
+    boolean needRedraw = sizeChanged || glassBitmapDirty || translationChanged || (glassContentInvalidated && remaining <= 0);
     if (!needRedraw && glassContentInvalidated) {
       // A quiet image load may be the final invalidation. Refresh once when the
       // row's capture budget opens, even if the user has stopped scrolling.
@@ -520,6 +523,7 @@ public class MessageView extends SparseDrawableView implements Destroyable, Draw
       }
       glassBitmapDirty = false;
       glassContentInvalidated = false;
+      glassBitmapTranslation = currentTranslation;
       lastGlassBitmapTime = now;
       org.thunderdog.challegram.util.GlassRenderState.begin();
       try {

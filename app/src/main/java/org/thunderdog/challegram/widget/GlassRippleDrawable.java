@@ -45,8 +45,9 @@ public final class GlassRippleDrawable extends RippleDrawable {
     if (mask == null) return;
     int extent = visibleWidth >= 0 ? Math.min(bounds.width(), Math.max(0, visibleWidth)) : bounds.width();
     int start = bounds.left + (alignRight ? bounds.width() - extent : 0);
-    int width = compact ? Math.min(bounds.width(), Screen.dp(GlassStyle.CONTROL_SIZE_DP)) : Math.max(0, extent - Screen.dp(TAB_INSET_X_DP) * 2);
-    int height = compact ? Math.min(bounds.height(), Screen.dp(GlassStyle.CONTROL_SIZE_DP)) : Math.max(0, bounds.height() - Screen.dp(TAB_INSET_Y_DP) * 2);
+    int compactSize = compact ? Math.min(Math.min(bounds.width(), bounds.height()), Screen.dp(GlassStyle.CONTROL_SIZE_DP)) : 0;
+    int width = compact ? compactSize : Math.max(0, extent - Screen.dp(TAB_INSET_X_DP) * 2);
+    int height = compact ? compactSize : Math.max(0, bounds.height() - Screen.dp(TAB_INSET_Y_DP) * 2);
     int left = start + (extent - width) / 2, top = bounds.top + (bounds.height() - height) / 2;
     mask.setCornerRadius(Math.min(width, height) / 2f);
     mask.setBounds(left, top, left + width, top + height);

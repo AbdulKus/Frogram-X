@@ -16,6 +16,7 @@ import org.thunderdog.challegram.component.chat.ChatBottomBarView;
 import org.thunderdog.challegram.component.chat.InputView;
 import org.thunderdog.challegram.component.chat.MessagePreviewView;
 import org.thunderdog.challegram.component.chat.PinnedMessagesBar;
+import org.thunderdog.challegram.component.chat.TopBarView;
 import org.thunderdog.challegram.component.chat.VoiceVideoButtonView;
 import org.thunderdog.challegram.component.inline.CustomResultView;
 import org.thunderdog.challegram.navigation.BackHeaderButton;
@@ -118,6 +119,9 @@ public final class GlassAdaptiveForeground {
       return;
     }
     if (isLeafTarget(view)) {
+      if (view instanceof TopBarView.ActionButton && ((TopBarView.ActionButton) view).preservesSemanticColor()) {
+        return;
+      }
       float factor = sampleFactorForView(drawable, view);
       if (view instanceof TextView && !(view instanceof InputView)) {
         applyTextView((TextView) view, factor);

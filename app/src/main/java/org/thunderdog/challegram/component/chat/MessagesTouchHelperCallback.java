@@ -22,6 +22,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import org.thunderdog.challegram.data.TGMessage;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.ui.MessagesController;
+import org.thunderdog.challegram.v.MessagesRecyclerView;
 
 public class MessagesTouchHelperCallback extends CustomTouchHelper.Callback {
   private CustomTouchHelper helper;
@@ -140,14 +141,28 @@ public class MessagesTouchHelperCallback extends CustomTouchHelper.Callback {
   }
 
   @Override
+  public void onSwipeChanged (RecyclerView recyclerView, RecyclerView.ViewHolder holder, float dx, float dy, int state, boolean isActive) {
+    applySwipeTranslation(recyclerView, holder, dx, dy, state);
+  }
+
+  @Override
   public void onChildDraw (Canvas c, RecyclerView recyclerView, RecyclerView.ViewHolder holder, float dx, float dy, int state, boolean isActive) {
+    applySwipeTranslation(recyclerView, holder, dx, dy, state);
+  }
+
+  private static void applySwipeTranslation (RecyclerView recyclerView, RecyclerView.ViewHolder holder, float dx, float dy, int state) {
     if (state == ItemTouchHelper.ACTION_STATE_SWIPE && MessagesHolder.isMessageType(holder.getItemViewType())) {
       final MessageView v = MessagesHolder.findMessageView(holder.itemView);
       final TGMessage msg = v.getMessage();
-
+      if (msg == null) return;
+      float prevTranslation = msg.getTranslation();
       msg.getSwipeHelper().translate(dx, dy, true);
+      float nextTranslation = msg.getTranslation();
       if (holder.itemView instanceof MessageViewGroup) {
-        ((MessageViewGroup) holder.itemView).setSwipeTranslation(msg.getTranslation());
+        ((MessageViewGroup) holder.itemView).setSwipeTranslation(nextTranslation);
+      }
+      if (prevTranslation != nextTranslation && recyclerView instanceof MessagesRecyclerView) {
+        ((MessagesRecyclerView) recyclerView).invalidateBackdropFromChild(holder.itemView);
       }
     }
   }

@@ -24,6 +24,7 @@ import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import org.thunderdog.challegram.component.chat.TopBarView;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.tool.Screen;
 
@@ -96,6 +97,9 @@ public class CollapseListView extends FrameLayoutFix implements Destroyable {
     floatingSurface = enabled;
     for (Entry entry : entries) {
       entry.view.setBackground(enabled ? null : entry.background);
+      if (entry.view instanceof TopBarView) {
+        ((TopBarView) entry.view).setFloatingSurface(enabled);
+      }
     }
     updatePositions();
     invalidate();

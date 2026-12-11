@@ -16,6 +16,13 @@ This is the reference for new and existing floating UI. Shared implementation:
   Cropping an expanded capsule creates a square end and is not acceptable.
 - Header, page/profile cards and menus use 26dp corners, capped at half their
   visible height. Multirow/pinned headers retain this card radius as they grow.
+  Floating header action rows (`TopBarView`) use a 44dp slot with a 16dp-inset
+  0.75dp top hairline divider, a 44dp circular dismiss control centered 26dp
+  from the glass start edge (collinear with `BackHeaderButton` above it and
+  concentric with the 26dp corner), and sentence-case 14sp medium capsule pills
+  starting at 52dp (8dp end clearance and 6dp inter-pill gaps). Neutral pills use
+  `glassActive`; destructive actions preserve `textNegative` without bleaching to
+  white on bright backdrops.
   These are different from capsule tabs and circles; do not substitute a universal radius for all shapes.
 - Menu rows use 16dp corners, 48dp height, 15sp medium labels and 14% accent press
   fill. Selected filter rows have a 12% accent fill. Padding inside the surface is

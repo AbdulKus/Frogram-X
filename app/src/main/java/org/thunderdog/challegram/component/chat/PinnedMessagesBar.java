@@ -13,6 +13,7 @@
 package org.thunderdog.challegram.component.chat;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.RectF;
 import android.view.View;
@@ -49,6 +50,7 @@ import org.thunderdog.challegram.ui.MessagesController;
 import org.thunderdog.challegram.ui.SettingHolder;
 import org.thunderdog.challegram.ui.SettingsAdapter;
 import org.thunderdog.challegram.v.CustomRecyclerView;
+import org.thunderdog.challegram.widget.GlassRippleDrawable;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -85,15 +87,28 @@ public class PinnedMessagesBar extends ViewGroup implements Destroyable, Message
   }
 
   private class CollapseButton extends View {
+    private int rippleColor;
+
     public CollapseButton (Context context) {
       super(context);
     }
 
     @Override
     protected void onDraw (Canvas c) {
+      if (floatingSurface) {
+        int nextRipple = collapseRippleColor();
+        if (getBackground() instanceof GlassRippleDrawable && rippleColor != nextRipple) {
+          rippleColor = nextRipple;
+          ((GlassRippleDrawable) getBackground()).setColor(ColorStateList.valueOf(nextRipple));
+        }
+      }
       int color = adaptiveIconColor != 0 && floatingSurface ? adaptiveIconColor : Theme.getColor(floatingSurface ? ColorId.glassIcon : ColorId.icon);
       DrawAlgorithms.drawCollapse(c, getPaddingLeft() + (getMeasuredWidth() - getPaddingLeft() - getPaddingRight()) / 2f, getMeasuredHeight() / 2f, color, isExpanded.getFloatValue(), 1f - canExpand.getFloatValue());
     }
+  }
+
+  private static int collapseRippleColor () {
+    return ColorUtils.alphaColor(Theme.isDark() ? .18f : .08f, Theme.getColor(ColorId.glassActive));
   }
 
   private int lastKnownViewHeight;
@@ -271,15 +286,22 @@ public class PinnedMessagesBar extends ViewGroup implements Destroyable, Message
       View child = recyclerView.getChildAt(i);
       if (child instanceof MessagePreviewView) ((MessagePreviewView) child).setFloatingSurface(enabled);
     }
+    showAllButton.setFloatingSurface(enabled);
+    showAllButton.setEndReservedWidth(enabled ? Screen.dp(52f) : Screen.dp(40f));
     if (enabled) {
       setBackground(null);
       recyclerView.setBackground(null);
       showAllButton.setBackground(null);
+      int ripple = collapseRippleColor();
+      collapseButton.rippleColor = ripple;
+      collapseButton.setBackground(new GlassRippleDrawable(ripple, true));
     } else {
       ViewSupport.setThemedBackground(this, ColorId.filling, null);
       ViewSupport.setThemedBackground(recyclerView, ColorId.filling, null);
       ViewSupport.setThemedBackground(showAllButton, ColorId.filling, null);
+      collapseButton.setBackgroundResource(R.drawable.bg_btn_header);
     }
+    requestLayout();
     invalidate();
   }
 
@@ -414,7 +436,9 @@ public class PinnedMessagesBar extends ViewGroup implements Destroyable, Message
     recyclerView.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(getRecyclerHeight(), MeasureSpec.EXACTLY));
     showAllButton.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(Screen.dp(36f), MeasureSpec.EXACTLY));
 
-    collapseButton.measure(MeasureSpec.makeMeasureSpec(Screen.dp(40f), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(MathUtils.fromTo(SettingHolder.measureHeightForType(ListItem.TYPE_MESSAGE_PREVIEW), Screen.dp(36f), getExpandFactor()), MeasureSpec.EXACTLY));
+    int collapseWidth = Screen.dp(floatingSurface ? 44f : 40f);
+    int collapseExpandedHeight = Screen.dp(floatingSurface ? 34f : 36f);
+    collapseButton.measure(MeasureSpec.makeMeasureSpec(collapseWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(MathUtils.fromTo(SettingHolder.measureHeightForType(ListItem.TYPE_MESSAGE_PREVIEW), collapseExpandedHeight, getExpandFactor()), MeasureSpec.EXACTLY));
     if (newHeight != lastKnownViewHeight) {
       lastKnownViewHeight = newHeight;
       onViewportChanged();
@@ -429,7 +453,8 @@ public class PinnedMessagesBar extends ViewGroup implements Destroyable, Message
     int bottom = getHeight();
     showAllButton.layout(left, bottom - Screen.dp(36f), right, bottom);
     recyclerView.layout(left, 0, right, getRecyclerHeight());
-    collapseButton.layout(right - collapseButton.getMeasuredWidth(), bottom - collapseButton.getMeasuredHeight(), right, bottom);
+    int collapseEnd = right - (floatingSurface ? Screen.dp(4f) : 0);
+    collapseButton.layout(collapseEnd - collapseButton.getMeasuredWidth(), bottom - collapseButton.getMeasuredHeight(), collapseEnd, bottom);
   }
 
   private void updateContentInset (MessagePreviewView view, int position) {

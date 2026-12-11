@@ -25,6 +25,10 @@ public class MessageQuickActionSwipeHelper {
 
   private float moveFactor;
   private int quickActionNumber;
+  private boolean hasApplied;
+  private float lastAppliedDx;
+  private float lastAppliedDy;
+  private float lastAppliedTranslation;
 
   public MessageQuickActionSwipeHelper (TGMessage message) {
     this.message = message;
@@ -32,6 +36,9 @@ public class MessageQuickActionSwipeHelper {
   }
 
   public void translate (float dx, float dy, boolean bySwipe) {
+    if (hasApplied && lastAppliedDx == dx && lastAppliedDy == dy && lastAppliedTranslation == message.getTranslation()) {
+      return;
+    }
     final boolean lockedVerticalSwipe = isLockedVerticalSwipe();
     final boolean isLeft = dx > 0;
     final float ddx = dx - currentDx;
@@ -55,6 +62,10 @@ public class MessageQuickActionSwipeHelper {
 
     message.translate(dx, verticalPosition, true);
     message.invalidate(true);
+    hasApplied = true;
+    lastAppliedDx = dx;
+    lastAppliedDy = dy;
+    lastAppliedTranslation = message.getTranslation();
   }
 
   public void onBeforeSwipe () {
@@ -71,6 +82,7 @@ public class MessageQuickActionSwipeHelper {
     lockedBecauseSwipeStarted = false;
     moveFactor = 0f;
     quickActionNumber = 0;
+    hasApplied = false;
   }
 
   public float getMoveFactor () {

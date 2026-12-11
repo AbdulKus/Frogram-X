@@ -361,6 +361,9 @@ public class CustomTouchHelper extends RecyclerView.ItemDecoration
           if (activePointerIndex >= 0) {
             updateDxDy(event, mSelectedFlags, activePointerIndex);
             moveIfNecessary(viewHolder);
+            if (mActionState == ACTION_STATE_SWIPE) {
+              mCallback.onSwipeChanged(mRecyclerView, viewHolder, mDx, mDy, mActionState, true);
+            }
             mRecyclerView.removeCallbacks(mScrollRunnable);
             mScrollRunnable.run();
             mRecyclerView.invalidate();
@@ -1970,6 +1973,11 @@ public class CustomTouchHelper extends RecyclerView.ItemDecoration
      * @see #onChildDrawOver(Canvas, RecyclerView, ViewHolder, float, float, int,
      * boolean)
      */
+    /** Called before pre-draw when active or recovering swipe offsets change. */
+    public void onSwipeChanged (RecyclerView recyclerView, ViewHolder viewHolder,
+                                float dX, float dY, int actionState, boolean isCurrentlyActive) {
+    }
+
     public void onChildDraw(Canvas c, RecyclerView recyclerView,
                             ViewHolder viewHolder,
                             float dX, float dY, int actionState, boolean isCurrentlyActive) {
@@ -2273,7 +2281,14 @@ public class CustomTouchHelper extends RecyclerView.ItemDecoration
       mTargetY = targetY;
       mValueAnimator = ValueAnimator.ofFloat(0f, 1f);
       mValueAnimator.addUpdateListener(
-        animation -> setFraction(AnimatorUtils.getFraction(animation)));
+        animation -> {
+          setFraction(AnimatorUtils.getFraction(animation));
+          if (mActionState == ACTION_STATE_SWIPE && !mEnded && mRecyclerView != null) {
+            update();
+            mCallback.onSwipeChanged(mRecyclerView, mViewHolder, mX, mY, mActionState, false);
+            mRecyclerView.invalidate();
+          }
+        });
       mValueAnimator.setTarget(viewHolder.itemView);
       mValueAnimator.addListener(this);
       setFraction(0f);
