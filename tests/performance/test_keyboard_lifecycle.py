@@ -11,6 +11,23 @@ ROOT = Path(__file__).resolve().parents[2] / "app/src/main/java/org/thunderdog/c
 
 
 class KeyboardLifecycleTest(unittest.TestCase):
+    def test_text_keyboard_keeps_reply_keyboard_toggle(self):
+        source = (ROOT / "ui/MessagesController.java").read_text()
+        callbacks = method(source, "public boolean onKeyboardStateChanged (")
+        self.assertIn("if (commandsShown) forceCloseCommandsKeyboard();", callbacks)
+        methods = "\n".join(method(source, signature) for signature in [
+            "public void updateCommandButton (boolean", "private void updateCommandButton ()",
+            "private void hideCommandsPanel ()", "private void forceCloseCommandsKeyboard ()",
+            "private void closeCommandsKeyboardImpl (",
+        ])
+        with tempfile.TemporaryDirectory(prefix="frogram-bot-ime-") as directory:
+            target = Path(directory) / "BotKeyboardButtonRegression.java"
+            target.write_text(BOT_BUTTON_FIXTURE.replace("PRODUCTION_METHODS", methods))
+            compiled = subprocess.run([shutil.which("javac"), str(target)], capture_output=True, text=True)
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            result = subprocess.run([shutil.which("java"), "-cp", directory, target.stem], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_hidden_and_detached_keyboard_releases_work_and_can_reopen(self):
         emoji = (ROOT / "widget/CustomEmojiTextView.java").read_text()
         keyboard = (ROOT / "component/chat/CommandKeyboardLayout.java").read_text()
@@ -97,6 +114,89 @@ public class KeyboardLifecycleRegression {
     k.performDestroy();k.performDestroy();
     check(k.callback==null,"destroyed keyboard must not retain callbacks");
     for(Child child:k.children)check(child.destroys==1,"removed keyboard releases each emoji label once");
+  }
+}
+"""
+
+BOT_BUTTON_FIXTURE = r"""
+public class BotKeyboardButtonRegression {
+  static class R {
+    static class drawable {
+      static final int deproko_baseline_bots_command_26=1, deproko_baseline_bots_keyboard_26=2,
+        baseline_keyboard_24=3, baseline_direction_arrow_down_24=4;
+    }
+  }
+  static class View { static final int GONE=8; }
+  static class Button {
+    boolean visible; int image;
+    boolean setVisible(boolean value){boolean changed=visible!=value;visible=value;return changed;}
+    void setImageResource(int resource){image=resource;}
+  }
+  static class Wrapper {
+    void setVisibility(int visibility){}
+    void removeCallbacks(Runnable callback){}
+    void postDelayed(Runnable callback,long timeout){}
+  }
+  static class ChatId { static boolean isUserChat(long id){return true;} }
+  static class Keyboard { static void show(Object view){} }
+  static class Settings {
+    static Settings instance(){return new Settings();}
+    void onRequestKeyboardClose(int account,long chat,long message,boolean closed){}
+  }
+  static class Tdlib { int id(){return 1;} }
+  static class Chat { long id=1,replyMarkupMessageId=35; }
+  static class AttachButtons { void updatePivot(){} }
+
+  boolean hasBotCommands,commandsShown,commandsState,showCommandsAfterIme,hideCommandsAfterIme;
+  long commandsMessageId=35;
+  Object commandsKeyboard=new Object(),inputView;
+  Runnable finishCommandsImeHandoff=()->{};
+  Wrapper keyboardWrapper=new Wrapper();
+  Button commandButton=new Button();
+  AttachButtons attachButtons=new AttachButtons();
+  Tdlib tdlib=new Tdlib();
+  Chat chat=new Chat();
+  int lastCmdResource;
+  long getChatId(){return chat.id;}
+  boolean setCameraVisible(boolean visible){return false;}
+  boolean isFocused(){return true;}
+  boolean getKeyboardState(){return false;}
+  void setCommandsShown(boolean shown){commandsShown=shown;}
+
+  PRODUCTION_METHODS
+
+  void expect(int resource) {
+    if (lastCmdResource!=resource || commandButton.visible!=(resource!=0)
+        || (resource!=0 && commandButton.image!=resource)) {
+      throw new AssertionError("Expected "+resource+", got "+lastCmdResource);
+    }
+  }
+
+  public static void main(String[] args) {
+    BotKeyboardButtonRegression c=new BotKeyboardButtonRegression();
+    c.commandsShown=true;
+    c.updateCommandButton(false);
+    c.expect(4);
+    c.forceCloseCommandsKeyboard();
+    c.expect(2);
+    c.updateCommandButton(true);
+    c.expect(2);
+    c.updateCommandButton(false);
+    c.expect(2);
+    c.commandsShown=c.commandsState=true;
+    c.updateCommandButton();
+    c.expect(3);
+    c.closeCommandsKeyboardImpl(false,true);
+    c.expect(2);
+    c.forceCloseCommandsKeyboard();
+    c.expect(2);
+    c.closeCommandsKeyboardImpl(true,false);
+    c.expect(0);
+    if(c.commandsKeyboard!=null||c.commandsMessageId!=0)throw new AssertionError("removed keyboard still retained");
+    c.updateCommandButton(true);
+    c.expect(1);
+    c.updateCommandButton(false);
+    c.expect(0);
   }
 }
 """

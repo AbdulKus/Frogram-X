@@ -274,7 +274,9 @@ This is the reference for new and existing floating UI. Shared implementation:
 - The bot keyboard sits at the composer's bottom clearance. Keep the system
   inset in the outer margin, away from the scrollable viewport, and measure
   every button against the same content height. Hand over to and from the
-  system keyboard without cancelling pre-draw frames.
+  system keyboard without cancelling pre-draw frames. Keep the bot keyboard
+  toggle available when the user taps the message field. The slash button is
+  available when the reply keyboard is absent and the bot provides commands.
 - Update notices use a rounded card above the system navigation inset, with a
   version line and a compact action. The update dialog keeps a scrollable
   changelog and separate progress and actions, using shared semantic colours.

@@ -1928,7 +1928,6 @@ public class MessagesController extends ViewController<MessagesController.Argume
     commandButton.setVisibility(View.INVISIBLE);
     commandButton.setLayoutParams(lp);
     Views.setClickable(commandButton);
-    updateCommandButton(0);
 
     if (Config.NEED_SILENT_BROADCAST) {
       lp = new LinearLayout.LayoutParams(Screen.dp(ATTACH_BUTTONS_WIDTH), Screen.dp(49f));
@@ -2900,13 +2899,10 @@ public class MessagesController extends ViewController<MessagesController.Argume
     } else if (viewId == R.id.btn_reaction) {
       manager.scrollToNextUnreadReaction();
     } else if (viewId == R.id.msg_command) {
-      // FIXME: rely on some state, not on icon id
-      if (lastCmdResource == R.drawable.deproko_baseline_bots_command_26) {
-        onCommandClick();
-      } else if (lastCmdResource == R.drawable.deproko_baseline_bots_keyboard_26 ||
-        lastCmdResource == R.drawable.baseline_direction_arrow_down_24 ||
-        lastCmdResource == R.drawable.baseline_keyboard_24) {
+      if (commandsKeyboard != null) {
         toggleCommandsKeyboard();
+      } else if (hasBotCommands) {
+        onCommandClick();
       }
     } else if (viewId == R.id.btn_search_prev) {
       manager.moveToNextResult(false);
@@ -3602,6 +3598,10 @@ public class MessagesController extends ViewController<MessagesController.Argume
       botHelper.destroy();
       botHelper = null;
     }
+    hasBotCommands = false;
+    if (commandButton != null) {
+      closeCommandsKeyboardImpl(true, false);
+    }
     if (liveLocation != null) {
       liveLocation.destroy();
       liveLocation = null;
@@ -3691,8 +3691,6 @@ public class MessagesController extends ViewController<MessagesController.Argume
     discardAttachedFiles(false);
     updateBottomBar(false);
 
-    closeCommandsKeyboard(false);
-
     if (previewSearchSender == null) {
       manager.openChat(chat, messageThread, messageTopicId, activeForumTopic, previewSearchFilter, this, areScheduled, !inPreviewMode && !isInForceTouchMode());
     }
@@ -3725,12 +3723,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     boolean isMultiChat = tdlib.isMultiChat(chat.id);
 
     if (isMultiChat || tdlib.isBotChat(chat)/* || (TGUtils.isChannel(chat) && TGUtils.hasWritePermission(chat))*/) {
-      updateCommandButton(R.drawable.deproko_baseline_bots_command_26);
-      updateCommandButton(false);
       botHelper = new BotHelper(this, chat);
-    } else {
-      updateCommandButton(0);
-      botHelper = null;
     }
 
     liveLocation = new LiveLocationHelper(context, tdlib, chat.id, getMessageTopicId(), liveLocationView, false, this);
@@ -9001,6 +8994,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
   // Markup utils
 
   private int lastCmdResource;
+  private boolean hasBotCommands;
 
   private boolean setCameraVisible (boolean isVisible) {
     int visibility = isVisible ? View.VISIBLE : View.INVISIBLE;
@@ -9008,26 +9002,28 @@ public class MessagesController extends ViewController<MessagesController.Argume
     return false;
   }
 
-  public void updateCommandButton (boolean isVisible) {
+  public void updateCommandButton (boolean hasCommands) {
+    hasBotCommands = hasCommands;
+    updateCommandButton();
+  }
+
+  private void updateCommandButton () {
+    final int resource;
+    if (commandsKeyboard == null) {
+      resource = hasBotCommands ? R.drawable.deproko_baseline_bots_command_26 : 0;
+    } else if (commandsShown && !hideCommandsAfterIme) {
+      resource = commandsState ? R.drawable.baseline_keyboard_24 : R.drawable.baseline_direction_arrow_down_24;
+    } else {
+      resource = R.drawable.deproko_baseline_bots_keyboard_26;
+    }
+    boolean isVisible = resource != 0;
     boolean ok = setCameraVisible(!isVisible || !ChatId.isUserChat(getChatId()));
     if (commandButton.setVisible(isVisible) || ok) {
       attachButtons.updatePivot();
     }
-  }
-
-  private void updateCommandButton (int resource) {
-    if (resource == 0) {
-      if (commandButton.setVisible(false)) {
-        attachButtons.updatePivot();
-      }
-      return;
-    }
-    if (commandButton.setVisible(true)) {
-      attachButtons.updatePivot();
-    }
     if (lastCmdResource != resource) {
       lastCmdResource = resource;
-      commandButton.setImageResource(resource);
+      if (isVisible) commandButton.setImageResource(resource);
     }
   }
 
@@ -9069,6 +9065,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     if (hideCommandsAfterIme) {
       hideCommandsAfterIme = false;
       hideCommandsPanel();
+      updateCommandButton();
     }
   };
 
@@ -9082,7 +9079,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     updateCommandKeyboardHeight();
     keyboardWrapper.setVisibility(View.VISIBLE);
     setCommandsShown(true);
-    updateCommandButton(commandsState ? R.drawable.baseline_keyboard_24 : R.drawable.baseline_direction_arrow_down_24);
+    updateCommandButton();
   }
 
 
@@ -9125,7 +9122,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
         Settings.instance().onRequestKeyboardClose(tdlib.id(), chat.id, chat.replyMarkupMessageId, true);
       }
     }
-    updateCommandButton(destroy ? R.drawable.deproko_baseline_bots_command_26 : R.drawable.deproko_baseline_bots_keyboard_26);
+    if (destroy) {
+      commandsMessageId = 0;
+      commandsKeyboard = null;
+    }
+    updateCommandButton();
   }
 
   private void forceCloseCommandsKeyboard () {
@@ -9133,7 +9134,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     showCommandsAfterIme = hideCommandsAfterIme = false;
     if (commandsShown) {
       hideCommandsPanel();
-      updateCommandButton(R.drawable.deproko_baseline_bots_keyboard_26);
+      updateCommandButton();
     }
   }
 
@@ -9154,7 +9155,10 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   private void openCommandsKeyboard (long messageId, TdApi.ReplyMarkupShowKeyboard keyboard, boolean force, boolean byUserEvent) {
-    if (keyboard == null || keyboard.rows.length == 0) return;
+    if (keyboard == null || keyboard.rows.length == 0) {
+      closeCommandsKeyboardImpl(true, false);
+      return;
+    }
     if (keyboardLayout == null) {
       keyboardWrapper = new ScrollView(context()) {
         @Override protected void onScrollChanged (int l, int t, int oldl, int oldt) {
@@ -9203,9 +9207,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
       Settings.instance().onRequestKeyboardClose(tdlib.id(), getChatId(), messageId, false);
     }
 
+    keyboardWrapper.removeCallbacks(finishCommandsImeHandoff);
+    showCommandsAfterIme = hideCommandsAfterIme = false;
     if (!force && (!keyboard.isPersonal || Settings.instance().shouldKeepKeyboardClosed(tdlib.id(), getChatId(), messageId))) {
       hideCommandsPanel();
-      updateCommandButton(R.drawable.deproko_baseline_bots_keyboard_26);
+      updateCommandButton();
       return;
     }
 
@@ -9216,14 +9222,12 @@ public class MessagesController extends ViewController<MessagesController.Argume
       commandsState = getKeyboardState();
     }
 
-    keyboardWrapper.removeCallbacks(finishCommandsImeHandoff);
-    hideCommandsAfterIme = false;
     if (getKeyboardState()) {
       showCommandsAfterIme = true;
+      updateCommandButton();
       keyboardWrapper.postDelayed(finishCommandsImeHandoff, 550L);
       Keyboard.hide(inputView);
     } else {
-      showCommandsAfterIme = false;
       showCommandsPanel();
     }
   }
@@ -9642,10 +9646,10 @@ public class MessagesController extends ViewController<MessagesController.Argume
   @Override
   public void onDestroyCommandKeyboard () {
     clearScheduledKeyboard();
+    long messageId = commandsMessageId;
     closeCommandsKeyboardImpl(true, false);
-    updateCommandButton(R.drawable.deproko_baseline_bots_command_26);
-    if (commandsMessageId != 0) {
-      botHelper.onDestroyKeyboard(commandsMessageId);
+    if (messageId != 0 && botHelper != null) {
+      botHelper.onDestroyKeyboard(messageId);
     }
     setCustomBotPlaceholder(null);
   }
@@ -10502,13 +10506,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
         if (emojiShown) {
           closeEmojiKeyboard(true);
         }
-        if (commandsShown) {
-          boolean completedHandoff = hideCommandsAfterIme;
-          hideCommandsAfterIme = false;
-          keyboardWrapper.removeCallbacks(finishCommandsImeHandoff);
-          hideCommandsPanel();
-          updateCommandButton(completedHandoff ? R.drawable.deproko_baseline_bots_keyboard_26 : R.drawable.deproko_baseline_bots_command_26);
-        }
+        if (commandsShown) forceCloseCommandsKeyboard();
       }
       boolean result = super.onKeyboardStateChanged(visible);
       if (!visible && showCommandsAfterIme) {

@@ -184,7 +184,8 @@ public class BotHelper implements Runnable, InlineSearchContext.CommandListProvi
         }
         this.commands = commands;
         context.tdlib().uiExecute(this);
-      } else if (botInfoMessage != null) {
+      } else if (commands != null || botInfoMessage != null) {
+        this.commands = null;
         context.tdlib().uiExecute(this);
       }
     }
@@ -408,9 +409,9 @@ public class BotHelper implements Runnable, InlineSearchContext.CommandListProvi
   public void run () {
     if ((flags & FLAG_DESTROYED) != 0) return;
     flags |= FLAG_LOADED;
+    resetResultsCache();
 
     if (awaitQuery != null && awaitListener != null && awaitListenerForCommands) {
-      resetResultsCache();
       awaitListener.onQueryResultsChanged(awaitQuery);
       awaitQuery = null;
       awaitListener = null;
