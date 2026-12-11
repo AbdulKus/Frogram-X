@@ -59,6 +59,14 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
 
   public void setAdaptiveForegroundListener (@Nullable AdaptiveForegroundListener listener) {
     this.adaptiveListener = listener;
+    this.foregroundDirty = true;
+    this.forceForegroundOnSample = true;
+  }
+
+  public boolean consumeForegroundReset () {
+    boolean reset = forceForegroundOnSample;
+    forceForegroundOnSample = false;
+    return reset;
   }
 
   public float darkFactorForView (View target) {
@@ -167,9 +175,19 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
       onViewAttachedToWindow(host);
     }
     backdropDirty = true;
+    foregroundDirty = true;
+    forceForegroundOnSample = true;
     host.invalidate();
   }
+
+  public void invalidateForeground () {
+    foregroundDirty = true;
+    forceForegroundOnSample = true;
+    invalidateBackdrop();
+  }
   private boolean backdropDirty = true;
+  private boolean foregroundDirty = true;
+  private boolean forceForegroundOnSample = true;
   private boolean backdropDrawRequested;
   private boolean geometryDirty = true;
   private boolean released;
@@ -298,6 +316,9 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     observer = host.getViewTreeObserver();
     observer.addOnPreDrawListener(prepareFrame);
     observer.addOnWindowFocusChangeListener(refreshOnWindowFocus);
+    backdropDrawRequested = false;
+    foregroundDirty = true;
+    forceForegroundOnSample = true;
     invalidateBackdrop();
   }
 
@@ -315,8 +336,11 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
 
   public void setEnabled (boolean enabled) {
     this.enabled = enabled;
-    if (enabled) invalidateBackdrop();
-    else backdropDrawRequested = false;
+    if (enabled) {
+      foregroundDirty = true;
+      forceForegroundOnSample = true;
+      invalidateBackdrop();
+    } else backdropDrawRequested = false;
   }
 
   public void freezeForNavigation (boolean frozen) {
@@ -325,7 +349,13 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     // must not replay the list just because another screen starts a transition.
     if (frozen && (host.getWindowToken() == null || (host.isShown() && hasVisibleAlpha()))) prepareBackdrop();
     navigationFrozen = frozen;
-    if (!frozen) invalidateBackdrop();
+    if (!frozen) {
+      // Clear any coalesced pre-draw flag while the host was hidden by the transition.
+      backdropDrawRequested = false;
+      foregroundDirty = true;
+      forceForegroundOnSample = true;
+      invalidateBackdrop();
+    }
   }
 
   public void getNavigationBounds (RectF bounds) {
@@ -464,6 +494,7 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
 
   @Override protected void onBoundsChange (Rect bounds) {
     backdropDirty = true;
+    foregroundDirty = true;
     geometryDirty = true;
     updatePanelGeometry(bounds);
   }
@@ -727,6 +758,7 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   }
 
   private boolean blurCapture (Bitmap bitmap, int width, int height) {
+    boolean pixelsChanged;
     PerformanceTrace.begin("Frogram.glass.filter");
     try {
       int size = width * height;
@@ -734,14 +766,19 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
       if (capturePixels.length < size * 4) capturePixels = new int[size * 4];
       bitmap.getPixels(capturePixels, 0, width * 2, 0, 0, width * 2, height * 2);
       GlassSampling.downsample2x(capturePixels, pixels, width, height);
-      if (!frames.update(pixels, width, height, false)) return false;
-      blurredPixels = frames.pixels();
-      blurredWidth = width;
-      blurredHeight = height;
-      sample.setPixels(blurredPixels, 0, width, 0, 0, width, height);
+      pixelsChanged = frames.update(pixels, width, height, false);
+      if (pixelsChanged) {
+        blurredPixels = frames.pixels();
+        blurredWidth = width;
+        blurredHeight = height;
+        sample.setPixels(blurredPixels, 0, width, 0, 0, width, height);
+      } else if (!foregroundDirty || blurredPixels == null || sample == null) {
+        return false;
+      }
     } finally {
       PerformanceTrace.end();
     }
+    foregroundDirty = false;
     if (adaptiveListener != null) {
       PerformanceTrace.begin("Frogram.glass.foregroundTint");
       try {
@@ -749,8 +786,10 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
       } finally {
         PerformanceTrace.end();
       }
+    } else {
+      forceForegroundOnSample = false;
     }
-    return true;
+    return pixelsChanged;
   }
 
   private static boolean isAncestor (View ancestor, View descendant) {

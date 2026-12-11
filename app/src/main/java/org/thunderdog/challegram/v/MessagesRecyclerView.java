@@ -21,6 +21,7 @@ import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
 
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -91,6 +92,10 @@ public class MessagesRecyclerView extends RecyclerView implements FactorAnimator
       org.thunderdog.challegram.util.GlassRenderState.end();
       capturingGlass = false;
     }
+  }
+
+  public void invalidateBackdropFromChild (@Nullable View changed) {
+    invalidateBackdrop(changed);
   }
 
   private void invalidateBackdrop () {

@@ -412,7 +412,7 @@ public class WallpaperView extends View implements ThemeChangeListener, ChatStyl
   @Override
   protected void onSizeChanged (int w, int h, int oldw, int oldh) {
     super.onSizeChanged(w, h, oldw, oldh);
-    glassCacheDirty = true;
+    invalidateGlass();
   }
 
   @Override

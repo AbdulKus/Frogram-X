@@ -29,6 +29,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.thunderdog.challegram.v.MessagesRecyclerView;
+
 import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.config.Config;
@@ -470,7 +472,13 @@ public class MessageView extends SparseDrawableView implements Destroyable, Draw
   private static final long GLASS_CONTENT_REFRESH_MS = 150L;
   private long lastGlassBitmapTime;
   private final Runnable finishGlassContentRefresh = () -> {
-    if (glassContentInvalidated && isAttachedToWindow()) invalidate();
+    if (glassContentInvalidated && isAttachedToWindow()) {
+      invalidate();
+      ViewParent parent = getParent();
+      if (parent instanceof MessagesRecyclerView) {
+        ((MessagesRecyclerView) parent).invalidateBackdropFromChild(this);
+      }
+    }
   };
 
   @Override

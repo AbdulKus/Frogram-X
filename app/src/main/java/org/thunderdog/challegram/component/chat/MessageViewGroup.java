@@ -24,6 +24,7 @@ import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 
 import androidx.annotation.IntRange;
 import androidx.annotation.NonNull;
@@ -36,6 +37,7 @@ import org.thunderdog.challegram.loader.gif.GifReceiver;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.support.ViewSupport;
 import org.thunderdog.challegram.tool.UI;
+import org.thunderdog.challegram.v.MessagesRecyclerView;
 import org.thunderdog.challegram.widget.AttachDelegate;
 import org.thunderdog.challegram.widget.CircleFrameLayout;
 
@@ -90,7 +92,13 @@ public class MessageViewGroup extends ViewGroup implements Destroyable, AttachDe
   private static final long GLASS_CONTENT_REFRESH_MS = 150L;
   private long lastGlassBitmapTime;
   private final Runnable finishGlassContentRefresh = () -> {
-    if (glassContentInvalidated && isAttachedToWindow()) invalidate();
+    if (glassContentInvalidated && isAttachedToWindow()) {
+      invalidate();
+      ViewParent parent = getParent();
+      if (parent instanceof MessagesRecyclerView) {
+        ((MessagesRecyclerView) parent).invalidateBackdropFromChild(this);
+      }
+    }
   };
 
   public MessageViewGroup (Context context) {

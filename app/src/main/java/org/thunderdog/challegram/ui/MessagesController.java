@@ -678,6 +678,12 @@ public class MessagesController extends ViewController<MessagesController.Argume
     return Math.max(bottom, Math.round(getSearchControlsOffset()));
   }
 
+  private void applyComposerAdaptiveForeground (ChatGlassDrawable drawable) {
+    adaptiveForeground.apply(
+      drawable, inputView, replyBarView, emojiButton, mediaButton, cameraButton, scheduleButton, commandButton,
+      sendAsFileButton, sendButton, recordButton, messageSenderButton);
+  }
+
   private boolean syncFloatingLayout () {
     if (messagesView == null || isInForceTouchMode() || isDestroyed() || !contentView.isShown()) return true;
     if (inPreviewMode && !isGlassPreviewMode()) return true;
@@ -687,9 +693,18 @@ public class MessagesController extends ViewController<MessagesController.Argume
       if (glassControlsColor != icon) {
         glassControlsColor = icon;
         for (ImageView button : new ImageView[] {emojiButton, mediaButton, cameraButton, scheduleButton, commandButton}) {
-          if (button != null) button.setColorFilter(icon);
+          if (button != null) {
+            button.setColorFilter(icon);
+            adaptiveForeground.resetTarget(button);
+          }
         }
-        if (sendAsFileButton != null) sendAsFileButton.onThemeColorsChanged();
+        if (sendAsFileButton != null) {
+          sendAsFileButton.onThemeColorsChanged();
+          adaptiveForeground.resetTarget(sendAsFileButton);
+        }
+        if (inputGlass != null && inputGlass.hasSample()) {
+          applyComposerAdaptiveForeground(inputGlass);
+        }
       }
     }
     int bottom = calculateFloatingBottomInset();
@@ -836,9 +851,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       inputGlass.setRadius(ChatGlassDrawable.composerRadius());
       inputGlass.setMessages(messagesView);
       inputGlass.setVideoLayer(this::drawVideoForGlass);
-      inputGlass.setAdaptiveForegroundListener(drawable -> adaptiveForeground.apply(
-        drawable, inputView, replyBarView, emojiButton, mediaButton, cameraButton, scheduleButton, commandButton,
-        sendAsFileButton, sendButton, recordButton, messageSenderButton));
+      inputGlass.setAdaptiveForegroundListener(this::applyComposerAdaptiveForeground);
     }
     newChatInput = true;
     if (inputView != null) inputView.setFloatingSurface(true);
@@ -11406,6 +11419,10 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   private void displaySendButton () {
     sendButton.setVisibility(View.VISIBLE);
+    if (newChatInput && inputGlass != null && inputGlass.hasSample()) {
+      adaptiveForeground.resetTarget(sendButton);
+      adaptiveForeground.apply(inputGlass, sendButton);
+    }
   }
 
   private void hideSendButton () {
@@ -11416,6 +11433,14 @@ public class MessagesController extends ViewController<MessagesController.Argume
     attachButtons.setVisibility(View.VISIBLE);
     if (canSelectSender()) {
       messageSenderButton.setVisibility(View.VISIBLE);
+    }
+    if (newChatInput && inputGlass != null && inputGlass.hasSample()) {
+      adaptiveForeground.resetTarget(mediaButton);
+      adaptiveForeground.resetTarget(cameraButton);
+      adaptiveForeground.resetTarget(scheduleButton);
+      adaptiveForeground.resetTarget(commandButton);
+      adaptiveForeground.resetTarget(messageSenderButton);
+      adaptiveForeground.apply(inputGlass, attachButtons, messageSenderButton);
     }
   }
 
@@ -11597,6 +11622,10 @@ public class MessagesController extends ViewController<MessagesController.Argume
       sendAsFileButton.setVisibility(View.VISIBLE);
       sendAsFileButton.setOnClickListener(this);
       sendAsFileButton.setClickable(true);
+      if (newChatInput && inputGlass != null && inputGlass.hasSample()) {
+        adaptiveForeground.resetTarget(sendAsFileButton);
+        adaptiveForeground.apply(inputGlass, sendAsFileButton);
+      }
     }
     boolean animate = animated && isFocused();
     boolean needsSync = sendAsFileShown.getValue() != eligible
@@ -14739,8 +14768,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
   public void onThemeColorsChanged (boolean areTemp, ColorState state) {
     super.onThemeColorsChanged(areTemp, state);
     glassControlsColor = 0;
+    adaptiveForeground.resetTargets();
     if (replyBarView != null) replyBarView.setFloatingSurface(newChatInput);
     if (sendAsFileButton != null) sendAsFileButton.onThemeColorsChanged();
+    if (inputGlass != null) inputGlass.invalidateForeground();
+    if (headerGlass != null && useFloatingChatHeader()) headerGlass.invalidateForeground();
     invalidateChatGlass();
     if (headerCell != null) headerCell.setTextColor(Theme.getColor(getHeaderTextColorId()));
     if (headerView != null) headerView.invalidate();

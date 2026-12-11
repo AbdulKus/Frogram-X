@@ -8,6 +8,7 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import androidx.annotation.Nullable;
 import androidx.core.widget.TextViewCompat;
 
 import org.thunderdog.challegram.component.chat.MessageSenderButton;
@@ -66,8 +67,22 @@ public final class GlassAdaptiveForeground {
   private final Rect tempRectC = new Rect();
   private int lastThemeSignature;
 
+  public void resetTargets () {
+    lastFactors.clear();
+    multiFactors.clear();
+  }
+
+  public void resetTarget (@Nullable View view) {
+    if (view == null) return;
+    lastFactors.remove(view);
+    multiFactors.remove(view);
+  }
+
   public void apply (ChatGlassDrawable drawable, View... targets) {
     if (drawable == null || targets == null) return;
+    if (drawable.consumeForegroundReset()) {
+      resetTargets();
+    }
     int sig = Theme.getColor(ColorId.glassText) ^ Theme.getColor(ColorId.glassIcon) ^ Theme.getColor(ColorId.glassTextSecondary);
     boolean themeChanged = lastThemeSignature != sig;
     lastThemeSignature = sig;
@@ -171,6 +186,12 @@ public final class GlassAdaptiveForeground {
 
   private static float sampleFactorForView (ChatGlassDrawable drawable, View view) {
     if (!Theme.isDark()) return 0f;
+    if (view instanceof MessageSenderButton) {
+      View buttonView = ((MessageSenderButton) view).getButtonView();
+      if (buttonView != null && buttonView.getWidth() > 0 && buttonView.getHeight() > 0 && buttonView.getWindowToken() != null) {
+        view = buttonView;
+      }
+    }
     if (view instanceof HeaderButton || view instanceof VoiceVideoButtonView
         || view instanceof SendButton
       || view instanceof MessageSenderButton
@@ -243,6 +264,8 @@ public final class GlassAdaptiveForeground {
       || view instanceof HeaderButton
       || view instanceof CounterHeaderView
       || view instanceof VoiceVideoButtonView
+      || view instanceof SendButton
+      || view instanceof MessageSenderButton
       || view instanceof SendAsFileButton
       || view instanceof CircleButton
       || view instanceof ChatBottomBarView

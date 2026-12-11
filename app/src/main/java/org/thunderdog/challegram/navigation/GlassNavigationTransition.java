@@ -186,6 +186,7 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
     private void refreshBackdrop () {
       glass.refreshNavigationBackdrop();
       if (playerGlass != null && playerAlpha() > 0f) playerGlass.refreshNavigationBackdrop();
+      for (Surface entry : bottomSurfaces) entry.glass.refreshNavigationBackdrop();
     }
 
     private void drawHeaderBacking (Canvas canvas, float bottom) {
