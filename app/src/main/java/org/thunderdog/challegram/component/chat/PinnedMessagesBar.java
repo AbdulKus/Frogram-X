@@ -287,7 +287,7 @@ public class PinnedMessagesBar extends ViewGroup implements Destroyable, Message
       if (child instanceof MessagePreviewView) ((MessagePreviewView) child).setFloatingSurface(enabled);
     }
     showAllButton.setFloatingSurface(enabled);
-    showAllButton.setEndReservedWidth(enabled ? Screen.dp(52f) : Screen.dp(40f));
+    showAllButton.setEndReservedWidth(enabled ? Screen.dp(48f) : Screen.dp(40f));
     if (enabled) {
       setBackground(null);
       recyclerView.setBackground(null);
@@ -437,8 +437,7 @@ public class PinnedMessagesBar extends ViewGroup implements Destroyable, Message
     showAllButton.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(Screen.dp(36f), MeasureSpec.EXACTLY));
 
     int collapseWidth = Screen.dp(floatingSurface ? 44f : 40f);
-    int collapseExpandedHeight = Screen.dp(floatingSurface ? 34f : 36f);
-    collapseButton.measure(MeasureSpec.makeMeasureSpec(collapseWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(MathUtils.fromTo(SettingHolder.measureHeightForType(ListItem.TYPE_MESSAGE_PREVIEW), collapseExpandedHeight, getExpandFactor()), MeasureSpec.EXACTLY));
+    collapseButton.measure(MeasureSpec.makeMeasureSpec(collapseWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(MathUtils.fromTo(SettingHolder.measureHeightForType(ListItem.TYPE_MESSAGE_PREVIEW), Screen.dp(36f), getExpandFactor()), MeasureSpec.EXACTLY));
     if (newHeight != lastKnownViewHeight) {
       lastKnownViewHeight = newHeight;
       onViewportChanged();

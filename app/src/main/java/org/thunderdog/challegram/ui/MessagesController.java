@@ -1561,7 +1561,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     liveLocationView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, liveLocationHeight));
     addThemeInvalidateListener(liveLocationView);
 
-    int actionBarHeight = Screen.dp(useFloatingChatHeader() ? TopBarView.FLOATING_HEIGHT_DP : 36f);
+    int actionBarHeight = Screen.dp(36f);
     actionView = new TopBarView(context);
     actionView.setDismissListener(barView ->
       dismissActionBar()
@@ -1569,7 +1569,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     actionView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, actionBarHeight));
     actionView.addThemeListeners(this);
 
-    int topicBarHeight = Screen.dp(useFloatingChatHeader() ? TopBarView.FLOATING_HEIGHT_DP : 36f);
+    int topicBarHeight = Screen.dp(36f);
     topicView = new TopBarView(context);
     topicView.setDismissListener(barView -> setForumTopic(null));
     topicView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, topicBarHeight));

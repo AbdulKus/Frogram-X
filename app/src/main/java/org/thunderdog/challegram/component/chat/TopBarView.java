@@ -14,9 +14,7 @@ package org.thunderdog.challegram.component.chat;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -49,15 +47,11 @@ import me.vkryl.android.widget.FrameLayoutFix;
 import me.vkryl.core.ColorUtils;
 
 public class TopBarView extends FrameLayoutFix {
-  public static final float FLOATING_HEIGHT_DP = 44f;
-  private static final float FLOATING_TOP_INSET_DP = 6f;
-  private static final float FLOATING_COMPACT_TOP_INSET_DP = 2f;
   private static final float FLOATING_DISMISS_START_DP = 4f;
   private static final float FLOATING_DISMISS_WIDTH_DP = 44f;
-  private static final float FLOATING_CONTENT_START_DP = 52f;
-  private static final float FLOATING_END_DP = 8f;
+  private static final float FLOATING_CONTENT_START_DP = 48f;
+  private static final float FLOATING_END_DP = 14f;
   private static final float FLOATING_GAP_DP = 6f;
-  private static final float FLOATING_DIVIDER_INSET_DP = 16f;
 
   public static final class ActionButton extends NoScrollTextView {
     private final boolean isNegative;
@@ -82,40 +76,35 @@ public class TopBarView extends FrameLayoutFix {
     }
   }
 
-  private static final class PillDrawable extends RippleDrawable {
-    private final GradientDrawable fill;
+  private static final class ActionRippleDrawable extends RippleDrawable {
     private final GradientDrawable mask;
 
-    PillDrawable (int fillColor, int rippleColor) {
-      this(new GradientDrawable(), new GradientDrawable(), fillColor, rippleColor);
+    ActionRippleDrawable (int rippleColor) {
+      this(new GradientDrawable(), rippleColor);
     }
 
-    private PillDrawable (GradientDrawable fill, GradientDrawable mask, int fillColor, int rippleColor) {
-      super(ColorStateList.valueOf(rippleColor), fill, mask);
-      this.fill = fill;
+    private ActionRippleDrawable (GradientDrawable mask, int rippleColor) {
+      super(ColorStateList.valueOf(rippleColor), null, mask);
       this.mask = mask;
-      this.fill.setColor(fillColor);
       this.mask.setColor(Color.WHITE);
     }
 
-    void updateColors (int fillColor, int rippleColor) {
-      fill.setColor(fillColor);
+    void updateColor (int rippleColor) {
       setColor(ColorStateList.valueOf(rippleColor));
     }
 
     @Override
     protected void onBoundsChange (Rect bounds) {
       super.onBoundsChange(bounds);
-      if (fill == null || mask == null) return;
-      float radius = Math.min(bounds.width(), bounds.height()) / 2f;
-      fill.setCornerRadius(radius);
-      mask.setCornerRadius(radius);
+      if (mask == null) return;
+      mask.setCornerRadius(Math.min(bounds.width(), bounds.height()) / 2f);
+      mask.setBounds(bounds);
+      setHotspotBounds(bounds.left, bounds.top, bounds.right, bounds.bottom);
     }
   }
 
   private final ImageView topDismissButton;
   private final LinearLayout actionsList;
-  private final Paint dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
   private boolean canDismiss;
   private boolean floatingSurface;
@@ -174,7 +163,6 @@ public class TopBarView extends FrameLayoutFix {
 
     setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(36f)));
     ViewSupport.setThemedBackground(this, ColorId.filling, null);
-    setWillNotDraw(false);
 
     actionsList = new LinearLayout(context);
     actionsList.setOrientation(LinearLayout.HORIZONTAL);
@@ -265,51 +253,32 @@ public class TopBarView extends FrameLayoutFix {
     return ColorUtils.alphaColor(Theme.isDark() ? .18f : .08f, Theme.getColor(ColorId.glassActive));
   }
 
-  private static int pillFillColor (boolean isNegative) {
+  private static int actionRippleColor (boolean isNegative) {
     int base = Theme.getColor(isNegative ? ColorId.textNegative : ColorId.glassActive);
-    float alpha = Theme.isDark() ? (isNegative ? .14f : .12f) : .10f;
-    return ColorUtils.alphaColor(alpha, base);
-  }
-
-  private static int pillRippleColor (boolean isNegative) {
-    int base = Theme.getColor(isNegative ? ColorId.textNegative : ColorId.glassActive);
-    float alpha = Theme.isDark() ? (isNegative ? .22f : .20f) : .16f;
-    return ColorUtils.alphaColor(alpha, base);
-  }
-
-  private int getTopInset () {
-    if (!floatingSurface) return 0;
-    int height = getMeasuredHeight();
-    if (height <= 0 && getLayoutParams() != null && getLayoutParams().height > 0) {
-      height = getLayoutParams().height;
-    }
-    if (height <= 0) {
-      height = Screen.dp(FLOATING_HEIGHT_DP);
-    }
-    return Screen.dp(height >= Screen.dp(42f) ? FLOATING_TOP_INSET_DP : FLOATING_COMPACT_TOP_INSET_DP);
+    return ColorUtils.alphaColor(Theme.isDark() ? .16f : .10f, base);
   }
 
   private void updateLayoutInsets () {
-    int topInset = getTopInset();
     if (floatingSurface) {
       int dismissStart = Screen.dp(FLOATING_DISMISS_START_DP);
       ViewGroup.MarginLayoutParams dismissParams = (ViewGroup.MarginLayoutParams) topDismissButton.getLayoutParams();
-      boolean dismissChanged = dismissParams.width != Screen.dp(FLOATING_DISMISS_WIDTH_DP) || dismissParams.topMargin != topInset
+      boolean dismissChanged = dismissParams.width != Screen.dp(FLOATING_DISMISS_WIDTH_DP) || dismissParams.topMargin != 0
         || dismissParams.leftMargin != (Lang.rtl() ? 0 : dismissStart) || dismissParams.rightMargin != (Lang.rtl() ? dismissStart : 0);
       if (dismissChanged) {
         dismissParams.width = Screen.dp(FLOATING_DISMISS_WIDTH_DP);
         dismissParams.height = ViewGroup.LayoutParams.MATCH_PARENT;
-        Views.setMargins(dismissParams, Lang.rtl() ? 0 : dismissStart, topInset, Lang.rtl() ? dismissStart : 0, 0);
+        Views.setMargins(dismissParams, Lang.rtl() ? 0 : dismissStart, 0, Lang.rtl() ? dismissStart : 0, 0);
         topDismissButton.setLayoutParams(dismissParams);
       }
 
+      boolean singleWithDismiss = canDismiss && currentItems != null && currentItems.length == 1 && endReservedWidth == 0;
       int start = canDismiss ? Screen.dp(FLOATING_CONTENT_START_DP) : Screen.dp(FLOATING_END_DP);
-      int end = Math.max(Screen.dp(FLOATING_END_DP), endReservedWidth);
+      int end = endReservedWidth > 0 ? endReservedWidth : (singleWithDismiss ? Screen.dp(FLOATING_CONTENT_START_DP) : Screen.dp(FLOATING_END_DP));
       ViewGroup.MarginLayoutParams listParams = (ViewGroup.MarginLayoutParams) actionsList.getLayoutParams();
       int left = Lang.rtl() ? end : start;
       int right = Lang.rtl() ? start : end;
-      if (listParams.topMargin != topInset || listParams.leftMargin != left || listParams.rightMargin != right) {
-        Views.setMargins(listParams, left, topInset, right, 0);
+      if (listParams.topMargin != 0 || listParams.leftMargin != left || listParams.rightMargin != right) {
+        Views.setMargins(listParams, left, 0, right, 0);
         actionsList.setLayoutParams(listParams);
       }
     } else {
@@ -345,8 +314,8 @@ public class TopBarView extends FrameLayoutFix {
         if (child instanceof ActionButton) {
           ActionButton button = (ActionButton) child;
           button.setTextColor(Theme.getColor(button.isNegative ? ColorId.textNegative : ColorId.glassActive));
-          if (button.getBackground() instanceof PillDrawable) {
-            ((PillDrawable) button.getBackground()).updateColors(pillFillColor(button.isNegative), pillRippleColor(button.isNegative));
+          if (button.getBackground() instanceof ActionRippleDrawable) {
+            ((ActionRippleDrawable) button.getBackground()).updateColor(actionRippleColor(button.isNegative));
           }
         }
       }
@@ -359,14 +328,6 @@ public class TopBarView extends FrameLayoutFix {
   }
 
   @Override
-  protected void onSizeChanged (int w, int h, int oldw, int oldh) {
-    super.onSizeChanged(w, h, oldw, oldh);
-    if (h != oldh) {
-      updateLayoutInsets();
-    }
-  }
-
-  @Override
   public void invalidate () {
     int sig = computeThemeSignature();
     if (lastThemeSignature != sig) {
@@ -374,20 +335,6 @@ public class TopBarView extends FrameLayoutFix {
       applyThemeColors();
     }
     super.invalidate();
-  }
-
-  @Override
-  protected void onDraw (Canvas c) {
-    super.onDraw(c);
-    if (floatingSurface) {
-      int inset = Screen.dp(FLOATING_DIVIDER_INSET_DP);
-      int width = getWidth();
-      if (width > inset * 2) {
-        int thickness = Math.max(1, Screen.dp(.75f));
-        dividerPaint.setColor(ColorUtils.alphaColor(Theme.isDark() ? .10f : .09f, Theme.getColor(ColorId.glassText)));
-        c.drawRect(inset, 0, width - inset, thickness, dividerPaint);
-      }
-    }
   }
 
   public void setCanDismiss (boolean canDismiss) {
@@ -415,7 +362,7 @@ public class TopBarView extends FrameLayoutFix {
     boolean canDismiss = false;
     if (floatingSurface) {
       int gap = Screen.dp(FLOATING_GAP_DP);
-      int padding = Screen.dp(items.length >= 3 ? 8f : 12f);
+      int padding = Screen.dp(items.length >= 2 ? 6f : 10f);
       for (int i = 0; i < items.length; i++) {
         Item item = items[i];
         if (!item.noDismiss) {
@@ -425,7 +372,7 @@ public class TopBarView extends FrameLayoutFix {
         ActionButton button = new ActionButton(getContext(), item.isNegative);
         button.setId(item.id);
         button.setTypeface(Fonts.getRobotoMedium());
-        button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, items.length >= 2 ? 14f : 15f);
         button.setGravity(Gravity.CENTER);
         button.setTextColor(Theme.getColor(textColorId));
         button.setPadding(padding, 0, padding, 0);
@@ -434,12 +381,12 @@ public class TopBarView extends FrameLayoutFix {
         }
         button.setEllipsize(TextUtils.TruncateAt.END);
         button.setSingleLine(true);
-        button.setBackground(new PillDrawable(pillFillColor(item.isNegative), pillRippleColor(item.isNegative)));
+        button.setBackground(new ActionRippleDrawable(actionRippleColor(item.isNegative)));
         button.setOnClickListener(item.onClickListener);
         CharSequence text = item.text != null ? item.text : Lang.getString(item.stringRes);
-        Views.setMediumText(button, text);
+        Views.setMediumText(button, item.noUppercase ? text : text.toString().toUpperCase());
         Views.setClickable(button);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         if (i > 0) {
           if (Lang.rtl()) {
             params.rightMargin = gap;
