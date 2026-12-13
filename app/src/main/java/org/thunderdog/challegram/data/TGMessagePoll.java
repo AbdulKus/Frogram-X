@@ -32,6 +32,11 @@ import org.thunderdog.challegram.component.chat.MessagesManager;
 import org.thunderdog.challegram.config.Config;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.loader.AvatarReceiver;
+import org.thunderdog.challegram.loader.ImageFile;
+import org.thunderdog.challegram.loader.ImageReceiver;
+import org.thunderdog.challegram.mediaview.MediaViewController;
+import org.thunderdog.challegram.mediaview.data.MediaItem;
+import org.thunderdog.challegram.mediaview.data.MediaStack;
 import org.thunderdog.challegram.loader.ComplexReceiver;
 import org.thunderdog.challegram.loader.Receiver;
 import org.thunderdog.challegram.navigation.TooltipOverlayView;
@@ -207,6 +212,24 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
     private float selectionFactor;
     private SimplestCheckBox checkBox;
     private TdApi.FormattedText textSource;
+    private TdApi.Photo photo;
+    private ImageFile preview;
+
+    int photoInset () {
+      return preview == null ? 0 : Screen.dp(44f);
+    }
+
+    void setMedia (Tdlib tdlib, TdApi.PollMedia media) {
+      photo = media instanceof TdApi.PollMediaPhoto ? ((TdApi.PollMediaPhoto) media).photo : null;
+      TdApi.PhotoSize small = photo == null || MediaItem.isInvalid(photo) ? null : Td.findSmallest(photo);
+      if (small == null) {
+        preview = null;
+      } else if (preview == null || preview.getFile().id != small.photo.id) {
+        preview = new ImageFile(tdlib, small.photo);
+        preview.setSize(Screen.dp(36f));
+        preview.setScaleType(ImageFile.CENTER_CROP);
+      }
+    }
     @Nullable
     private TextWrapper text;
     private ProgressComponent progress;
@@ -407,6 +430,7 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
     prepareOptions(options, order);
     int optionId = 0;
     for (TdApi.PollOption option : options) {
+      this.options[optionId].setMedia(tdlib, option.media);
       TdApi.FormattedText optionToSet = (translatedTexts != null ? Td.trim(translatedTexts[optionId + 1]) : option.text);
       if (optionToSet == null) {
         optionToSet = Td.emptyFormattedText();
@@ -481,7 +505,7 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
     int optionWidth = maxWidth - Screen.dp(34f);
     for (OptionEntry option : this.options) {
       if (option.text != null) {
-        option.text.prepare(optionWidth);
+        option.text.prepare(Math.max(1, optionWidth - option.photoInset()));
       }
     }
   }
@@ -507,6 +531,9 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
 
   @Override
   public boolean filterKey (int receiverType, Receiver receiver, long key) {
+    if (receiverType == ComplexReceiver.ReceiverType.IMAGE) {
+      return options != null && key >= 0 && key < options.length && options[(int) key].preview != null;
+    }
     if (recentVoters != null) {
       for (ListAnimator.Entry<SenderEntry> recentVoter : recentVoters) {
         if (Td.getSenderId(recentVoter.item.senderId) == key) {
@@ -519,7 +546,8 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
 
   @Override
   public boolean needComplexReceiver () {
-    return !getPoll().isAnonymous;
+    // Options can be added after the message view has been bound.
+    return true;
   }
 
   @Override
@@ -529,6 +557,11 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
         long senderId = Td.getSenderId(entry.item.senderId);
         AvatarReceiver receiver = complexReceiver.getAvatarReceiver(senderId);
         receiver.requestMessageSender(tdlib, entry.item.senderId, AvatarReceiver.Options.NONE);
+      }
+    }
+    if (options != null) {
+      for (int i = 0; i < options.length; i++) {
+        if (options[i].preview != null) complexReceiver.getImageReceiver(i).requestFile(options[i].preview);
       }
     }
     complexReceiver.clearReceivers(this);
@@ -543,6 +576,23 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
     // Second, draw status
     startY += Screen.dp(18f);
 
+    int rowY = startY;
+    for (int i = 0; i < options.length; i++) {
+      int id = findOptionId(i, displayOrder);
+      OptionEntry option = options[id];
+      int height = getOptionHeight(option.text);
+      if (option.preview != null) {
+        int size = Screen.dp(36f);
+        int right = startX + maxWidth;
+        int top = rowY + (height - size) / 2;
+        ImageReceiver image = receiver.getImageReceiver(id);
+        image.setRadius(Screen.dp(6f));
+        image.setBounds(right - size, top, right, top + size);
+        if (image.needPlaceholder()) image.drawPlaceholder(c);
+        image.draw(c);
+      }
+      rowY += height;
+    }
     startY -= Screen.dp(10f);
 
     if (recentVoters != null) {
@@ -738,7 +788,7 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
 
       int optionTextY = startY + Math.max(Screen.dp(8f), Screen.dp(46f) / 2 - (option.text != null ? option.text.getLineHeight() / 2 : 0));
       if (option.text != null) {
-        option.text.draw(c, startX + Screen.dp(34f), startX + maxWidth, 0, optionTextY, null, alpha, view.getTextMediaReceiver());
+        option.text.draw(c, startX + Screen.dp(34f), startX + maxWidth - option.photoInset(), 0, optionTextY, null, alpha, view.getTextMediaReceiver());
       }
 
       float progress = getResultProgress(optionId);
@@ -787,7 +837,7 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
 
       int lineY = startY + optionHeight - Screen.separatorSize() - Screen.dp(2.5f);
       int fromX = startX + Screen.dp(34f);
-      int toX = startX + maxWidth;
+      int toX = startX + maxWidth - option.photoInset();
       if (visibility > 0f) {
         c.drawLine(fromX, lineY, fromX + (float) (toX - fromX) * getResultRatio(optionId), lineY, Paints.getProgressPaint(ColorUtils.alphaColor(visibility, lineColor),
                 Screen.dp(3f)));
@@ -1110,7 +1160,7 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
       resetPollAnimation(false);
       this.state = new PollState(tdlib, updatedPoll, needShowResults(updatedPoll));
       setRecentVoters(updatedPoll.recentVoterIds, false);
-      if (recentVoters != null) {
+      if (!changed && recentVoters != null) {
         invalidateContentReceiver();
       }
       setButton(false);
@@ -1120,6 +1170,7 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
         setOptions(updatedPoll.options, updatedPoll.optionOrder);
         prepareProgress(updatedPoll.options, updatedPoll.optionOrder);
         rebuildAndUpdateContent();
+        invalidateContentReceiver();
       } else {
         invalidate();
       }
@@ -1452,6 +1503,33 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
     return (!isEventLog() && clickHelper.onTouchEvent(view, e)) || res;
   }
 
+  private boolean clickPhoto;
+
+  private void openPhoto (int selected) {
+    ArrayList<MediaItem> items = new ArrayList<>();
+    int index = -1;
+    for (int i = 0; i < options.length; i++) {
+      int id = findOptionId(i, displayOrder);
+      OptionEntry option = options[id];
+      if (option.preview == null) continue;
+      if (id == selected) index = items.size();
+      MediaItem item = new MediaItem(context(), tdlib, option.photo, option.textSource);
+      // A single-size photo has no separate preview while the full image opens.
+      if (item.getPreviewImageFile() == null) {
+        ImageFile preview = new ImageFile(tdlib, option.preview.getFile());
+        preview.setScaleType(ImageFile.FIT_CENTER);
+        preview.setSize(Screen.dp(240f));
+        preview.setNoBlur();
+        item.setPreviewImageFile(preview);
+      }
+      items.add(item);
+    }
+    if (index < 0) return;
+    MediaStack stack = new MediaStack(context(), tdlib);
+    stack.set(index, items);
+    MediaViewController.openWithStack(controller(), stack, null, null, items.size() > 1);
+  }
+
   private int clickOptionId = HIGHLIGHT_NONE;
 
   @Override
@@ -1462,6 +1540,7 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
 
   @Override
   public boolean needClickAt (View view, final float originalX, final float originalY) {
+    clickPhoto = false;
     final float x = originalX - getContentX();
     final float y = originalY - getContentY();
     final int maxWidth = getContentMaxWidth();
@@ -1492,6 +1571,7 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
 
       int optionHeight = getOptionHeight(option.text);
       if (y >= startY && y < startY + optionHeight) {
+        clickPhoto = option.preview != null && x >= maxWidth - option.photoInset();
         clickOptionId = optionId;
         return true;
       }
@@ -1553,7 +1633,9 @@ public class TGMessagePoll extends TGMessage implements ClickHelper.Delegate, Co
   @Override
   public void onClickAt (View view, float x, float y) {
     if (clickOptionId != HIGHLIGHT_NONE) {
-      if (clickOptionId == HIGHLIGHT_EXPLANATION) {
+      if (clickPhoto) {
+        openPhoto(clickOptionId);
+      } else if (clickOptionId == HIGHLIGHT_EXPLANATION) {
         showExplanation(view);
       } else if (clickOptionId == HIGHLIGHT_BUTTON) {
         if (button.singleton() != null) {

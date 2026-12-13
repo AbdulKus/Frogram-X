@@ -288,6 +288,14 @@ This is the reference for new and existing floating UI. Shared implementation:
 - Update notices use a rounded card above the system navigation inset, with a
   version line and a compact action. The update dialog keeps a scrollable
   changelog and separate progress and actions, using shared semantic colours.
+  Both surfaces use the same accent icon in a softly tinted circle. Separate
+  release notes from the title with a single rule.
+- Confirmation sheets keep the title and options on one continuous card fill
+  with a thin separator. Light-theme floating group calls use the header
+  accent over a 12% tint of the same colour.
+- Poll options with photos reserve 44dp at the right edge for a 36dp square
+  preview with 6dp corners. The preview opens the photo stack in display
+  order. Tapping the rest of the option keeps the normal voting behaviour.
 
 - Floating chat date labels gain a soft shade on light wallpaper or chat
   backgrounds. Introduce it as the label detaches from its row and fade it

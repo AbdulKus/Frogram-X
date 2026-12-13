@@ -35,6 +35,7 @@ import org.thunderdog.challegram.util.AppUpdater;
 import org.thunderdog.challegram.util.GitHubRelease;
 import org.thunderdog.challegram.widget.GlassMenuStyle;
 import org.thunderdog.challegram.widget.SettingsCardSurface;
+import org.thunderdog.challegram.widget.UpdateIconView;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -68,17 +69,26 @@ public final class AppUpdateDialog implements AppUpdater.Listener {
     content.setPadding(Screen.dp(20), Screen.dp(18), Screen.dp(20), Screen.dp(10));
     content.setBackground(SettingsCardSurface.newCardDrawable());
 
-    TextView title = label(Lang.getString(R.string.FrogramUpdateAvailable), 21, ColorId.glassText, true);
-    content.addView(title);
-    TextView version = label("Frogram X · " + release.versionName, 14, ColorId.glassActive, true);
-    addRow(content, version, 4);
+    LinearLayout header = new LinearLayout(activity);
+    header.setGravity(Gravity.CENTER_VERTICAL);
+    header.addView(new UpdateIconView(activity), new LinearLayout.LayoutParams(Screen.dp(48), Screen.dp(48)));
+    LinearLayout labels = new LinearLayout(activity);
+    labels.setOrientation(LinearLayout.VERTICAL);
+    LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+    labelParams.setMarginStart(Screen.dp(12));
+    header.addView(labels, labelParams);
+    addRow(content, header, 0);
+    TextView title = label(Lang.getString(R.string.FrogramUpdateAvailable), 19, ColorId.glassText, true);
+    labels.addView(title);
+    TextView version = label("Frogram X · " + release.versionName, 14, UpdateIconView.actionColorId(), true);
+    addRow(labels, version, 2);
 
     TextView notes = label(release.notes.trim().isEmpty() ? Lang.getString(R.string.FrogramNoReleaseNotes) : renderMarkdown(release.notes),
       15, ColorId.glassText, false);
-    notes.setLinkTextColor(Theme.getColor(ColorId.glassActive));
+    notes.setLinkTextColor(Theme.getColor(UpdateIconView.actionColorId()));
     notes.setLineSpacing(Screen.dp(3), 1);
     notes.setMovementMethod(LinkMovementMethod.getInstance());
-    notes.setPadding(Screen.dp(12), Screen.dp(10), Screen.dp(12), Screen.dp(10));
+    notes.setPadding(0, Screen.dp(10), 0, Screen.dp(8));
     ScrollView scroll = new ScrollView(activity) {
       @Override protected void onMeasure (int widthSpec, int heightSpec) {
         int screenHeight = activity.getResources().getDisplayMetrics().heightPixels;
@@ -87,15 +97,19 @@ public final class AppUpdateDialog implements AppUpdater.Listener {
         super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
       }
     };
-    scroll.setBackground(SettingsCardSurface.newCardDrawable(null, 16f));
+    View separator = new View(activity);
+    separator.setBackgroundColor(Theme.getColor(ColorId.separator));
+    LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.separatorSize());
+    line.topMargin = Screen.dp(16);
+    content.addView(separator, line);
     scroll.setVerticalScrollBarEnabled(false);
     scroll.addView(notes, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-    addRow(content, scroll, 14);
+    addRow(content, scroll, 2);
 
     progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
     progress.setMax(1000);
     if (Build.VERSION.SDK_INT >= 21) {
-      ColorStateList accent = ColorStateList.valueOf(Theme.getColor(ColorId.glassActive));
+      ColorStateList accent = ColorStateList.valueOf(Theme.getColor(UpdateIconView.actionColorId()));
       progress.setProgressTintList(accent);
       progress.setIndeterminateTintList(accent);
     }
@@ -103,6 +117,7 @@ public final class AppUpdateDialog implements AppUpdater.Listener {
     progressParams.topMargin = Screen.dp(14);
     content.addView(progress, progressParams);
     status = label("", 13, ColorId.glassTextSecondary, false);
+    status.setGravity(Gravity.CENTER);
     status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     addRow(content, status, 10);
 
@@ -112,7 +127,7 @@ public final class AppUpdateDialog implements AppUpdater.Listener {
     });
     addRow(content, primary, 12);
     LinearLayout actions = new LinearLayout(activity);
-    actions.setGravity(Gravity.END);
+    actions.setGravity(Gravity.CENTER_HORIZONTAL);
     actions.addView(action(R.string.FrogramUpdateLater, false, () -> {
       updater.postponeUpdate();
       dismiss();
@@ -147,9 +162,9 @@ public final class AppUpdateDialog implements AppUpdater.Listener {
   }
 
   private TextView action (int textId, boolean prominent, Runnable callback) {
-    TextView view = label(Lang.getString(textId), 14, ColorId.glassActive, true);
+    TextView view = label(Lang.getString(textId), 14, UpdateIconView.actionColorId(), true);
     view.setGravity(Gravity.CENTER);
-    view.setMinHeight(Screen.dp(44));
+    view.setMinHeight(Screen.dp(48));
     view.setPadding(Screen.dp(14), Screen.dp(5), Screen.dp(14), Screen.dp(5));
     view.setBackground(GlassMenuStyle.rowBackground(prominent));
     view.setOnClickListener(v -> callback.run());

@@ -2280,6 +2280,14 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
     };
     settings.adapter = new SettingsAdapter(b.tdlibDelegate != null ? b.tdlibDelegate : this, onClickListener, this) {
       @Override
+      public SettingHolder onCreateViewHolder (@NonNull ViewGroup parent, int viewType) {
+        SettingHolder holder = super.onCreateViewHolder(parent, viewType);
+        // The confirmation sheet already paints a continuous surface and a separator.
+        if (viewType == ListItem.TYPE_INFO) holder.itemView.setBackground(null);
+        return holder;
+      }
+
+      @Override
       protected void setValuedSetting (ListItem item, SettingView view, boolean isUpdate) {
         switch (item.getViewType()) {
           case ListItem.TYPE_CHECKBOX_OPTION_DOUBLE_LINE: {
@@ -3689,6 +3697,16 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
     onFocusStateChanged();
     notifyFocusChanged(true);
     context.addKeyEventListener(this);
+    if (tdlib != null && tdlib.isUnauthorized() &&
+        (!context.hasTdlib() || context.currentTdlib() != tdlib)) {
+      context.setScreenTdlib(tdlib);
+    }
+  }
+
+  private void releaseScreenTdlib () {
+    if (tdlib != null && context.screenTdlib() == tdlib) {
+      context.setScreenTdlib(null);
+    }
   }
 
   protected final void trackUserActivity () {
@@ -3712,6 +3730,7 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
     onFocusStateChanged();
     notifyFocusChanged(false);
     context.removeKeyEventListener(this);
+    releaseScreenTdlib();
   }
 
   @CallSuper
@@ -3838,6 +3857,8 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
       if (contentView != null && tdlib != null) {
         tdlib.decrementUiReferenceCount();
       }
+      // A focused login screen can destroy the previous step from onFocus.
+      if (isFocused()) releaseScreenTdlib();
       unsubscribeFromControllerUpdates();
       if (glassPageHeader != null) { glassPageHeader.release(); glassPageHeader = null; }
       View view = getCustomHeaderCell();

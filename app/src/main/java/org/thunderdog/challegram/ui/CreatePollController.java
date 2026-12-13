@@ -15,12 +15,17 @@
 package org.thunderdog.challegram.ui;
 
 import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Rect;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -29,20 +34,26 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.R;
+import org.thunderdog.challegram.U;
 import org.thunderdog.challegram.component.attach.CustomItemAnimator;
 import org.thunderdog.challegram.component.base.SettingView;
 import org.thunderdog.challegram.component.chat.MessagesManager;
+import org.thunderdog.challegram.core.Background;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.emoji.Emoji;
+import org.thunderdog.challegram.filegen.PhotoGenerationInfo;
+import org.thunderdog.challegram.navigation.ActivityResultHandler;
 import org.thunderdog.challegram.navigation.NavigationController;
 import org.thunderdog.challegram.navigation.NavigationStack;
 import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.telegram.TdlibUi;
 import org.thunderdog.challegram.theme.ColorId;
+import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.Keyboard;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.Strings;
+import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.tool.Views;
 import org.thunderdog.challegram.util.CharacterStyleFilter;
 import org.thunderdog.challegram.util.HapticMenuHelper;
@@ -51,7 +62,9 @@ import org.thunderdog.challegram.widget.CheckBoxView;
 import org.thunderdog.challegram.widget.FillingDecoration;
 import org.thunderdog.challegram.widget.MaterialEditTextGroup;
 
+import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -65,10 +78,11 @@ import me.vkryl.android.text.RestrictFilter;
 import me.vkryl.core.StringUtils;
 import me.vkryl.core.collection.IntList;
 import me.vkryl.core.lambda.RunnableData;
+
 import tgx.td.Td;
 import tgx.td.TdConstants;
 
-public class CreatePollController extends RecyclerViewController<CreatePollController.Args> implements View.OnClickListener, SettingsAdapter.TextChangeListener {
+public class CreatePollController extends RecyclerViewController<CreatePollController.Args> implements ActivityResultHandler, View.OnClickListener, SettingsAdapter.TextChangeListener {
   public static class Args {
     public final long chatId;
     public final TdApi.MessageTopic messageTopicId;
@@ -117,6 +131,129 @@ public class CreatePollController extends RecyclerViewController<CreatePollContr
     return true;
   }
 
+  private static final int PICK_OPTION_PHOTO = 0x5172;
+  private static final class OptionPhoto {
+    final TdApi.InputPollMediaPhoto media;
+    final Bitmap thumbnail;
+
+    OptionPhoto (android.net.Uri uri) throws java.io.IOException {
+      String path = uri.toString();
+      BitmapFactory.Options opts = new BitmapFactory.Options();
+      opts.inJustDecodeBounds = true;
+      try (InputStream stream = UI.getAppContext().getContentResolver().openInputStream(uri)) {
+        BitmapFactory.decodeStream(stream, null, opts);
+      }
+      int width = opts.outWidth, height = opts.outHeight;
+      if (width <= 0 || height <= 0) throw new java.io.IOException();
+      int rotation = U.getRotation(path);
+      boolean swap = rotation % 180 != 0;
+      float scale = Math.min(1f, (float) PhotoGenerationInfo.SIZE_LIMIT / Math.max(width, height));
+      media = new TdApi.InputPollMediaPhoto(new TdApi.InputPhoto(PhotoGenerationInfo.newFile(path, rotation),
+        null, null, null, Math.max(1, Math.round((swap ? height : width) * scale)), Math.max(1, Math.round((swap ? width : height) * scale))));
+      opts.inJustDecodeBounds = false;
+      opts.inSampleSize = 1;
+      while (Math.max(width, height) / opts.inSampleSize > 256) opts.inSampleSize *= 2;
+      try (InputStream stream = UI.getAppContext().getContentResolver().openInputStream(uri)) {
+        Bitmap image = BitmapFactory.decodeStream(stream, null, opts);
+        if (image == null) throw new java.io.IOException();
+        android.graphics.Matrix matrix = new android.graphics.Matrix();
+        matrix.setRotate(rotation);
+        thumbnail = Bitmap.createBitmap(image, 0, 0, image.getWidth(), image.getHeight(), matrix, true);
+      }
+    }
+  }
+
+  private final IdentityHashMap<ListItem, OptionPhoto> photos = new IdentityHashMap<>();
+  private ListItem pickingPhoto;
+
+  private void bindPhoto (ViewGroup parent, ListItem item) {
+    ImageView button;
+    if (parent.getChildCount() == 1) {
+      FrameLayout.LayoutParams text = (FrameLayout.LayoutParams) parent.getChildAt(0).getLayoutParams();
+      text.setMarginStart(Screen.dp(16));
+      text.setMarginEnd(Screen.dp(60));
+      button = new ImageView(context());
+      button.setOutlineProvider(new android.view.ViewOutlineProvider() {
+        @Override public void getOutline (View view, android.graphics.Outline outline) {
+          int inset = Screen.dp(6);
+          outline.setRoundRect(inset, inset, view.getWidth() - inset, view.getHeight() - inset, Screen.dp(6));
+        }
+      });
+      FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Screen.dp(48), Screen.dp(48),
+        android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+      lp.setMarginEnd(Screen.dp(8));
+      parent.addView(button, lp);
+      button.setBackground(new android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(Theme.getColor(ColorId.glassActive) & 0xffffff | 0x24000000), null,
+        new android.graphics.drawable.ShapeDrawable(new android.graphics.drawable.shapes.OvalShape())));
+    } else {
+      button = (ImageView) parent.getChildAt(1);
+    }
+    OptionPhoto photo = photos.get(item);
+    button.setClipToOutline(photo != null);
+    button.setContentDescription(Lang.getString(photo == null ? R.string.Photo : R.string.DeletePhoto));
+    int pad = Screen.dp(photo == null ? 12 : 6);
+    button.setPadding(pad, pad, pad, pad);
+    if (photo == null) {
+      button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      button.setImageResource(R.drawable.baseline_add_a_photo_56);
+      button.setColorFilter(Theme.getColor(ColorId.glassActive));
+    } else {
+      button.clearColorFilter();
+      button.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      button.setCropToPadding(true);
+      button.setImageBitmap(photo.thumbnail);
+    }
+    button.setOnClickListener(v -> {
+      if (pickingPhoto != null || getDoneButton().isInProgress()) return;
+      if (photos.remove(item) != null) {
+        bindPhoto(parent, item);
+        checkSend();
+        return;
+      }
+      Intent intent = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+      try {
+        pickingPhoto = item;
+        context().startActivityForResult(intent, PICK_OPTION_PHOTO);
+      } catch (android.content.ActivityNotFoundException e) {
+        pickingPhoto = null;
+        UI.showToast(R.string.Error, android.widget.Toast.LENGTH_SHORT);
+      }
+    });
+  }
+
+  @Override
+  public void onActivityResult (int requestCode, int resultCode, Intent data) {
+    if (requestCode != PICK_OPTION_PHOTO || pickingPhoto == null) return;
+    ListItem item = pickingPhoto;
+    if (resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null ||
+        !"content".equals(data.getData().getScheme())) {
+      pickingPhoto = null;
+      return;
+    }
+    android.net.Uri uri = data.getData();
+    checkSend();
+    Background.instance().post(() -> {
+      OptionPhoto result;
+      try {
+        result = new OptionPhoto(uri);
+      } catch (Exception e) {
+        result = null;
+      }
+      OptionPhoto photo = result;
+      runOnUiThreadOptional(() -> {
+        pickingPhoto = null;
+        if (photo == null) {
+          UI.showToast(R.string.Error, android.widget.Toast.LENGTH_SHORT);
+        } else if (options.contains(item)) {
+          photos.put(item, photo);
+          adapter.updateValuedSetting(item);
+        }
+        checkSend();
+      });
+    });
+  }
+
   private SettingsAdapter adapter;
   private FillingDecoration decoration;
   private ListItem addItem, itemsListHint;
@@ -155,6 +292,7 @@ public class CreatePollController extends RecyclerViewController<CreatePollContr
           editText.getEditText().setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_NEXT);
           editText.setNeedNextButton(v -> true);
         } else if (itemId == R.id.option) {
+          bindPhoto(parent, item);
           editText.setCheckboxVisible(isQuiz,  !isMultiAnswers(),false);
           editText.setCheckboxSelected(correctOptionItems.contains(item), false);
           editText.getEditText().setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -659,6 +797,7 @@ public class CreatePollController extends RecyclerViewController<CreatePollContr
     if (i == -1)
       return;
     setCorrectOptionEnabled(option, false);
+    photos.remove(option);
     options.remove(i);
     boolean hideKeyboard = true;
     if (!options.isEmpty()) {
@@ -717,6 +856,7 @@ public class CreatePollController extends RecyclerViewController<CreatePollContr
   }
 
   private boolean canSendPoll () {
+    if (pickingPhoto != null) return false;
     if (isQuiz && correctOptionItems.isEmpty())
       return false;
     CharSequence title = StringUtils.trim(questionItem.getCharSequenceValue());
@@ -731,6 +871,7 @@ public class CreatePollController extends RecyclerViewController<CreatePollContr
     int correctOptionCount = 0;
     for (ListItem optionItem : options) {
       CharSequence option = StringUtils.trim(optionItem.getCharSequenceValue());
+      if (StringUtils.isEmpty(option) && photos.containsKey(optionItem)) return false;
       if (!StringUtils.isEmpty(option)) {
         if (correctOptionItems.contains(optionItem))
           correctOptionCount++;
@@ -746,6 +887,7 @@ public class CreatePollController extends RecyclerViewController<CreatePollContr
   }
 
   private boolean hasUnsavedPoll () {
+    if (!photos.isEmpty()) return true;
     CharSequence title = StringUtils.trim(questionItem.getCharSequenceValue());
     if (!StringUtils.isEmpty(title))
       return true;
@@ -810,7 +952,7 @@ public class CreatePollController extends RecyclerViewController<CreatePollContr
   }
 
   private void send (TdApi.MessageSendOptions sendOptions, boolean disableMarkdown) {
-    if (getDoneButton().isInProgress())
+    if (pickingPhoto != null || getDoneButton().isInProgress())
       return;
     TdApi.FormattedText question = TD.toFormattedText(StringUtils.trim(questionItem.getCharSequenceValue()), false);
     if (Td.isEmpty(question) || Td.codePointCount(question) > TdConstants.MAX_POLL_QUESTION_LENGTH) {
@@ -822,8 +964,13 @@ public class CreatePollController extends RecyclerViewController<CreatePollContr
     List<TdApi.InputPollOption> options = new ArrayList<>(tdlib.options().pollAnswerCountMax);
     for (ListItem optionItem : this.options) {
       CharSequence cs = StringUtils.trim(optionItem.getCharSequenceValue());
-      if (StringUtils.isEmpty(cs))
+      if (StringUtils.isEmpty(cs)) {
+        if (photos.containsKey(optionItem)) {
+          requestFocus(optionItem);
+          return;
+        }
         continue;
+      }
       TdApi.FormattedText option = TD.toFormattedText(cs, false);
       if (Td.isEmpty(option))
         continue;
@@ -838,7 +985,8 @@ public class CreatePollController extends RecyclerViewController<CreatePollContr
         int correctOptionId = options.size();
         correctOptionIds.append(correctOptionId);
       }
-      options.add(new TdApi.InputPollOption(option, null));
+      OptionPhoto photo = photos.get(optionItem);
+      options.add(new TdApi.InputPollOption(option, photo == null ? null : photo.media));
     }
     if (options.size() < 2)
       return;

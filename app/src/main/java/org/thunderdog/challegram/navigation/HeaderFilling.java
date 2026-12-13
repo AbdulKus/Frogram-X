@@ -1250,8 +1250,12 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
     else if (navigationController != null) GroupVoiceDialog.openCurrent(navigationController.getCurrentStackItem());
   }
 
+  private final TextColorSet callAccentColors = () -> Theme.getColor(ColorId.glassActive);
+
   private void drawOngoingCall (Canvas c, int playerTop, float rectWidth, int playerBottom) {
-    final int backgroundColor = ColorUtils.fromToArgb(Theme.getColor(ColorId.headerBarCallMuted), ColorUtils.fromToArgb(Theme.getColor(ColorId.headerBarCallActive), Theme.getColor(ColorId.headerBarCallIncoming), callIncomingFactor), (1f - callMuteFactor) * callActiveFactor);
+    boolean accentCall = drawingFloatingPlayer && !Theme.isDark() && GroupVoiceSession.current() != null;
+    final int backgroundColor = accentCall ? Theme.getColor(ColorId.glassActive) :
+      ColorUtils.fromToArgb(Theme.getColor(ColorId.headerBarCallMuted), ColorUtils.fromToArgb(Theme.getColor(ColorId.headerBarCallActive), Theme.getColor(ColorId.headerBarCallIncoming), callIncomingFactor), (1f - callMuteFactor) * callActiveFactor);
     if (!drawingFloatingPlayer && restoreRect && restorePixels > 0) {
       c.drawRect(rectWidth, playerTop, width, playerBottom, Paints.fillingPaint(backgroundColor));
     }
@@ -1259,17 +1263,18 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
     final int playerFillingColor = ColorUtils.alphaColor(barAlpha, backgroundColor);
     final int sideInset = floatingSideInset();
 
-    final int callFillColor = drawingFloatingPlayer ? ColorUtils.alphaColor(.78f * barAlpha, backgroundColor) : playerFillingColor;
+    final int callFillColor = accentCall ? ColorUtils.alphaColor(.12f, backgroundColor) : drawingFloatingPlayer ? ColorUtils.alphaColor(.78f * barAlpha, backgroundColor) : playerFillingColor;
     c.drawRect(0, playerTop, rectWidth, playerBottom, Paints.fillingPaint(callFillColor));
 
-    Paint iconPaint = Paints.whitePorterDuffPaint();
+    int ink = accentCall ? backgroundColor : 0xffffffff;
+    Paint iconPaint = accentCall ? Paints.getPorterDuffPaint(ink) : Paints.whitePorterDuffPaint();
 
     // Mute button
     iconPaint.setAlpha((int) (255f * barAlpha * callActiveFactor * (1f - callIncomingFactor)));
     int cx = width - Screen.dp(12f) - sideInset - micIcon.getMinimumWidth();
     int cy = playerTop + Screen.dp(6f);
     Drawables.draw(c, micIcon, cx, cy, iconPaint);
-    DrawAlgorithms.drawCross(c, cx + micIcon.getMinimumWidth() / 2, cy + micIcon.getMinimumHeight() / 2, callMuteFactor, ColorUtils.color(iconPaint.getAlpha(), 0xffffff), playerFillingColor);
+    DrawAlgorithms.drawCross(c, cx + micIcon.getMinimumWidth() / 2, cy + micIcon.getMinimumHeight() / 2, callMuteFactor, ColorUtils.color(iconPaint.getAlpha(), ink & 0xffffff), accentCall ? Theme.fillingColor() : playerFillingColor);
 
     // Call button
     iconPaint.setAlpha((int) (255f * barAlpha));
@@ -1283,7 +1288,7 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
     }
     Drawables.draw(c, hangIcon, cx, cy, iconPaint);
     if (callActiveFactor != 1f) {
-      DrawAlgorithms.drawCross(c, cx + hangIcon.getMinimumWidth() / 2, cy + hangIcon.getMinimumHeight() / 2 - Screen.dp(2f), 1f - callActiveFactor, ColorUtils.color((int) (255f * barAlpha), 0xffffff), backgroundColor);
+      DrawAlgorithms.drawCross(c, cx + hangIcon.getMinimumWidth() / 2, cy + hangIcon.getMinimumHeight() / 2 - Screen.dp(2f), 1f - callActiveFactor, ColorUtils.color((int) (255f * barAlpha), ink & 0xffffff), accentCall ? Theme.fillingColor() : backgroundColor);
     }
     if (callRotationFactor != 0f) {
       c.restore();
@@ -1291,7 +1296,7 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
     iconPaint.setAlpha(0xff);
 
     float textAlpha = ((float) 0xe0 / (float) 0xff) * (callFlashFactor <= .5f ? 1f - (callFlashFactor / .5f) : (callFlashFactor - .5f) / .5f);
-    drawOngoingText(c, playerTop, rectWidth, playerBottom, textLeft + sideInset, TextColorSets.WHITE, 1f, textAlpha);
+    drawOngoingText(c, playerTop, rectWidth, playerBottom, textLeft + sideInset, accentCall ? callAccentColors : TextColorSets.WHITE, 1f, textAlpha);
   }
 
   // Show/hide ongoing bar

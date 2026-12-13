@@ -56,26 +56,24 @@ public class SnackBar extends FrameLayout {
     setLayoutDirection(Lang.rtl() ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
     LinearLayout row = new LinearLayout(context);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setPadding(Screen.dp(10), Screen.dp(6), Screen.dp(6), Screen.dp(6));
-    row.setBackground(SettingsCardSurface.newCardDrawable(null, 22f));
+    row.setPadding(Screen.dp(12), Screen.dp(8), Screen.dp(8), Screen.dp(8));
+    row.setBackground(SettingsCardSurface.newCardDrawable(null, GlassStyle.RADIUS_DP));
     LayoutParams card = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
     card.leftMargin = card.rightMargin = Screen.dp(GlassStyle.SIDE_DP);
     card.bottomMargin = Screen.dp(GlassStyle.FLOATING_MENU_BOTTOM_DP);
     addView(row, card);
 
-    iconView = new ImageView(context);
-    iconView.setImageResource(R.drawable.baseline_system_update_24);
-    iconView.setScaleType(ImageView.ScaleType.CENTER);
-    row.addView(iconView, new LinearLayout.LayoutParams(Screen.dp(32), Screen.dp(40)));
+    iconView = new UpdateIconView(context);
+    row.addView(iconView, new LinearLayout.LayoutParams(Screen.dp(40), Screen.dp(40)));
 
     LinearLayout labels = new LinearLayout(context);
     labels.setOrientation(LinearLayout.VERTICAL);
-    labels.setPadding(Screen.dp(6), 0, Screen.dp(6), 0);
+    labels.setPadding(Screen.dp(10), 0, Screen.dp(8), 0);
     row.addView(labels, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
     textView = new TextView(context);
     textView.setTextColor(Theme.getColor(ColorId.glassText));
     textView.setTypeface(Fonts.getRobotoMedium());
-    textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+    textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
     labels.addView(textView);
     versionView = new TextView(context);
     versionView.setTextColor(Theme.getColor(ColorId.glassTextSecondary));
@@ -84,15 +82,14 @@ public class SnackBar extends FrameLayout {
 
     actionView = new TextView(context);
     actionView.setPadding(Screen.dp(12), Screen.dp(8), Screen.dp(12), Screen.dp(8));
-    actionView.setMinHeight(Screen.dp(44));
+    actionView.setMinHeight(Screen.dp(48));
     actionView.setMaxWidth(Screen.dp(144));
     actionView.setGravity(Gravity.CENTER);
-    actionView.setTextColor(Theme.getColor(ColorId.glassActive));
+    actionView.setTextColor(Theme.getColor(UpdateIconView.actionColorId()));
     actionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
     actionView.setBackground(GlassMenuStyle.rowBackground(true));
     Views.setClickable(actionView);
     row.addView(actionView, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-    iconView.setColorFilter(Theme.getColor(ColorId.glassActive));
 
     isShowing = new BoolAnimator(0, new FactorAnimator.Target() {
       @Override
@@ -153,10 +150,10 @@ public class SnackBar extends FrameLayout {
 
   public SnackBar addThemeListeners (@Nullable ViewController<?> themeProvider) {
     if (themeProvider != null) {
-      themeProvider.addThemeTextColorListener(actionView, ColorId.glassActive);
+      themeProvider.addThemeTextColorListener(actionView, UpdateIconView.actionColorId());
       themeProvider.addThemeTextColorListener(textView, ColorId.glassText);
       themeProvider.addThemeTextColorListener(versionView, ColorId.glassTextSecondary);
-      themeProvider.addThemeFilterListener(iconView, ColorId.glassActive);
+      themeProvider.addThemeInvalidateListener(iconView);
       themeProvider.addThemeInvalidateListener(this);
     }
     return this;
