@@ -16,7 +16,6 @@ package org.thunderdog.challegram.widget;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
@@ -120,6 +119,9 @@ public class SendButton extends View implements FactorAnimator.Target, TooltipOv
     setInInlineProgress(inInlineProgress);
   }
 
+  // Slow mode draws two different tints in the same frame.
+  private final Paint sendPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+  private final Paint pendingPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
   private float adaptiveInkFactor;
 
   public void setAdaptiveInkFactor (float factor) {
@@ -145,16 +147,15 @@ public class SendButton extends View implements FactorAnimator.Target, TooltipOv
 
     if (sendScale > 0f) {
       if (editFactor != 1f) {
-        final Paint paint = Paints.getPorterDuffPaint(adaptiveInk(Theme.chatSendButtonColor()));
-        final Paint paintBg = Paints.getPorterDuffPaint(adaptiveInk(Theme.iconLightColor()));
-        final int sourceAlpha = Color.alpha(Theme.chatSendButtonColor());
+        final int sendColor = adaptiveInk(Theme.chatSendButtonColor());
+        final float opacity = (1f - editFactor) * sendScale;
+        sendPaint.setColorFilter(Paints.getColorFilter(sendColor));
+        sendPaint.setAlpha(Math.round(255f * opacity));
         final boolean saved = editFactor != 0f || sendScale != 1f;
         if (saved) {
           c.save();
-          final float scale = Config.DEFAULT_ICON_SWITCH_SCALE + (1f - Config.DEFAULT_ICON_SWITCH_SCALE) * (1f - editFactor) * sendScale;
+          final float scale = Config.DEFAULT_ICON_SWITCH_SCALE + (1f - Config.DEFAULT_ICON_SWITCH_SCALE) * opacity;
           c.scale(scale, scale, cx, cy);
-          paint.setAlpha((int) ((float) sourceAlpha * (1f - editFactor) * sendScale));
-          paintBg.setAlpha((int) ((float) sourceAlpha * (1f - editFactor) * sendScale));
         }
         boolean rtl = Lang.rtl();
         if (rtl) {
@@ -171,21 +172,21 @@ public class SendButton extends View implements FactorAnimator.Target, TooltipOv
           slowModeCounterController.getSlowModeDelayProgress() : 1f;
 
         if (slowModeDelayProgress == 1f) {
-          Drawables.draw(c, sendIcon, iconX, iconY, paint);
+          Drawables.draw(c, sendIcon, iconX, iconY, sendPaint);
         } else {
           int s = Views.save(c);
           c.clipRect(iconW * slowModeDelayProgress + iconX, 0, getMeasuredWidth(), getMeasuredHeight());
-          Drawables.draw(c, sendIconBg, iconX, iconY, paintBg);
+          pendingPaint.setColorFilter(Paints.getColorFilter(adaptiveInk(Theme.iconLightColor())));
+          pendingPaint.setAlpha(sendPaint.getAlpha());
+          Drawables.draw(c, sendIconBg, iconX, iconY, pendingPaint);
           Views.restore(c, s);
           s = Views.save(c);
           c.clipRect(0, 0, iconW * slowModeDelayProgress + iconX, getMeasuredHeight());
-          Drawables.draw(c, sendIconBg, iconX, iconY, paint);
+          Drawables.draw(c, sendIconBg, iconX, iconY, sendPaint);
           Views.restore(c, s);
         }
 
         if (saved) {
-          paint.setAlpha(sourceAlpha);
-          paintBg.setAlpha(sourceAlpha);
           c.restore();
         } else if (rtl) {
           c.restore();

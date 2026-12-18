@@ -287,8 +287,7 @@ public final class GlassAdaptiveForeground {
       int base = btn.getBaseColor(Theme.getColor(ColorId.glassIcon));
       btn.setAdaptiveColor(factor > 0f ? ColorUtils.fromToArgb(base, BRIGHT_INK, factor) : 0);
     } else if (view instanceof VoiceVideoButtonView) {
-      int base = Theme.getColor(ColorId.glassIcon);
-      ((VoiceVideoButtonView) view).setAdaptiveColor(factor > 0f ? ColorUtils.fromToArgb(base, BRIGHT_INK, factor) : 0);
+      ((VoiceVideoButtonView) view).setAdaptiveInkFactor(factor);
     } else if (view instanceof CounterHeaderView) {
       ((CounterHeaderView) view).setAdaptiveInkFactor(factor);
     } else if (view instanceof SendButton) {

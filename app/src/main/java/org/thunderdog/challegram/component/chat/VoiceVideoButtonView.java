@@ -26,6 +26,7 @@ import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.config.Config;
 import org.thunderdog.challegram.navigation.TooltipOverlayView;
 import org.thunderdog.challegram.theme.ColorId;
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Paints;
@@ -112,22 +113,23 @@ public class VoiceVideoButtonView extends View implements FactorAnimator.Target,
   }
 
   private boolean glassMode;
-  private int adaptiveColor;
+  private float adaptiveInkFactor;
   public void setGlassMode (boolean enabled) { glassMode = enabled; invalidate(); }
-  public void setAdaptiveColor (int color) {
-    if (adaptiveColor != color) {
-      adaptiveColor = color;
+  public void setAdaptiveInkFactor (float factor) {
+    if (adaptiveInkFactor != factor) {
+      adaptiveInkFactor = factor;
       invalidate();
     }
   }
   private Paint paint;
 
   private Paint getIconPaint () {
-    int color = adaptiveColor != 0 && glassMode
-      ? adaptiveColor
-      : Theme.getColor(glassMode ? org.thunderdog.challegram.ui.MessagesController.getGlassIconColorId() : ColorId.circleButtonRegularIcon);
-    if (paint == null || paint.getColor() != color)
-      paint = Paints.createPorterDuffPaint(paint, color);
+    int color = Theme.getColor(glassMode ? ColorId.glassIcon : ColorId.circleButtonRegularIcon);
+    if (glassMode && Theme.isDark()) {
+      color = GlassAdaptiveForeground.tint(color, GlassAdaptiveForeground.BRIGHT_INK, adaptiveInkFactor);
+    }
+    if (paint == null) paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    paint.setColorFilter(Paints.getColorFilter(color));
     return paint;
   }
 
