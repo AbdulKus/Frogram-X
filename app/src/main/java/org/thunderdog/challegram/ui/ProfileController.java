@@ -1152,7 +1152,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
   private static boolean isProfileCardRow (int type) {
     return type == ListItem.TYPE_SETTING || type == ListItem.TYPE_VALUED_SETTING ||
       type == ListItem.TYPE_INFO_SETTING || type == ListItem.TYPE_INFO_MULTILINE ||
-      type == ListItem.TYPE_VALUED_SETTING_RED_STUPID;
+      type == ListItem.TYPE_VALUED_SETTING_RED_STUPID || type == ListItem.TYPE_PERSONAL_CHANNEL;
   }
 
   private static boolean isProfileCardPart (int type) {
@@ -2712,6 +2712,14 @@ public class ProfileController extends ViewController<ProfileController.Args> im
 
     items.add(new ListItem(ListItem.TYPE_EMPTY_OFFSET));
 
+    boolean isMe = tdlib.isSelfUserId(user.id);
+    long personalChatId = userFull != null ? userFull.personalChatId : 0;
+    if (personalChatId != 0 || isMe) {
+      items.add(newPersonalChannelItem(personalChatId));
+      items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
+      items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
+    }
+
     int addedCount = 0;
     if (Settings.instance().showPeerIds()) {
       items.add(newPeerIdItem());
@@ -2764,7 +2772,6 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     }
 
     this.baseHeaderItemCount = addedCount;
-    boolean isMe = tdlib.isSelfUserId(user.id);
 
     if (addedCount != 0) {
       items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
@@ -2788,7 +2795,45 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     setDescription();
   }
 
+  private ListItem newPersonalChannelItem (long chatId) {
+    if (chatId != 0) {
+      return new ListItem(ListItem.TYPE_PERSONAL_CHANNEL, R.id.btn_personalChannel).setLongId(chatId);
+    }
+    return new ListItem(ListItem.TYPE_SETTING, R.id.btn_personalChannel, R.drawable.baseline_bullhorn_24, R.string.FrogramPersonalChannel);
+  }
+
+  private int baseHeaderStartIndex () {
+    int index = baseAdapter.indexOfViewById(R.id.btn_personalChannel);
+    return index != -1 ? index + 3 : 1;
+  }
+
+  private void checkPersonalChannel () {
+    if (isEditing() || !isUserMode() || user == null) return;
+    boolean isMe = tdlib.isSelfUserId(user.id);
+    long personalChatId = userFull != null ? userFull.personalChatId : 0;
+    boolean needItem = personalChatId != 0 || isMe;
+    int existingIndex = baseAdapter.indexOfViewById(R.id.btn_personalChannel);
+    if (needItem) {
+      ListItem next = newPersonalChannelItem(personalChatId);
+      if (existingIndex == -1) {
+        baseAdapter.getItems().add(1, next);
+        baseAdapter.getItems().add(2, new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
+        baseAdapter.getItems().add(3, new ListItem(ListItem.TYPE_SHADOW_TOP));
+        baseAdapter.notifyItemRangeInserted(1, 3);
+        onItemsHeightProbablyChanged();
+      } else {
+        baseAdapter.getItems().set(existingIndex, next);
+        baseAdapter.notifyItemChanged(existingIndex);
+      }
+    } else if (existingIndex != -1) {
+      baseAdapter.getItems().subList(existingIndex, Math.min(baseAdapter.getItemCount(), existingIndex + 3)).clear();
+      baseAdapter.notifyItemRangeRemoved(existingIndex, 3);
+      onItemsHeightProbablyChanged();
+    }
+  }
+
   private void addFullCells (TdApi.UserFullInfo userFull) {
+    checkPersonalChannel();
     checkBirthdate();
     checkDescription();
     checkGroupsInCommon();
@@ -2895,18 +2940,19 @@ public class ProfileController extends ViewController<ProfileController.Args> im
   }
 
   private void addTopItem (ListItem item, int index) {
+    int start = baseHeaderStartIndex();
     index = Math.min(baseHeaderItemCount, index);
     if (baseHeaderItemCount == 0) {
-      baseAdapter.getItems().add(1, item);
-      baseAdapter.getItems().add(2, new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
-      baseAdapter.getItems().add(3, new ListItem(ListItem.TYPE_SHADOW_TOP));
-      baseAdapter.notifyItemRangeInserted(1, 3);
+      baseAdapter.getItems().add(start, item);
+      baseAdapter.getItems().add(start + 1, new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
+      baseAdapter.getItems().add(start + 2, new ListItem(ListItem.TYPE_SHADOW_TOP));
+      baseAdapter.notifyItemRangeInserted(start, 3);
     } else if (index == 0) {
-      baseAdapter.getItems().add(1, item);
-      baseAdapter.getItems().add(2, new ListItem(item.getViewType() == ListItem.TYPE_RADIO_SETTING ? ListItem.TYPE_SEPARATOR_FULL : ListItem.TYPE_SEPARATOR));
-      baseAdapter.notifyItemRangeInserted(1, 2);
+      baseAdapter.getItems().add(start, item);
+      baseAdapter.getItems().add(start + 1, new ListItem(item.getViewType() == ListItem.TYPE_RADIO_SETTING ? ListItem.TYPE_SEPARATOR_FULL : ListItem.TYPE_SEPARATOR));
+      baseAdapter.notifyItemRangeInserted(start, 2);
     } else {
-      int targetIndex = 1 + Math.max(0, index * 2 - 1);
+      int targetIndex = start + Math.max(0, index * 2 - 1);
       baseAdapter.getItems().add(targetIndex, new ListItem(item.getViewType() == ListItem.TYPE_RADIO_SETTING ? ListItem.TYPE_SEPARATOR_FULL : ListItem.TYPE_SEPARATOR));
       baseAdapter.getItems().add(targetIndex + 1, item);
       baseAdapter.notifyItemRangeInserted(targetIndex, 2);
@@ -2919,13 +2965,14 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     if (index == -1) {
       return;
     }
+    int start = baseHeaderStartIndex();
     baseHeaderItemCount--;
     ListItem removedItem = baseAdapter.getItems().remove(index); // item itself
     if (baseHeaderItemCount == 0) {
       baseAdapter.getItems().remove(index); // shadow bottom
       baseAdapter.getItems().remove(index); // shadow top
       baseAdapter.notifyItemRangeRemoved(index, 3);
-    } else if (index == 1) {
+    } else if (index == start) {
       baseAdapter.getItems().remove(index); // bottom separator
       baseAdapter.notifyItemRangeRemoved(index, 2);
     } else {
@@ -5020,6 +5067,16 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       tdlib.ui().handleProfileClick(this, v, v.getId(), user, false);
     } else if (viewId == R.id.btn_useExplicitDice) {
       Settings.instance().setNewSetting(((ListItem) v.getTag()).getLongId(), baseAdapter.toggleView(v));
+    } else if (viewId == R.id.btn_personalChannel) {
+      long currentId = userFull != null ? userFull.personalChatId : 0;
+      if (user != null && tdlib.isSelfUserId(user.id)) {
+        PersonalChannelPicker.show(this, currentId, newChatId -> {
+          if (userFull != null) userFull.personalChatId = newChatId;
+          checkPersonalChannel();
+        });
+      } else if (currentId != 0) {
+        tdlib.ui().openChat(this, currentId, null);
+      }
     } else if (viewId == R.id.btn_peer_id) {
       showOptions(Long.toString(getPeerId()), new int[]{R.id.btn_peer_id_copy}, new String[]{Lang.getString(R.string.Copy)}, null, new int[]{R.drawable.baseline_content_copy_24});
     } else if (viewId == R.id.btn_username) {

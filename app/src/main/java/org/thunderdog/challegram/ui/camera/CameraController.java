@@ -19,6 +19,7 @@ import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -76,6 +77,7 @@ import org.thunderdog.challegram.widget.NoScrollTextView;
 import org.thunderdog.challegram.widget.ShadowView;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import me.vkryl.android.AnimatorUtils;
 import me.vkryl.android.animator.FactorAnimator;
@@ -183,6 +185,7 @@ public class CameraController extends ViewController<Void> implements CameraDele
 
   private CameraRootLayout rootLayout;
   private CameraLayout contentView;
+  private CameraFocusView focusView;
   private CameraOverlayView cameraOverlayView;
   private CameraFadeView fadeView;
   private TextView errorView;
@@ -190,6 +193,7 @@ public class CameraController extends ViewController<Void> implements CameraDele
 
   private CameraBlurView blurView;
   private CameraButton button;
+  private CameraZoomBar zoomBar;
   private CameraControlButton switchCameraButton, flashButton;
   private FrameLayoutFix switchCameraButtonParent;
   private TextView durationView;
@@ -210,6 +214,53 @@ public class CameraController extends ViewController<Void> implements CameraDele
     cameraOverlayView.setFlashListener(this);
     cameraOverlayView.setGridVisible(cameraMode == MODE_MAIN && Settings.instance().getNewSetting(Settings.SETTING_FLAG_CAMERA_SHOW_GRID), false);
     cameraOverlayView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+    focusView = new CameraFocusView(context, new CameraFocusView.Callback() {
+      @Override public boolean canInteract () {
+        return cameraMode == MODE_MAIN && !isUiBlocked && !isSwitchingCamera && manager != null && manager.isCameraActive() && (zoomBar == null || !zoomBar.isExpanded());
+      }
+      @Override public void onFocusRequested (float x, float y, int width, int height) {
+        if (zoomBar != null) zoomBar.collapseImmediately();
+        if (manager != null) manager.focusAt(x, y, width, height);
+      }
+      @Override public int getExposureMin () {
+        return manager != null ? manager.getExposureMin() : 0;
+      }
+      @Override public int getExposureMax () {
+        return manager != null ? manager.getExposureMax() : 0;
+      }
+      @Override public int getExposureIndex () {
+        return manager != null ? manager.getExposureIndex() : 0;
+      }
+      @Override public void onExposureChanged (int index) {
+        if (manager != null) manager.setExposureIndex(index);
+      }
+      @Override public float getEffectiveMinZoom () {
+        return manager != null ? manager.getEffectiveMinZoom() : 1f;
+      }
+      @Override public float getEffectiveMaxZoom () {
+        return manager != null ? manager.getEffectiveMaxZoom() : 1f;
+      }
+      @Override public float getCurrentZoom () {
+        return manager != null ? manager.getCurrentZoom() : 1f;
+      }
+      @Override public void onPinchZoom (float zoom) {
+        if (manager != null) manager.requestLensZoom(zoom);
+      }
+    });
+    focusView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+    zoomBar = new CameraZoomBar(context, new CameraZoomBar.Callback() {
+      @Override public void onLensSelected (CameraLens lens) {
+        if (focusView != null) focusView.clear();
+        if (manager != null) manager.selectLens(lens);
+      }
+      @Override public void onZoomScrubbed (float zoom) {
+        if (manager != null) manager.requestLensZoom(zoom);
+      }
+    });
+    zoomBar.setLayoutParams(FrameLayoutFix.newParams(Screen.dp(300f), Screen.dp(92f)));
+    zoomBar.setVisibility(View.GONE);
 
     fadeView = new CameraFadeView(context);
 
@@ -248,6 +299,7 @@ public class CameraController extends ViewController<Void> implements CameraDele
     rootLayout.addView(switchCameraButtonParent);
     rootLayout.addView(flashButton);
     rootLayout.addView(blurView);
+    rootLayout.addView(zoomBar);
     rootLayout.addView(button);
     rootLayout.addView(durationView);
 
@@ -265,6 +317,7 @@ public class CameraController extends ViewController<Void> implements CameraDele
 
     contentView.addView(manager.getView());
     switchCameraButton.setCameraIconRes(manager.preferFrontFacingCamera());
+    contentView.addView(focusView);
     contentView.addView(cameraOverlayView);
     
     updateQrButtonHide();
@@ -314,7 +367,7 @@ public class CameraController extends ViewController<Void> implements CameraDele
       } else {
         manager = new CameraManagerX(context, this);
       }
-      contentView.addView(manager.getView(), contentView.getChildCount() - 1);
+      contentView.addView(manager.getView(), 0);
     }
   }
 
@@ -426,6 +479,12 @@ public class CameraController extends ViewController<Void> implements CameraDele
     flashButton.setScaleY(scale);
     flashButton.setAlpha(controlsFactor);
 
+    if (zoomBar != null) {
+      zoomBar.setScaleX(.9f + .1f * controlsFactor);
+      zoomBar.setScaleY(.9f + .1f * controlsFactor);
+      zoomBar.setAlpha(controlsFactor);
+    }
+
     float durationFactor = factor * videoFactor;
 
     scale = .7f + .3f * durationFactor;
@@ -509,6 +568,7 @@ public class CameraController extends ViewController<Void> implements CameraDele
 
     setLayoutParams(durationView, topGravity, topGravityCentered, Screen.dp(18f), 0);
     setLayoutParams(button, bottomGravity, bottomGravityCentered, Screen.dp(40f), 0);
+    setLayoutParams(zoomBar, bottomGravity, bottomGravityCentered, Screen.dp(116f), 0);
     setLayoutParams(blurView, bottomGravity, bottomGravityCentered, Screen.dp(18f), 0);
     setLayoutParams(switchCameraButtonParent, bottomGravity, bottomGravityCentered, Screen.dp(40f), 0);
     setLayoutParams(flashButton, bottomGravity, bottomGravityCentered, Screen.dp(40f), 0);
@@ -578,7 +638,13 @@ public class CameraController extends ViewController<Void> implements CameraDele
       return;
     }
 
-    context().tooltipManager().builder(button).controller(this).show(tdlib, hint).hideDelayed();
+    context().tooltipManager().builder(button).controller(this).locate(this::locateButtonTooltip).show(tdlib, hint).hideDelayed();
+  }
+
+  private void locateButtonTooltip (View targetView, Rect outRect) {
+    if (zoomBar != null && zoomBar.getVisibility() == View.VISIBLE) {
+      outRect.top -= Screen.dp(48f);
+    }
   }
 
   private int availableCameraCount = -1;
@@ -647,6 +713,7 @@ public class CameraController extends ViewController<Void> implements CameraDele
     }
 
     hasRenderedFrame = false;
+    if (focusView != null) focusView.clear();
     cameraOverlayView.setOverlayVisible(true, !isPaused(), after);
 
     if (isInQrScanMode()) {
@@ -691,6 +758,29 @@ public class CameraController extends ViewController<Void> implements CameraDele
       return;
     }
     button.setActualZoom(zoom);
+    if (zoomBar != null && cameraMode == MODE_MAIN) {
+      zoomBar.setZoom(zoom, manager.getActiveCameraId());
+    }
+  }
+
+  @Override
+  public void onLensesChanged (List<CameraLens> lenses, float currentZoom, @Nullable String activeCameraId) {
+    if (!UI.inUiThread()) {
+      handler.post(() -> onLensesChanged(lenses, currentZoom, activeCameraId));
+      return;
+    }
+    if (zoomBar != null) {
+      int prevVisibility = zoomBar.getVisibility();
+      if (cameraMode == MODE_MAIN && !isInQrScanMode()) {
+        zoomBar.setLenses(lenses, currentZoom, activeCameraId, manager.getEffectiveMinZoom(), manager.getEffectiveMaxZoom());
+      } else {
+        zoomBar.collapseImmediately();
+        zoomBar.setVisibility(View.GONE);
+      }
+      if (zoomBar.getVisibility() != prevVisibility) {
+        context().tooltipManager().reposition();
+      }
+    }
   }
 
   private boolean isSwitchingCamera;
@@ -712,6 +802,8 @@ public class CameraController extends ViewController<Void> implements CameraDele
     isSwitchingCamera = !completed;
 
     if (!completed) {
+      if (focusView != null) focusView.clear();
+      if (zoomBar != null) zoomBar.collapseImmediately();
       switchCameraButton.spinAround(isForward, toFrontFace);
       if (readyListener != null) {
         readyListener.onCameraSwitched(isForward, toFrontFace);
@@ -759,12 +851,27 @@ public class CameraController extends ViewController<Void> implements CameraDele
       switchCameraButton.setVisibility(View.GONE);
       flashButton.setVisibility(View.GONE);
       blurView.setVisibility(View.GONE);
+      if (zoomBar != null) {
+        zoomBar.collapseImmediately();
+        zoomBar.setVisibility(View.GONE);
+      }
+      if (focusView != null) {
+        focusView.clear();
+        focusView.setVisibility(View.GONE);
+      }
       rootLayout.setQrMode(true, qrModeDebug);
       rootLayout.setQrModeSubtitle(qrSubtitleRes);
     } else {
       switchCameraButton.setVisibility(View.VISIBLE);
       flashButton.setVisibility(View.VISIBLE);
       blurView.setVisibility(View.VISIBLE);
+      if (focusView != null) {
+        focusView.setVisibility(cameraMode == MODE_MAIN ? View.VISIBLE : View.GONE);
+      }
+      if (zoomBar != null && cameraMode != MODE_MAIN) {
+        zoomBar.collapseImmediately();
+        zoomBar.setVisibility(View.GONE);
+      }
       rootLayout.setQrMode(false, qrModeDebug);
     }
   }
@@ -874,6 +981,11 @@ public class CameraController extends ViewController<Void> implements CameraDele
 
     displayFatalErrorMessage(null);
     resetControls();
+    if (focusView != null) focusView.clear();
+    if (zoomBar != null) {
+      zoomBar.collapseImmediately();
+      zoomBar.setVisibility(View.GONE);
+    }
     cameraOverlayView.resetOverlayState();
 
     if (inEarlyInitialization) {
@@ -895,7 +1007,7 @@ public class CameraController extends ViewController<Void> implements CameraDele
     }
     if (cameraMode == MODE_MAIN && Settings.instance().needTutorial(Settings.TUTORIAL_HOLD_VIDEO)) {
       Settings.instance().markTutorialAsShown(Settings.TUTORIAL_HOLD_VIDEO);
-      context().tooltipManager().builder(button).controller(this).show(tdlib, R.string.CameraButtonHint).hideDelayed();
+      context().tooltipManager().builder(button).controller(this).locate(this::locateButtonTooltip).show(tdlib, R.string.CameraButtonHint).hideDelayed();
     }
 
     if (inEarlyInitialization) {
@@ -1194,6 +1306,7 @@ public class CameraController extends ViewController<Void> implements CameraDele
     float rotation = getTransformedRotation();
     rootLayout.setComponentRotation(rotation);
     button.setComponentRotation(rotation);
+    if (zoomBar != null) zoomBar.setComponentRotation(rotation);
     switchCameraButtonParent.setRotation(rotation);
     flashButton.setComponentRotation(rotation);
     durationView.setRotation(rotation);

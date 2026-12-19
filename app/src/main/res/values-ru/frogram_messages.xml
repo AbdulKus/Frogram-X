@@ -74,4 +74,9 @@
   <string name="FrogramSendAsFileHint">Текст будет отправлен файлом</string>
   <string name="FrogramSendAsFileFailed">Не удалось создать текстовый файл</string>
   <string name="FrogramIntroSubtitle">Быстрый и чистый клиент Telegram</string>
+  <string name="FrogramPersonalChannel">Мой канал</string>
+  <string name="FrogramPersonalChannelOpen">Открыть канал</string>
+  <string name="FrogramPersonalChannelRemove">Убрать канал</string>
+  <string name="FrogramPersonalChannelEmpty">Подходящих каналов не найдено. Создайте публичный канал, чтобы закрепить его в профиле.</string>
+  <string name="FrogramPersonalChannelFailed">Не удалось обновить закреплённый канал.</string>
 </resources>

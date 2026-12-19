@@ -15,22 +15,35 @@ package org.thunderdog.challegram.ui.camera.x;
 import android.annotation.TargetApi;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.os.Build;
 import android.os.SystemClock;
+import android.util.Range;
 import android.util.Rational;
+import android.util.SizeF;
 import android.view.TextureView;
 import android.view.View;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.camera.camera2.Camera2Config;
-import androidx.camera.core.AspectRatio;
+import androidx.camera.camera2.interop.Camera2CameraInfo;
 import androidx.camera.core.Camera;
+import androidx.camera.core.CameraFilter;
+import androidx.camera.core.CameraInfo;
 import androidx.camera.core.CameraInfoUnavailableException;
 import androidx.camera.core.CameraSelector;
+import androidx.camera.core.CameraXConfig;
+import androidx.camera.core.ExposureState;
+import androidx.camera.core.FocusMeteringAction;
 import androidx.camera.core.ImageAnalysis;
 import androidx.camera.core.ImageCapture;
 import androidx.camera.core.ImageCaptureException;
+import androidx.camera.core.MeteringPoint;
 import androidx.camera.core.Preview;
+import androidx.camera.core.UseCaseGroup;
+import androidx.camera.core.ViewPort;
 import androidx.camera.core.ZoomState;
 import androidx.camera.core.impl.UseCaseConfigFactory;
 import androidx.camera.core.resolutionselector.AspectRatioStrategy;
@@ -47,6 +60,7 @@ import androidx.camera.video.VideoRecordEvent;
 import androidx.camera.view.PreviewView;
 import androidx.core.content.ContextCompat;
 import androidx.lifecycle.LifecycleOwner;
+import androidx.lifecycle.Observer;
 
 import com.google.common.util.concurrent.ListenableFuture;
 
@@ -55,17 +69,24 @@ import org.thunderdog.challegram.U;
 import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.ui.camera.CameraDelegate;
 import org.thunderdog.challegram.ui.camera.CameraFeatures;
-import org.thunderdog.challegram.ui.camera.CameraManager;
+import org.thunderdog.challegram.ui.camera.CameraLens;
 import org.thunderdog.challegram.ui.camera.CameraQrBridge;
 import org.thunderdog.challegram.unsorted.Settings;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import me.vkryl.core.MathUtils;
+
 @TargetApi(Build.VERSION_CODES.LOLLIPOP)
-public class CameraManagerX extends CameraManager<PreviewView> {
+public class CameraManagerX extends org.thunderdog.challegram.ui.camera.CameraManager<PreviewView> {
   public CameraManagerX (Context context, CameraDelegate delegate) {
     super(context, delegate);
   }
@@ -73,14 +94,23 @@ public class CameraManagerX extends CameraManager<PreviewView> {
   @Override
   protected PreviewView onCreateView () {
     PreviewView view = new PreviewView(context);
-    view.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
-      prepareBitmaps(v.getMeasuredWidth(), v.getMeasuredHeight())
-    );
+    view.setScaleType(PreviewView.ScaleType.FILL_CENTER);
     view.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
+    view.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+      int w = right - left, h = bottom - top;
+      prepareBitmaps(v.getMeasuredWidth(), v.getMeasuredHeight());
+      if (isOpen && !isPaused && cameraProvider != null && w > 0 && h > 0) {
+        float ratio = (float) Math.max(w, h) / (float) Math.min(w, h);
+        if (lastBoundViewRatio == 0f || Math.abs(ratio - lastBoundViewRatio) > .04f) {
+          bindPreview();
+        }
+      }
+    });
     return view;
   }
 
   private boolean isOpen;
+  private boolean isPaused;
   private ProcessCameraProvider cameraProvider;
   private ImageCapture imageCapture;
   private VideoCapture<Recorder> videoCapture;
@@ -88,15 +118,65 @@ public class CameraManagerX extends CameraManager<PreviewView> {
   private VideoRecordEvent videoRecordStatus;
   private Preview preview;
   private int previewRotation;
+  private float lastBoundViewRatio;
   private Camera camera;
   private int flashMode = ImageCapture.FLASH_MODE_OFF;
   private boolean originalFacing;
   private CameraQrBridge cameraQrBridge;
 
+  private List<CameraLens> discoveredLenses = Collections.emptyList();
+  private @Nullable String activeLensCameraId;
+  private float logicalMinZoom = 1f, logicalMaxZoom = 1f;
+  private float pendingZoomRatio = 1f;
+  private boolean applyPendingZoom;
+  private boolean firstFrameReported;
+  private int currentExposureIndex;
+
+  private final Observer<ZoomState> zoomObserver = state -> {
+    if (state == null) return;
+    float zoom = displayZoomFor(state.getZoomRatio());
+    if (activeLensCameraId == null) {
+      logicalMinZoom = state.getMinZoomRatio();
+      logicalMaxZoom = state.getMaxZoomRatio();
+    }
+    onZoomChanged(zoom);
+  };
+
+  private final Runnable firstFrameFallback = () -> {
+    if (isOpen && !isPaused && !firstFrameReported) {
+      firstFrameReported = true;
+      delegate.onRenderedFirstFrame();
+    }
+  };
+
+  private final Observer<PreviewView.StreamState> streamObserver = state -> {
+    if (state == PreviewView.StreamState.STREAMING && !firstFrameReported) {
+      firstFrameReported = true;
+      UI.removePendingRunnable(firstFrameFallback);
+      delegate.onRenderedFirstFrame();
+    }
+  };
+
+  private Camera boundObservedCamera;
+
+  private void detachObservers () {
+    if (boundObservedCamera != null) {
+      try {
+        boundObservedCamera.getCameraInfo().getZoomState().removeObserver(zoomObserver);
+      } catch (Throwable ignored) { }
+      boundObservedCamera = null;
+    }
+    try {
+      cameraView.getPreviewStreamState().removeObserver(streamObserver);
+    } catch (Throwable ignored) { }
+    UI.removePendingRunnable(firstFrameFallback);
+  }
+
   @Override
   public void openCamera () {
     this.isOpen = true;
     this.originalFacing = preferFrontFacingCamera();
+    configureCameraX(context);
     ListenableFuture<ProcessCameraProvider> cameraProviderFuture = ProcessCameraProvider.getInstance(context);
     cameraProviderFuture.addListener(() -> {
       try {
@@ -107,38 +187,102 @@ public class CameraManagerX extends CameraManager<PreviewView> {
         } else {
           cameraProvider.unbindAll();
         }
-      } catch (ExecutionException | InterruptedException e) {
-        // No errors need to be handled for this Future.
-        // This should never be reached.
+      } catch (ExecutionException | InterruptedException | RuntimeException e) {
+        Log.e(Log.TAG_CAMERA, "Unable to initialize CameraX", e);
+        if (isOpen) {
+          delegate.displayFatalErrorMessage("Camera unavailable");
+        }
       }
     }, ContextCompat.getMainExecutor(context));
   }
 
   @Override
   protected void onParentSizeChanged (int width, int height) {
+    if (!isOpen || isPaused || cameraProvider == null || width <= 0 || height <= 0) return;
     if (Settings.instance().getCameraAspectRatioMode() == Settings.CAMERA_RATIO_FULL_SCREEN) {
-      if (width == 0 || height == 0)
-        return;
-      Rational aspectRatioCustom = null;
-      int aspectRatio = AspectRatio.RATIO_16_9;
       float ratio = (float) Math.max(width, height) / (float) Math.min(width, height);
-      if (ratio == 16f / 9f) {
-        aspectRatio = AspectRatio.RATIO_16_9;
-      } else if (ratio == 4f / 3f) {
-        aspectRatio = AspectRatio.RATIO_4_3;
-      } else if (ratio == 1f) {
-        aspectRatioCustom = new Rational(1, 1);
-      } else {
-        aspectRatioCustom = new Rational(Math.min(width, height), Math.max(width, height));
+      if (lastBoundViewRatio == 0f || Math.abs(ratio - lastBoundViewRatio) > .04f) {
+        bindPreview();
       }
-      bindPreview();
     }
   }
 
-  private static android.util.Size toSize (Rational rational, int surfaceRotation) {
-    double maxSize = 1920;
-    double minSize = maxSize * rational.doubleValue();
-    return new android.util.Size((int) maxSize, (int) minSize - ((int) minSize) % 2);
+  @Nullable
+  private ViewPort resolveViewPort (int rotation) {
+    if (cameraView.getWidth() > 0 && cameraView.getHeight() > 0) {
+      ViewPort vp = cameraView.getViewPort(rotation);
+      if (vp != null) return vp;
+    }
+    int w = getParentWidth(), h = getParentHeight();
+    if (w <= 0 || h <= 0) return null;
+    float maxRatio = Settings.instance().getCameraAspectRatio();
+    if (maxRatio > 0f) {
+      float current = MathUtils.aspectRatio(w, h);
+      if (current > maxRatio) {
+        if (w > h) w = Math.round(w / current * maxRatio);
+        else h = Math.round(h / current * maxRatio);
+      }
+    }
+    return new ViewPort.Builder(new Rational(w, h), rotation)
+      .setScaleType(ViewPort.FILL_CENTER)
+      .build();
+  }
+
+  private AspectRatioStrategy resolveAspectRatioStrategy (int width, int height) {
+    int aspectRatioMode = Settings.instance().getCameraAspectRatioMode();
+    switch (aspectRatioMode) {
+      case Settings.CAMERA_RATIO_1_1:
+      case Settings.CAMERA_RATIO_4_3:
+        return AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY;
+      case Settings.CAMERA_RATIO_FULL_SCREEN:
+        if (width > 0 && height > 0) {
+          float ratio = (float) Math.max(width, height) / (float) Math.min(width, height);
+          return ratio < 1.55f ? AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY :
+            AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY;
+        }
+        return AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY;
+      case Settings.CAMERA_RATIO_16_9:
+      default:
+        return AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY;
+    }
+  }
+
+  @SuppressWarnings({"RestrictedApi", "UnsafeOptInUsageError"})
+  private CameraSelector buildCameraSelector (int lensFacing) {
+    if (activeLensCameraId != null) {
+      final String targetId = activeLensCameraId;
+      CameraFilter filter = infos -> {
+        ArrayList<CameraInfo> matches = new ArrayList<>(1);
+        for (CameraInfo info : infos) {
+          try {
+            if (targetId.equals(Camera2CameraInfo.from(info).getCameraId())) {
+              matches.add(info);
+              break;
+            }
+          } catch (Throwable ignored) { }
+        }
+        return matches;
+      };
+      CameraSelector physical = new CameraSelector.Builder()
+        .addCameraFilter(filter)
+        .build();
+      try {
+        if (cameraProvider.hasCamera(physical)) return physical;
+      } catch (CameraInfoUnavailableException ignored) { }
+      activeLensCameraId = null;
+    }
+    CameraSelector cameraSelector = new CameraSelector.Builder()
+      .requireLensFacing(lensFacing)
+      .build();
+    try {
+      if (!cameraProvider.hasCamera(cameraSelector)) {
+        Log.w(Log.TAG_CAMERA, "No camera with facing: %d", lensFacing);
+        cameraSelector = new CameraSelector.Builder().build();
+      }
+    } catch (CameraInfoUnavailableException e) {
+      Log.e(Log.TAG_CAMERA, "Unable to query camera %d", lensFacing);
+    }
+    return cameraSelector;
   }
 
   @SuppressWarnings("RestrictedApi")
@@ -146,50 +290,35 @@ public class CameraManagerX extends CameraManager<PreviewView> {
     if (!isOpen || isPaused || cameraProvider == null)
       return;
 
-    // Must unbind the use-cases before rebinding them
+    detachObservers();
+    firstFrameReported = false;
     cameraProvider.unbindAll();
 
-    AspectRatioStrategy aspectRatioStrategy;
-    int aspectRatioMode = Settings.instance().getCameraAspectRatioMode();
-    switch (aspectRatioMode) {
-      case Settings.CAMERA_RATIO_FULL_SCREEN:
-      case Settings.CAMERA_RATIO_16_9:
-        aspectRatioStrategy = AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY;
-        break;
-      case Settings.CAMERA_RATIO_1_1:
-      case Settings.CAMERA_RATIO_4_3:
-      default:
-        aspectRatioStrategy = AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY;
-        break;
-    }
+    int viewW = cameraView.getWidth() > 0 ? cameraView.getWidth() : getParentWidth();
+    int viewH = cameraView.getHeight() > 0 ? cameraView.getHeight() : getParentHeight();
+    lastBoundViewRatio = viewW > 0 && viewH > 0 ? (float) Math.max(viewW, viewH) / (float) Math.min(viewW, viewH) : 0f;
 
+    AspectRatioStrategy aspectRatioStrategy = resolveAspectRatioStrategy(viewW, viewH);
     ResolutionSelector resolutionSelector = new ResolutionSelector.Builder()
       .setAspectRatioStrategy(aspectRatioStrategy)
       .build();
 
     final int lensFacing = preferFrontFacingCamera() ? CameraSelector.LENS_FACING_FRONT : CameraSelector.LENS_FACING_BACK;
-
-    CameraSelector cameraSelector = new CameraSelector.Builder()
-      .requireLensFacing(lensFacing)
-      .build();
-    try {
-      if (!cameraProvider.hasCamera(cameraSelector)) {
-        Log.w(Log.TAG_CAMERA, "Now camera with facing: %d", lensFacing);
-        cameraSelector = new CameraSelector.Builder().build();
-      }
-    } catch (CameraInfoUnavailableException e) {
-      Log.e(Log.TAG_CAMERA, "Unable to camera %d", lensFacing);
-    }
+    CameraSelector cameraSelector = buildCameraSelector(lensFacing);
+    previewRotation = getSurfaceRotation();
 
     Preview.Builder previewBuilder = new Preview.Builder()
-      .setTargetRotation(previewRotation = getSurfaceRotation())
+      .setTargetRotation(previewRotation)
       .setResolutionSelector(resolutionSelector);
     preview = previewBuilder.build();
 
+    // Minimize latency keeps still capture on the preview's active sensor and tone pipeline
+    // instead of invoking vendor multi-frame reprocessing that can shift colour or FOV.
     ImageCapture.Builder imageCaptureBuilder = new ImageCapture.Builder()
-      .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+      .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
       .setFlashMode(flashMode)
-      .setTargetRotation(getSurfaceRotation())
+      .setJpegQuality(95)
+      .setTargetRotation(previewRotation)
       .setResolutionSelector(resolutionSelector);
     imageCapture = imageCaptureBuilder.build();
 
@@ -202,61 +331,220 @@ public class CameraManagerX extends CameraManager<PreviewView> {
       .build();
     videoCapture = new VideoCapture.Builder<>(recorder)
       .setCaptureType(UseCaseConfigFactory.CaptureType.VIDEO_CAPTURE)
-      .setTargetRotation(getSurfaceRotation())
+      .setTargetRotation(previewRotation)
       .setResolutionSelector(resolutionSelector)
       .build();
 
-    ImageAnalysis imageAnalyzer;
-
     boolean needQrScanner = delegate.useQrScanner();
+    UseCaseGroup.Builder groupBuilder = new UseCaseGroup.Builder()
+      .addUseCase(preview);
     if (needQrScanner) {
-      imageAnalyzer = new ImageAnalysis.Builder()
-        .setTargetRotation(getSurfaceRotation())
+      ImageAnalysis imageAnalyzer = new ImageAnalysis.Builder()
+        .setTargetRotation(previewRotation)
         .setResolutionSelector(resolutionSelector)
         .build();
       if (cameraQrBridge == null) {
         cameraQrBridge = new CameraQrBridge(this);
       }
       imageAnalyzer.setAnalyzer(cameraQrBridge.getBackgroundExecutor(), proxy -> cameraQrBridge.processImage(proxy));
+      groupBuilder.addUseCase(imageAnalyzer);
     } else {
-      imageAnalyzer = null;
+      groupBuilder.addUseCase(imageCapture);
+      groupBuilder.addUseCase(videoCapture);
+    }
+    ViewPort viewPort = resolveViewPort(previewRotation);
+    if (viewPort != null) {
+      groupBuilder.setViewPort(viewPort);
     }
 
     try {
-      configureCameraX();
-      // A variable number of use-cases can be passed here -
-      // camera provides access to CameraControl & CameraInfo
-      if (needQrScanner) {
-        // We probably don't want to take photos or videos while scanning QR codes. (Also, there are 3 use case limit in CameraX)
-        this.camera = cameraProvider.bindToLifecycle((LifecycleOwner) context, cameraSelector, preview, imageAnalyzer);
-      } else {
-        this.camera = cameraProvider.bindToLifecycle((LifecycleOwner) context, cameraSelector, preview, imageCapture, videoCapture);
-      }
+      this.camera = cameraProvider.bindToLifecycle((LifecycleOwner) context, cameraSelector, groupBuilder.build());
     } catch (Exception e) {
-      Log.e(Log.TAG_CAMERA, "Use case binding failed", e);
-      return;
+      // Some devices cannot bind Preview + ImageCapture + VideoCapture + ViewPort on auxiliary lenses.
+      if (!needQrScanner) {
+        try {
+          UseCaseGroup.Builder photoOnly = new UseCaseGroup.Builder()
+            .addUseCase(preview)
+            .addUseCase(imageCapture);
+          if (viewPort != null) photoOnly.setViewPort(viewPort);
+          this.camera = cameraProvider.bindToLifecycle((LifecycleOwner) context, cameraSelector, photoOnly.build());
+        } catch (Exception fallbackError) {
+          Log.e(Log.TAG_CAMERA, "Use case binding failed", fallbackError);
+          return;
+        }
+      } else {
+        Log.e(Log.TAG_CAMERA, "Use case binding failed", e);
+        return;
+      }
     }
 
-    Preview.SurfaceProvider surfaceProvider = cameraView.getSurfaceProvider();
-    preview.setSurfaceProvider(surfaceProvider);
-    UI.post(delegate::onRenderedFirstFrame, 800);
+    preview.setSurfaceProvider(cameraView.getSurfaceProvider());
+    LifecycleOwner lifecycleOwner = (LifecycleOwner) context;
+    cameraView.getPreviewStreamState().observe(lifecycleOwner, streamObserver);
+    boundObservedCamera = camera;
+    camera.getCameraInfo().getZoomState().observe(lifecycleOwner, zoomObserver);
+    UI.post(firstFrameFallback, 800);
 
+    if (activeLensCameraId == null) {
+      ZoomState zoomState = camera.getCameraInfo().getZoomState().getValue();
+      if (zoomState != null) {
+        logicalMinZoom = zoomState.getMinZoomRatio();
+        logicalMaxZoom = zoomState.getMaxZoomRatio();
+      }
+      discoverLenses(lensFacing);
+    }
+    if (applyPendingZoom) {
+      applyPendingZoom = false;
+      float clamped = MathUtils.clamp(pendingZoomRatio, getMinZoom(), getMaxZoom());
+      camera.getCameraControl().setZoomRatio(clamped);
+    }
+    currentExposureIndex = getExposureIndex();
+    reportAvailableCameras();
     reportFlashMode();
+    delegate.onLensesChanged(discoveredLenses, getDisplayZoom(), activeLensCameraId);
+  }
+
+  private void reportAvailableCameras () {
+    if (cameraProvider == null) return;
+    int count = 0;
+    try {
+      if (cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) count++;
+      if (cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) count++;
+    } catch (CameraInfoUnavailableException ignored) { }
+    if (count > 0) delegate.onAvailableCamerasCountChanged(count);
+  }
+
+  @SuppressWarnings("UnsafeOptInUsageError")
+  private void discoverLenses (int lensFacing) {
+    if (camera == null || cameraProvider == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+      discoveredLenses = Collections.emptyList();
+      return;
+    }
+    try {
+      CameraManager cm = (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
+      if (cm == null) {
+        discoveredLenses = CameraLens.buildLenses(0f, logicalMinZoom, logicalMaxZoom, null);
+        return;
+      }
+      CameraInfo defaultInfo = camera.getCameraInfo();
+      String defaultId = Camera2CameraInfo.from(defaultInfo).getCameraId();
+      CameraCharacteristics defaultChars = cm.getCameraCharacteristics(defaultId);
+      float mainEquiv = computeEquivMm(defaultChars);
+      ArrayList<CameraLens> candidates = new ArrayList<>();
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        Set<String> physicalIds = defaultChars.getPhysicalCameraIds();
+        if (physicalIds != null && mainEquiv > 0f) {
+          for (String physId : physicalIds) {
+            try {
+              CameraCharacteristics chars = cm.getCameraCharacteristics(physId);
+              if (!isUsableColorCamera(chars)) continue;
+              float equiv = computeEquivMm(chars);
+              if (equiv <= 0f) continue;
+              float ratio = equiv / mainEquiv;
+              candidates.add(new CameraLens(null, ratio, equiv, true));
+            } catch (Throwable ignored) { }
+          }
+        }
+      }
+
+      // Also check standalone CameraInfos of the same facing in case the OEM hides extra lenses from the logical ID.
+      if (mainEquiv > 0f) {
+        int desiredFacing = lensFacing == CameraSelector.LENS_FACING_FRONT ?
+          CameraCharacteristics.LENS_FACING_FRONT : CameraCharacteristics.LENS_FACING_BACK;
+        for (CameraInfo info : cameraProvider.getAvailableCameraInfos()) {
+          try {
+            String id = Camera2CameraInfo.from(info).getCameraId();
+            if (defaultId.equals(id)) continue;
+            CameraCharacteristics chars = cm.getCameraCharacteristics(id);
+            Integer facing = chars.get(CameraCharacteristics.LENS_FACING);
+            if (facing == null || facing != desiredFacing || !isUsableColorCamera(chars)) continue;
+            float equiv = computeEquivMm(chars);
+            if (equiv <= 0f) continue;
+            float ratio = equiv / mainEquiv;
+            candidates.add(new CameraLens(id, ratio, equiv, false));
+          } catch (Throwable ignored) { }
+        }
+      }
+
+      discoveredLenses = CameraLens.buildLenses(mainEquiv, logicalMinZoom, logicalMaxZoom, candidates);
+    } catch (Throwable t) {
+      Log.w(Log.TAG_CAMERA, "Unable to inspect camera lenses", t);
+      discoveredLenses = CameraLens.buildLenses(0f, logicalMinZoom, logicalMaxZoom, null);
+    }
+  }
+
+  private static boolean isUsableColorCamera (CameraCharacteristics chars) {
+    int[] caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+    if (caps == null) return false;
+    for (int cap : caps) {
+      if (cap == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static float computeEquivMm (CameraCharacteristics chars) {
+    float[] focals = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+    SizeF sensor = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+    if (focals == null || focals.length == 0 || sensor == null) return 0f;
+    return CameraLens.equivMm(focals[0], sensor.getWidth());
+  }
+
+  private float displayZoomFor (float cameraZoom) {
+    if (activeLensCameraId != null) {
+      for (CameraLens lens : discoveredLenses) {
+        if (!lens.isLogicalZoom && activeLensCameraId.equals(lens.cameraId)) {
+          return lens.zoomRatio * Math.max(1f, cameraZoom);
+        }
+      }
+    }
+    return cameraZoom > 0f ? cameraZoom : 1f;
+  }
+
+  private float getDisplayZoom () {
+    ZoomState state = camera != null ? camera.getCameraInfo().getZoomState().getValue() : null;
+    return displayZoomFor(state != null ? state.getZoomRatio() : 1f);
   }
 
   private static boolean cameraXConfigured;
 
   @SuppressWarnings("UnsafeOptInUsageError")
-  private static synchronized void configureCameraX () {
-    if (!cameraXConfigured) {
-      ProcessCameraProvider.configureInstance(Camera2Config.defaultConfig());
-      cameraXConfigured = true;
+  private static synchronized void configureCameraX (Context context) {
+    if (cameraXConfigured) return;
+    cameraXConfigured = true;
+    try {
+      CameraXConfig.Builder builder = CameraXConfig.Builder.fromConfig(Camera2Config.defaultConfig());
+      CameraManager cm = (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
+      if (cm != null) {
+        boolean hasBack = false, hasFront = false;
+        for (String id : cm.getCameraIdList()) {
+          Integer facing = cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING);
+          if (facing != null) {
+            if (facing == CameraCharacteristics.LENS_FACING_BACK) hasBack = true;
+            else if (facing == CameraCharacteristics.LENS_FACING_FRONT) hasFront = true;
+          }
+        }
+        // CameraX validator rejects single-lens devices unless constrained to present facings.
+        if (hasBack && !hasFront) {
+          builder.setAvailableCamerasLimiter(CameraSelector.DEFAULT_BACK_CAMERA);
+        } else if (hasFront && !hasBack) {
+          builder.setAvailableCamerasLimiter(CameraSelector.DEFAULT_FRONT_CAMERA);
+        }
+      }
+      ProcessCameraProvider.configureInstance(builder.build());
+    } catch (IllegalStateException alreadyConfigured) {
+      // Another component already configured ProcessCameraProvider.
+    } catch (Throwable t) {
+      Log.w(Log.TAG_CAMERA, "Unable to preconfigure CameraX limiter", t);
     }
   }
 
   @Override
   public void closeCamera () {
     if (this.isOpen) {
+      detachObservers();
       if (cameraProvider != null) {
         cameraProvider.unbindAll();
         preview = null;
@@ -271,6 +559,7 @@ public class CameraManagerX extends CameraManager<PreviewView> {
         camera = null;
       }
       this.isOpen = false;
+      this.lastBoundViewRatio = 0f;
     }
   }
 
@@ -301,6 +590,10 @@ public class CameraManagerX extends CameraManager<PreviewView> {
         return;
       }
       switchingCamera = true;
+      activeLensCameraId = null;
+      applyPendingZoom = false;
+      pendingZoomRatio = 1f;
+      currentExposureIndex = 0;
       setPreferFrontFacingCamera(!preferFrontFacingCamera());
       delegate.onCameraSourceChange(false, originalFacing != preferFrontFacingCamera(), preferFrontFacingCamera());
       delegate.onResetRenderState(true, () -> {
@@ -308,6 +601,163 @@ public class CameraManagerX extends CameraManager<PreviewView> {
         delegate.onCameraSourceChange(true, originalFacing != preferFrontFacingCamera(), preferFrontFacingCamera());
         switchingCamera = false;
       });
+    }
+  }
+
+  @Override
+  public List<CameraLens> getLenses () {
+    return discoveredLenses;
+  }
+
+  @Override
+  public @Nullable String getActiveCameraId () {
+    return activeLensCameraId;
+  }
+
+  @Override
+  public float getEffectiveMinZoom () {
+    float min = logicalMinZoom > 0f ? logicalMinZoom : 1f;
+    for (CameraLens lens : discoveredLenses) {
+      if (lens.zoomRatio < min) min = lens.zoomRatio;
+    }
+    return min;
+  }
+
+  @Override
+  public float getEffectiveMaxZoom () {
+    float max = logicalMaxZoom >= 1f ? logicalMaxZoom : 1f;
+    for (CameraLens lens : discoveredLenses) {
+      if (lens.zoomRatio > max) max = lens.zoomRatio;
+    }
+    return max;
+  }
+
+  @Override
+  public void selectLens (CameraLens lens) {
+    if (lens == null || camera == null || cameraProvider == null) return;
+    if (lens.isLogicalZoom) {
+      if (activeLensCameraId != null) {
+        activeLensCameraId = null;
+        pendingZoomRatio = lens.zoomRatio;
+        applyPendingZoom = true;
+        bindPreview();
+      } else {
+        float clamped = MathUtils.clamp(lens.zoomRatio, getMinZoom(), getMaxZoom());
+        camera.getCameraControl().setZoomRatio(clamped);
+        onZoomChanged(clamped);
+      }
+    } else if (lens.cameraId != null) {
+      if (!lens.cameraId.equals(activeLensCameraId)) {
+        activeLensCameraId = lens.cameraId;
+        pendingZoomRatio = 1f;
+        applyPendingZoom = true;
+        bindPreview();
+      } else {
+        camera.getCameraControl().setZoomRatio(1f);
+        onZoomChanged(lens.zoomRatio);
+      }
+    }
+  }
+
+  @Override
+  public void requestLensZoom (float targetZoom) {
+    if (camera == null || cameraProvider == null) return;
+    float clamped = MathUtils.clamp(targetZoom, getEffectiveMinZoom(), getEffectiveMaxZoom());
+    // Switch to a standalone physical lens only when scrubbing past its optical stop outside logical zoom.
+    if (clamped < logicalMinZoom - .03f) {
+      CameraLens standalone = findStandaloneLens(clamped, true);
+      if (standalone != null) {
+        float innerZoom = Math.max(1f, clamped / standalone.zoomRatio);
+        if (!standalone.cameraId.equals(activeLensCameraId)) {
+          activeLensCameraId = standalone.cameraId;
+          pendingZoomRatio = innerZoom;
+          applyPendingZoom = true;
+          bindPreview();
+        } else {
+          camera.getCameraControl().setZoomRatio(MathUtils.clamp(innerZoom, getMinZoom(), getMaxZoom()));
+          onZoomChanged(clamped);
+        }
+        return;
+      }
+    } else if (activeLensCameraId != null && clamped >= logicalMinZoom - .01f) {
+      activeLensCameraId = null;
+      pendingZoomRatio = MathUtils.clamp(clamped, logicalMinZoom, logicalMaxZoom);
+      applyPendingZoom = true;
+      bindPreview();
+      return;
+    }
+    float ratio = MathUtils.clamp(clamped, getMinZoom(), getMaxZoom());
+    camera.getCameraControl().setZoomRatio(ratio);
+    onZoomChanged(displayZoomFor(ratio));
+  }
+
+  @Nullable
+  private CameraLens findStandaloneLens (float zoom, boolean ultrawide) {
+    CameraLens best = null;
+    for (CameraLens lens : discoveredLenses) {
+      if (lens.isLogicalZoom || lens.cameraId == null) continue;
+      if (ultrawide && lens.zoomRatio < logicalMinZoom - .03f) {
+        if (best == null || Math.abs(zoom - lens.zoomRatio) < Math.abs(zoom - best.zoomRatio)) {
+          best = lens;
+        }
+      }
+    }
+    return best;
+  }
+
+  @Override
+  public void focusAt (float viewX, float viewY, int viewWidth, int viewHeight) {
+    if (camera == null || viewWidth <= 0 || viewHeight <= 0) return;
+    try {
+      MeteringPoint point = cameraView.getMeteringPointFactory().createPoint(viewX, viewY);
+      FocusMeteringAction action = new FocusMeteringAction.Builder(point,
+        FocusMeteringAction.FLAG_AF | FocusMeteringAction.FLAG_AE)
+        .setAutoCancelDuration(5, TimeUnit.SECONDS)
+        .build();
+      camera.getCameraControl().startFocusAndMetering(action);
+      if (getExposureMax() > getExposureMin()) {
+        setExposureIndex(0);
+      }
+    } catch (Throwable t) {
+      Log.w(Log.TAG_CAMERA, "Cannot start focus and metering", t);
+    }
+  }
+
+  @Override
+  public int getExposureMin () {
+    if (camera == null) return 0;
+    ExposureState state = camera.getCameraInfo().getExposureState();
+    if (!state.isExposureCompensationSupported()) return 0;
+    Range<Integer> range = state.getExposureCompensationRange();
+    return range != null ? range.getLower() : 0;
+  }
+
+  @Override
+  public int getExposureMax () {
+    if (camera == null) return 0;
+    ExposureState state = camera.getCameraInfo().getExposureState();
+    if (!state.isExposureCompensationSupported()) return 0;
+    Range<Integer> range = state.getExposureCompensationRange();
+    return range != null ? range.getUpper() : 0;
+  }
+
+  @Override
+  public int getExposureIndex () {
+    if (camera == null) return 0;
+    ExposureState state = camera.getCameraInfo().getExposureState();
+    return state.isExposureCompensationSupported() ? state.getExposureCompensationIndex() : 0;
+  }
+
+  @Override
+  public void setExposureIndex (int index) {
+    if (camera == null) return;
+    ExposureState state = camera.getCameraInfo().getExposureState();
+    if (!state.isExposureCompensationSupported()) return;
+    Range<Integer> range = state.getExposureCompensationRange();
+    int clamped = Math.max(range.getLower(), Math.min(range.getUpper(), index));
+    if (currentExposureIndex != clamped) {
+      currentExposureIndex = clamped;
+      camera.getCameraControl().setExposureCompensationIndex(clamped);
     }
   }
 
@@ -386,19 +836,18 @@ public class CameraManagerX extends CameraManager<PreviewView> {
   @Override
   public float getMaxZoom () {
     ZoomState zoomState = camera != null ? camera.getCameraInfo().getZoomState().getValue() : null;
-    return zoomState != null ? zoomState.getMaxZoomRatio() : 0f;
+    return zoomState != null ? zoomState.getMaxZoomRatio() : 1f;
   }
 
   @Override
   public float getMinZoom () {
     ZoomState zoomState = camera != null ? camera.getCameraInfo().getZoomState().getValue() : null;
-    return zoomState != null ? zoomState.getMinZoomRatio() : 0f;
+    return zoomState != null ? zoomState.getMinZoomRatio() : 1f;
   }
 
   @Override
   public float getCurrentZoom () {
-    ZoomState zoomState = camera != null ? camera.getCameraInfo().getZoomState().getValue() : null;
-    return zoomState != null ? zoomState.getZoomRatio() : 0f;
+    return getDisplayZoom();
   }
 
   @Override
@@ -408,15 +857,17 @@ public class CameraManagerX extends CameraManager<PreviewView> {
 
   @Override
   protected void onRequestZoom (float zoom) {
-    if (camera != null && getCurrentZoom() != zoom) {
-      camera.getCameraControl().setZoomRatio(zoom);
-      onZoomChanged(zoom);
-    }
+    requestLensZoom(zoom);
   }
 
   @Override
   protected void onResetPreferences () {
     this.flashMode = ImageCapture.FLASH_MODE_OFF;
+    this.activeLensCameraId = null;
+    this.pendingZoomRatio = 1f;
+    this.applyPendingZoom = false;
+    this.currentExposureIndex = 0;
+    this.discoveredLenses = Collections.emptyList();
   }
 
   @Override
@@ -494,7 +945,6 @@ public class CameraManagerX extends CameraManager<PreviewView> {
               videoRecordStatus = event;
             }
             if (event instanceof VideoRecordEvent.Start) {
-              VideoRecordEvent.Start start = (VideoRecordEvent.Start) event;
               setTakingVideo(true, SystemClock.uptimeMillis());
             } else if (event instanceof VideoRecordEvent.Finalize) {
               if (isFinished.getAndSet(true)) {
@@ -564,17 +1014,17 @@ public class CameraManagerX extends CameraManager<PreviewView> {
 
   @Override
   public void destroy () {
+    detachObservers();
     if (cameraQrBridge != null) {
       cameraQrBridge.destroy();
       cameraQrBridge = null;
     }
   }
 
-  private boolean isPaused;
-
   @Override
   public void pauseCamera () {
     isPaused = true;
+    detachObservers();
     if (cameraProvider != null) {
       cameraProvider.unbindAll();
     }

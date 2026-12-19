@@ -236,6 +236,12 @@ public abstract class CameraApi {
   }
   protected abstract void onZoomChanged (float zoom);
 
+  public void focusAt (float viewX, float viewY, int viewWidth, int viewHeight) { }
+  public int getExposureMin () { return 0; }
+  public int getExposureMax () { return 0; }
+  public int getExposureIndex () { return 0; }
+  public void setExposureIndex (int index) { }
+
   public void resetRequestedSettings () {
     if (!checkCameraThread()) {
       if (!hasMessages(ACTION_RESET_REQUESTED_SETTINGS)) {

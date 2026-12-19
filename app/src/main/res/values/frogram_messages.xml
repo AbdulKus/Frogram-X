@@ -84,4 +84,9 @@
   <string name="FrogramSendAsFileHint">Text will be sent as a file</string>
   <string name="FrogramSendAsFileFailed">Could not create the text file</string>
   <string name="FrogramIntroSubtitle">A fast, clean Telegram client</string>
+  <string name="FrogramPersonalChannel">Personal channel</string>
+  <string name="FrogramPersonalChannelOpen">Open channel</string>
+  <string name="FrogramPersonalChannelRemove">Remove channel</string>
+  <string name="FrogramPersonalChannelEmpty">No suitable channels found. Create a public channel to pin it to your profile.</string>
+  <string name="FrogramPersonalChannelFailed">Unable to update personal channel.</string>
 </resources>

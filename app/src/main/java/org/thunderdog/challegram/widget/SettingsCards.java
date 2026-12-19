@@ -123,6 +123,7 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
       case ListItem.TYPE_CHAT_BETTER:
       case ListItem.TYPE_CHAT_SMALL:
       case ListItem.TYPE_CHAT_SMALL_SELECTABLE:
+      case ListItem.TYPE_PERSONAL_CHANNEL:
       case ListItem.TYPE_STICKER_SET:
       case ListItem.TYPE_ARCHIVED_STICKER_SET:
       case ListItem.TYPE_BUTTON:
@@ -142,6 +143,9 @@ public final class SettingsCards extends RecyclerView.ItemDecoration {
     switch (type) {
       case ListItem.TYPE_CHAT_SMALL:
       case ListItem.TYPE_CHAT_SMALL_SELECTABLE:
+        return Screen.dp(62f);
+      case ListItem.TYPE_PERSONAL_CHANNEL:
+        return Screen.dp(PersonalChannelView.HEIGHT_DP);
       case ListItem.TYPE_VALUED_SETTING:
       case ListItem.TYPE_INFO_SETTING:
       case ListItem.TYPE_VALUED_SETTING_WITH_RADIO:

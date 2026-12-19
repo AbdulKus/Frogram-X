@@ -1463,4 +1463,5 @@
 
   <item type="id" name="menu_drawer" />
   <item type="id" name="btn_accounts" />
+  <item type="id" name="btn_personalChannel" />
 </resources>

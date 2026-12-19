@@ -1457,6 +1457,10 @@ public class SettingsAdapter extends RecyclerView.Adapter<SettingHolder> impleme
         ((PageBlockView) holder.itemView).setBlock((PageBlock) item.getData());
         break;
       }
+      case ListItem.TYPE_PERSONAL_CHANNEL: {
+        ((org.thunderdog.challegram.widget.PersonalChannelView) holder.itemView).setChat(tdlib, item.getLongId());
+        break;
+      }
       case ListItem.TYPE_CHAT_SMALL: {
         if (item.getData() instanceof DoubleTextWrapper) {
           ((SmallChatView) holder.itemView).setChat((DoubleTextWrapper) item.getData());

@@ -19,6 +19,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.ImageFormat;
+import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
 import android.hardware.Camera;
 import android.media.CamcorderProfile;
@@ -274,9 +275,13 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
 
     // Then, set all resulting parameters
 
-    params.setRecordingHint(true);
+    // Setting recordingHint=true in photo mode forces video EIS crop and video ISP tone on modern HALs.
+    params.setRecordingHint(manager.useRoundRender());
     params.setPictureFormat(ImageFormat.JPEG);
     params.setRotation(outputRotation = calculateOutputRotation());
+    exposureMin = params.getMinExposureCompensation();
+    exposureMax = params.getMaxExposureCompensation();
+    exposureIndex = params.getExposureCompensation();
 
     if (features.has(CameraFeatures.FEATURE_FOCUS_ANY)) {
       if (features.has(CameraFeatures.FEATURE_FOCUS_CONTINUOUS_PICTURE)) {
@@ -386,8 +391,9 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
       sizes.ensureCapacity(pictureSizes.size());
       sizes.addAll(pictureSizes);
 
-      float ratio = (float) Math.min(previewWidth, previewHeight) / (float) Math.max(previewWidth, previewHeight);
-      float desiredRatio = MathUtils.aspectRatio(previewWidth, previewHeight);
+      float desiredRatio = previewSize != null && previewSize.height > 0 ?
+        MathUtils.aspectRatio(previewSize.width, previewSize.height) : MathUtils.aspectRatio(previewWidth, previewHeight);
+      float ratio = 1f / Math.max(1f, desiredRatio);
 
       sortPreviewSizes(sizes, 1280, (int) (1280f * ratio), desiredRatio);
       outputPictureSize = sizes.get(0);
@@ -882,6 +888,78 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
         camera.setOneShotPreviewCallback(this::onPreviewFrameInternal);
       } catch (RuntimeException ignored) {}
     }
+  }
+
+  private volatile int exposureMin, exposureMax, exposureIndex;
+
+  @Override
+  public int getExposureMin () {
+    return exposureMin;
+  }
+
+  @Override
+  public int getExposureMax () {
+    return exposureMax;
+  }
+
+  @Override
+  public int getExposureIndex () {
+    return exposureIndex;
+  }
+
+  @Override
+  public void setExposureIndex (int index) {
+    int clamped = Math.max(exposureMin, Math.min(exposureMax, index));
+    exposureIndex = clamped;
+    post(() -> {
+      if (!isCameraActive || camera == null) return;
+      try {
+        Camera.Parameters params = camera.getParameters();
+        if (params.getMinExposureCompensation() != 0 || params.getMaxExposureCompensation() != 0) {
+          int safe = Math.max(params.getMinExposureCompensation(), Math.min(params.getMaxExposureCompensation(), clamped));
+          params.setExposureCompensation(safe);
+          camera.setParameters(params);
+          exposureIndex = safe;
+        }
+      } catch (Throwable t) {
+        Log.w(Log.TAG_CAMERA, "Cannot set exposure compensation", t);
+      }
+    }, 0);
+  }
+
+  @Override
+  public void focusAt (float viewX, float viewY, int viewWidth, int viewHeight) {
+    if (viewWidth <= 0 || viewHeight <= 0) return;
+    post(() -> {
+      if (!isCameraActive || camera == null) return;
+      try {
+        Camera.Parameters params = camera.getParameters();
+        if (params.getMinExposureCompensation() != 0 || params.getMaxExposureCompensation() != 0) {
+          params.setExposureCompensation(0);
+          exposureIndex = 0;
+        }
+        float nx = viewX / viewWidth * 2f - 1f;
+        float ny = viewY / viewHeight * 2f - 1f;
+        if (cameraInfo.facing == Camera.CameraInfo.CAMERA_FACING_FRONT) nx = -nx;
+        int rot = calculateDisplayOrientation();
+        float sx = nx, sy = ny;
+        if (rot == 90) { sx = ny; sy = -nx; }
+        else if (rot == 180) { sx = -nx; sy = -ny; }
+        else if (rot == 270) { sx = -ny; sy = nx; }
+        int cx = Math.max(-1000, Math.min(1000, Math.round(sx * 1000f)));
+        int cy = Math.max(-1000, Math.min(1000, Math.round(sy * 1000f)));
+        Rect area = new Rect(Math.max(-1000, cx - 120), Math.max(-1000, cy - 120),
+          Math.min(1000, cx + 120), Math.min(1000, cy + 120));
+        List<Camera.Area> areas = Collections.singletonList(new Camera.Area(area, 1000));
+        if (params.getMaxNumFocusAreas() > 0) params.setFocusAreas(areas);
+        if (params.getMaxNumMeteringAreas() > 0) params.setMeteringAreas(areas);
+        camera.setParameters(params);
+        camera.cancelAutoFocus();
+        camera.autoFocus(this);
+      } catch (Throwable t) {
+        Log.w(Log.TAG_CAMERA, "Cannot focus camera", t);
+      }
+    }, 0);
   }
 
   @Override

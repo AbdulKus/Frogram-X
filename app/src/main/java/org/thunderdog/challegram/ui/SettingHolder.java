@@ -264,6 +264,9 @@ public class SettingHolder extends RecyclerView.ViewHolder {
       case ListItem.TYPE_CHAT_SMALL_SELECTABLE: {
         return Screen.dp(62f);
       }
+      case ListItem.TYPE_PERSONAL_CHANNEL: {
+        return Screen.dp(62f);
+      }
       case ListItem.TYPE_EDITTEXT_WITH_PHOTO: {
         return Screen.dp(86f);
       }
@@ -2145,6 +2148,16 @@ public class SettingHolder extends RecyclerView.ViewHolder {
           chatView.setThemeProvider(themeProvider);
         }
         return new SettingHolder(chatView);
+      }
+      case ListItem.TYPE_PERSONAL_CHANNEL: {
+        org.thunderdog.challegram.widget.PersonalChannelView channelView = new org.thunderdog.challegram.widget.PersonalChannelView(context);
+        channelView.setOnClickListener(onClickListener);
+        channelView.setOnLongClickListener(onLongClickListener);
+        channelView.setBackground(new org.thunderdog.challegram.widget.ProfileCardBackground());
+        if (themeProvider != null) {
+          themeProvider.addThemeInvalidateListener(channelView);
+        }
+        return new SettingHolder(channelView);
       }
       case ListItem.TYPE_CHAT_SMALL:
       case ListItem.TYPE_CHAT_SMALL_SELECTABLE: {

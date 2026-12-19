@@ -3560,7 +3560,7 @@ public class Settings {
   public static final int CAMERA_TYPE_X = 1;
   public static final int CAMERA_TYPE_SYSTEM = 2;
 
-  public static final int CAMERA_TYPE_DEFAULT = /*Config.CAMERA_X_AVAILABLE ? CAMERA_TYPE_X : */CAMERA_TYPE_LEGACY;
+  public static final int CAMERA_TYPE_DEFAULT = Config.CAMERA_X_AVAILABLE ? CAMERA_TYPE_X : CAMERA_TYPE_LEGACY;
 
   public int getCameraType () {
     if (!Config.CUSTOM_CAMERA_AVAILABLE) {

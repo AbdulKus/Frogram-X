@@ -315,6 +315,19 @@ This is the reference for new and existing floating UI. Shared implementation:
 - Poll options with photos reserve 44dp at the right edge for a 36dp square
   preview with 6dp corners. The preview opens the photo stack in display
   order. Tapping the rest of the option keeps the normal voting behaviour.
+- User profiles and own settings show the pinned personal channel (`personalChatId`)
+  in a standalone 26dp rounded card (`62dp` compact height) between the avatar
+  hero card and the username/phone/bio block, with a `38dp` circular avatar,
+  title, subscriber count and right-aligned last post date sharing the `64dp`
+  text column and `20dp` end inset. In own profile and settings, tapping opens
+  the channel picker (`GetSuitablePersonalChats` / `SetPersonalChat`).
+- The built-in photo camera defaults to CameraX with a shared `UseCaseGroup` and
+  `ViewPort` so viewfinder framing and captured photos match, and keeps
+  `CAPTURE_MODE_MINIMIZE_LATENCY` on the preview's sensor/colour pipeline.
+  A compact lens strip above the shutter shows only real detected cameras;
+  tapping snaps to optical stops and holding expands a logarithmic tick ruler
+  for continuous multi-lens zoom. Tapping the viewfinder shows an AE/AF corner
+  reticle with a side vertical exposure slider.
 
 - Floating chat date labels gain a soft shade on light wallpaper or chat
   backgrounds. Introduce it as the label detaches from its row and fade it

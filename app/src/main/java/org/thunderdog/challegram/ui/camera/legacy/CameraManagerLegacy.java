@@ -121,6 +121,31 @@ public class CameraManagerLegacy extends CameraManagerTexture {
   }
 
   @Override
+  public void focusAt (float viewX, float viewY, int viewWidth, int viewHeight) {
+    api.focusAt(viewX, viewY, viewWidth, viewHeight);
+  }
+
+  @Override
+  public int getExposureMin () {
+    return api.getExposureMin();
+  }
+
+  @Override
+  public int getExposureMax () {
+    return api.getExposureMax();
+  }
+
+  @Override
+  public int getExposureIndex () {
+    return api.getExposureIndex();
+  }
+
+  @Override
+  public void setExposureIndex (int index) {
+    api.setExposureIndex(index);
+  }
+
+  @Override
   public float getCurrentZoom () {
     return api.getZoom();
   }

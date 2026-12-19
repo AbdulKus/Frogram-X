@@ -36,6 +36,8 @@ import org.thunderdog.challegram.tool.UI;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 public abstract class CameraManager <T extends View> {
   public static final long MINIMUM_VIDEO_DURATION = 1200l;
@@ -75,6 +77,50 @@ public abstract class CameraManager <T extends View> {
   public final void onZoomChanged (float zoom) {
     delegate.onZoomChanged(zoom);
   }
+
+  public List<CameraLens> getLenses () {
+    return Collections.emptyList();
+  }
+
+  public @androidx.annotation.Nullable String getActiveCameraId () {
+    return null;
+  }
+
+  public float getEffectiveMinZoom () {
+    float min = getMinZoom();
+    return min > 0f ? min : 1f;
+  }
+
+  public float getEffectiveMaxZoom () {
+    float max = getMaxZoom();
+    return max >= getEffectiveMinZoom() ? max : getEffectiveMinZoom();
+  }
+
+  public void selectLens (CameraLens lens) {
+    if (lens != null) {
+      onRequestZoom(lens.zoomRatio);
+    }
+  }
+
+  public void requestLensZoom (float zoom) {
+    onRequestZoom(zoom);
+  }
+
+  public void focusAt (float viewX, float viewY, int viewWidth, int viewHeight) { }
+
+  public int getExposureMin () {
+    return 0;
+  }
+
+  public int getExposureMax () {
+    return 0;
+  }
+
+  public int getExposureIndex () {
+    return 0;
+  }
+
+  public void setExposureIndex (int index) { }
 
   protected abstract void onResetPreferences ();
 

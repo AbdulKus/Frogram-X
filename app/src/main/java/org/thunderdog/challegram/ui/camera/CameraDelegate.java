@@ -16,6 +16,8 @@ import android.graphics.RectF;
 
 import androidx.annotation.Nullable;
 
+import java.util.List;
+
 import org.thunderdog.challegram.loader.ImageGalleryFile;
 
 public interface CameraDelegate {
@@ -57,6 +59,8 @@ public interface CameraDelegate {
    * or when switching to other camera from zoomed one.
    * */
   void onZoomChanged (float zoom);
+
+  default void onLensesChanged (List<CameraLens> lenses, float currentZoom, @Nullable String activeCameraId) { }
 
   /**
    * Called when camera source has been changed.

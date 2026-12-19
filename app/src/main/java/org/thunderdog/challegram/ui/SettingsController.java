@@ -703,6 +703,9 @@ public class SettingsController extends ViewController<Void> implements
     ArrayUtils.ensureCapacity(items, 27);
 
     items.add(new ListItem(ListItem.TYPE_EMPTY_OFFSET));
+    items.add(newPersonalChannelItem());
+    items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
+    items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
     if (Settings.instance().showPeerIds()) {
       items.add(new ListItem(ListItem.TYPE_INFO_SETTING, R.id.btn_peer_id, R.drawable.baseline_identifier_24, R.string.UserId).setContentStrings(R.string.LoadingInformation, R.string.LoadingInformation));
       items.add(new ListItem(ListItem.TYPE_SEPARATOR));
@@ -945,9 +948,26 @@ public class SettingsController extends ViewController<Void> implements
     }
     executeOnUiThreadOptional(() -> {
       this.userFull = userFull;
+      checkPersonalChannel();
       checkBirthdate();
       setBio(userFull.bio);
     });
+  }
+
+  private ListItem newPersonalChannelItem () {
+    long personalChatId = userFull != null ? userFull.personalChatId : 0;
+    if (personalChatId != 0) {
+      return new ListItem(ListItem.TYPE_PERSONAL_CHANNEL, R.id.btn_personalChannel).setLongId(personalChatId);
+    }
+    return new ListItem(ListItem.TYPE_SETTING, R.id.btn_personalChannel, R.drawable.baseline_bullhorn_24, R.string.FrogramPersonalChannel);
+  }
+
+  private void checkPersonalChannel () {
+    int position = adapter.indexOfViewById(R.id.btn_personalChannel);
+    if (position == -1) return;
+    ListItem next = newPersonalChannelItem();
+    adapter.getItems().set(position, next);
+    adapter.notifyItemChanged(position);
   }
 
   private static ListItem newBirthdateItem () {
@@ -1234,7 +1254,13 @@ public class SettingsController extends ViewController<Void> implements
       return;
     }
     final int viewId = v.getId();
-    if (viewId == R.id.btn_bio) {
+    if (viewId == R.id.btn_personalChannel) {
+      long currentId = userFull != null ? userFull.personalChatId : 0;
+      PersonalChannelPicker.show(this, currentId, newChatId -> {
+        if (userFull != null) userFull.personalChatId = newChatId;
+        checkPersonalChannel();
+      });
+    } else if (viewId == R.id.btn_bio) {
       EditBioController c = new EditBioController(context, tdlib);
       c.setArguments(new EditBioController.Arguments(about != null ? about.text : "", 0));
       navigateTo(c);
