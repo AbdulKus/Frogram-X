@@ -44,6 +44,16 @@ public abstract class CameraApi {
 
   protected int mSurfaceWidth, mSurfaceHeight;
 
+  protected volatile int roundFrameRate = 30;
+
+  public final int getRoundSize () {
+    return manager.getMaxResolution();
+  }
+
+  public final int getRoundFrameRate () {
+    return roundFrameRate;
+  }
+
   protected CameraFeatures mFeatures;
   protected int mFlashMode = CameraFeatures.FEATURE_FLASH_OFF;
   protected float mZoom;
@@ -274,6 +284,16 @@ public abstract class CameraApi {
     return mFlashMode;
   }
 
+  final boolean setRoundTorch (boolean enabled) {
+    assertCameraThread();
+    if (enabled && (!manager.useRoundRender() || !isCameraActive || mFeatures == null ||
+        mFeatures.has(CameraFeatures.FEATURE_FACING_FRONT) || !mFeatures.has(CameraFeatures.FEATURE_FLASH_TORCH))) return false;
+    if (enabled || mFlashMode == CameraFeatures.FEATURE_FLASH_TORCH) {
+      setFlashMode(enabled ? CameraFeatures.FEATURE_FLASH_TORCH : CameraFeatures.FEATURE_FLASH_OFF);
+    }
+    return mFlashMode == CameraFeatures.FEATURE_FLASH_TORCH;
+  }
+
   protected final void resetFlashMode () {
     setFlashMode(CameraFeatures.FEATURE_FLASH_OFF);
   }
@@ -283,7 +303,7 @@ public abstract class CameraApi {
     if (this.mFlashMode != mode) {
       boolean success = false;
       try {
-        if (mFeatures == null || mode == CameraFeatures.FEATURE_FLASH_OFF || mode == CameraFeatures.FEATURE_FLASH_FAKE || mFeatures.canFlash(false)) {
+        if (mFeatures == null || mode == CameraFeatures.FEATURE_FLASH_OFF || mode == CameraFeatures.FEATURE_FLASH_FAKE || mode == CameraFeatures.FEATURE_FLASH_TORCH || mFeatures.canFlash(false)) {
           onFlashModeChange(mode);
         }
         success = true;

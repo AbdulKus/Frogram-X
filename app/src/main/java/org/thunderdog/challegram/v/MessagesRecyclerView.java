@@ -62,6 +62,10 @@ public class MessagesRecyclerView extends RecyclerView implements FactorAnimator
   private boolean capturingGlass;
 
   public void drawForGlass (Canvas canvas) {
+    drawForGlass(canvas, false);
+  }
+
+  public void drawForGlass (Canvas canvas, boolean navigating) {
     capturingGlass = true;
     org.thunderdog.challegram.util.GlassRenderState.begin();
     try {
@@ -81,9 +85,9 @@ public class MessagesRecyclerView extends RecyclerView implements FactorAnimator
           if (alpha < 1f) canvas.saveLayerAlpha(0, 0, child.getWidth(), child.getHeight(), Math.round(255f * alpha));
           if (child instanceof org.thunderdog.challegram.component.chat.MessageView) {
             org.thunderdog.challegram.component.chat.MessageView message = (org.thunderdog.challegram.component.chat.MessageView) child;
-            if (message.getMessage() != null) message.drawForGlass(canvas);
+            if (message.getMessage() != null) message.drawForGlass(canvas, navigating);
           } else if (child instanceof org.thunderdog.challegram.component.chat.MessageViewGroup) {
-            ((org.thunderdog.challegram.component.chat.MessageViewGroup) child).drawForGlass(canvas);
+            ((org.thunderdog.challegram.component.chat.MessageViewGroup) child).drawForGlass(canvas, navigating);
           }
         }
         canvas.restoreToCount(save);

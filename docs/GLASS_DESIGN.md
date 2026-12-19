@@ -247,6 +247,13 @@ This is the reference for new and existing floating UI. Shared implementation:
   Reserved pages also paint their status-area background while sliding, so
   the outgoing page cannot expose black window strips beneath the status fade.
 
+- During chat navigation, move the blurred image with the message list inside
+  the stationary header and composer. Refresh changed rows on the next frame,
+  including photos decoded mid-slide. Keep the idle capture budget after settling.
+- Video-note recording places a circular flash toggle next to camera switching
+  and view-once controls. Fade white behind the live front-camera circle and
+  recording controls over 150ms. Use the torch on a supported rear camera.
+  Clear the light when switching lenses or leaving recording.
 - The composer glass follows the laid-out input in the same frame. On line
   wrap and deletion, the surface grows or shrinks from the top and its bottom
   stays aligned with the input. Reply and keyboard offsets share that geometry.

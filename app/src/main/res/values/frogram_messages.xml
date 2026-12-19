@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <item name="btn_60fpsRounds" type="id" />
+  <string name="FrogramRound60Fps">60 FPS when supported</string>
+  <string name="FrogramRoundFlash">Flash</string>
   <item name="btn_frogramGroupCall" type="id" />
   <item name="btn_frogramHistory" type="id" />
   <item name="btn_frogramAi" type="id" />

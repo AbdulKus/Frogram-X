@@ -150,7 +150,7 @@ public class MessageViewGroup extends ViewGroup implements Destroyable, AttachDe
     invalidateGlassBitmap();
   }
 
-  public void drawForGlass (Canvas canvas) {
+  public void drawForGlass (Canvas canvas, boolean navigating) {
     if (messageView == null || messageView.getMessage() == null) return;
     if (canvas.isHardwareAccelerated()) {
       drawGlassContents(canvas);
@@ -168,7 +168,7 @@ public class MessageViewGroup extends ViewGroup implements Destroyable, AttachDe
     long remaining = GLASS_CONTENT_REFRESH_MS - (now - lastGlassBitmapTime);
     float currentTranslation = messageView.getMessage().getTranslation();
     boolean translationChanged = glassBitmap == null || glassBitmapTranslation != currentTranslation;
-    boolean needRedraw = sizeChanged || glassBitmapDirty || translationChanged || (glassContentInvalidated && remaining <= 0);
+    boolean needRedraw = sizeChanged || glassBitmapDirty || translationChanged || (glassContentInvalidated && (navigating || remaining <= 0));
     if (!needRedraw && glassContentInvalidated) {
       // A quiet image load may be the final invalidation. Refresh once when the
       // row's capture budget opens, even if the user has stopped scrolling.

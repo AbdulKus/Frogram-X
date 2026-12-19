@@ -104,6 +104,8 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
 
   private static String getFlashMode (int flashMode) {
     switch (flashMode) {
+      case CameraFeatures.FEATURE_FLASH_TORCH:
+        return Camera.Parameters.FLASH_MODE_TORCH;
       case CameraFeatures.FEATURE_FLASH_AUTO:
         return Camera.Parameters.FLASH_MODE_AUTO;
       case CameraFeatures.FEATURE_FLASH_ON:
@@ -294,6 +296,23 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
     // Then, set output size
     setupCameraSizes(params);
 
+    roundFrameRate = 30;
+    if (manager.useRoundRender() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      int[] range = RoundCapture.bestRange(params.getSupportedPreviewFpsRange(), Settings.instance().prefer60FpsRoundVideos());
+      if (range != null) {
+        int[] original = new int[2];
+        params.getPreviewFpsRange(original);
+        params.setPreviewFpsRange(range[0], range[1]);
+        try {
+          camera.setParameters(params);
+          roundFrameRate = range[1] / 1000;
+          return;
+        } catch (RuntimeException unsupportedCombination) {
+          // Camera1 reports ranges independently of the selected preview size.
+          params.setPreviewFpsRange(original[0], original[1]);
+        }
+      }
+    }
     camera.setParameters(params);
   }
 
@@ -334,7 +353,10 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
       sizes.addAll(previewSizes);
 
       int maxResolution = manager.getMaxResolution();
-      if (maxResolution != 0) {
+      if (manager.useRoundRender() && maxResolution > 0) {
+        // The GL renderer crops a square out of the short side.
+        Collections.sort(sizes, (a, b) -> RoundCapture.compare(a.width, a.height, b.width, b.height, maxResolution));
+      } else if (maxResolution != 0) {
         sortPreviewSizes(sizes, maxResolution, maxResolution, 16f / 9f);
       } else {
         sortPreviewSizes(sizes, previewWidth, previewHeight, previewRatio);

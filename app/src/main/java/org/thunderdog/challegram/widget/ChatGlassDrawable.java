@@ -405,24 +405,14 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   }
 
   /** Render a cached backdrop into the shared shell without relayout or recapture. */
-  public void drawNavigationSurface (Canvas canvas, RectF bounds, float opacity) {
+  public void drawNavigationSurface (Canvas canvas, RectF bounds, float pageX, int pageWidth, float opacity) {
     if (bounds.isEmpty() || opacity <= 0f) return;
     int save = canvas.save();
     float radius = getRadius(bounds);
     navigationClip.reset();
     navigationClip.addRoundRect(bounds, radius, radius, Path.Direction.CW);
     canvas.clipPath(navigationClip);
-    paint.setShader(null);
-    if (sample != null && !panel.isEmpty()) {
-      float scaleX = bounds.width() / panel.width(), scaleY = bounds.height() / panel.height();
-      navigationSampleBounds.set(bounds.left + (sampleBounds.left - panel.left) * scaleX,
-        bounds.top + (sampleBounds.top - panel.top) * scaleY,
-        bounds.left + (sampleBounds.right - panel.left) * scaleX,
-        bounds.top + (sampleBounds.bottom - panel.top) * scaleY);
-      paint.setColor(Color.WHITE);
-      paint.setAlpha(Math.round(opacity * 255f));
-      canvas.drawBitmap(sample, null, navigationSampleBounds, paint);
-    }
+    if (sample != null) drawNavigationBackdrop(canvas, bounds, pageX, pageWidth, opacity);
     drawNavigationFills(canvas, bounds, opacity, surfaceColor(colorId), sample != null);
     canvas.restoreToCount(save);
     drawNavigationOutline(canvas, bounds, radius, opacity);
@@ -690,7 +680,7 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
       else if (wallpaper != null) wallpaper.drawForGlass(sampleCanvas);
       if (messages != null && messages.getWidth() > 0) {
         sampleCanvas.translate(messagesX, messagesY);
-        messages.drawForGlass(sampleCanvas);
+        messages.drawForGlass(sampleCanvas, navigationFrozen);
         if (videoLayer != null) videoLayer.draw(sampleCanvas);
       }
     } finally {

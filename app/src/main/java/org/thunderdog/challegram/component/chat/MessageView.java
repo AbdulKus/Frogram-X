@@ -488,7 +488,7 @@ public class MessageView extends SparseDrawableView implements Destroyable, Draw
     glassBitmapDirty = true;
   }
 
-  public void drawForGlass (Canvas c) {
+  public void drawForGlass (Canvas c, boolean navigating) {
     if (msg == null) return;
     if (c.isHardwareAccelerated()) {
       onDraw(c);
@@ -506,7 +506,7 @@ public class MessageView extends SparseDrawableView implements Destroyable, Draw
     long remaining = GLASS_CONTENT_REFRESH_MS - (now - lastGlassBitmapTime);
     float currentTranslation = msg.getTranslation();
     boolean translationChanged = glassBitmap == null || glassBitmapTranslation != currentTranslation;
-    boolean needRedraw = sizeChanged || glassBitmapDirty || translationChanged || (glassContentInvalidated && remaining <= 0);
+    boolean needRedraw = sizeChanged || glassBitmapDirty || translationChanged || (glassContentInvalidated && (navigating || remaining <= 0));
     if (!needRedraw && glassContentInvalidated) {
       // A quiet image load may be the final invalidation. Refresh once when the
       // row's capture budget opens, even if the user has stopped scrolling.

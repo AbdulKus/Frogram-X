@@ -180,8 +180,6 @@ public class Device {
 
   public static final boolean HIDE_POPUP_KEYBOARD = MANUFACTURER == BLACKBERRY && Build.VERSION.SDK_INT <= Build.VERSION_CODES.LOLLIPOP;
 
-  public static final boolean NEED_HQ_ROUND_VIDEOS = IS_SAMSUNG_SGS_FAMILY || StringUtils.equalsOrBothEmpty(Build.DEVICE, "zeroflte") || StringUtils.equalsOrBothEmpty(Build.DEVICE, "zenlte");
-
   public static final boolean HAS_BUGGY_REGION_DECODER = MANUFACTURER == ASUS && (PRODUCT == ASUS_ZENFONE_3 || (Build.MODEL != null && StringUtils.equalsOrBothEmpty(Build.MODEL, "ASUS_Z010DD")));
 
   public static final boolean NEED_ADD_KEYBOARD_SIZE = IS_SAMSUNG_SGS_FAMILY;

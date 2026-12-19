@@ -60,3 +60,65 @@ public class RoundCrop {
   }
 }
 '''
+
+
+class RoundCaptureTest(unittest.TestCase):
+    def test_short_side_and_frame_rate(self):
+        source = ROOT / 'app/src/main/java/org/thunderdog/challegram/ui/camera/legacy/RoundCapture.java'
+        with tempfile.TemporaryDirectory(prefix='frogram-capture-') as folder:
+            fixture = Path(folder) / 'CaptureTest.java'
+            fixture.write_text('''
+package org.thunderdog.challegram.ui.camera.legacy;
+import java.util.Arrays;
+
+public class CaptureTest {
+  public static void main(String[] args) {
+    assert RoundCapture.compare(640, 480, 720, 400, 480) < 0;
+    assert RoundCapture.compare(480, 640, 1280, 720, 640) > 0;
+    assert RoundCapture.compare(640, 360, 320, 240, 640) < 0;
+    assert RoundCapture.compare(960, 720, 1280, 720, 640) < 0;
+    int[] slow = {15000, 30000}, fast = {30000, 60000}, fixed = {60000, 60000};
+    int[] highSpeed = {120000, 120000};
+    assert RoundCapture.bestRange(Arrays.asList(slow, fast, fixed, highSpeed), true) == fixed;
+    assert RoundCapture.bestRange(Arrays.asList(fast, slow), true) == fast;
+    assert RoundCapture.bestRange(Arrays.asList(highSpeed, slow), true) == slow;
+    assert RoundCapture.bestRange(Arrays.asList(highSpeed), true) == null;
+    assert RoundCapture.bestRange(null, true) == null;
+    assert RoundCapture.bestRange(Arrays.asList(fixed, slow, fast), false) == slow;
+    assert RoundCapture.bestRange(Arrays.asList(fast, fixed), false) == null;
+  }
+}
+''')
+            subprocess.run(['javac', '-d', folder, str(source), str(fixture)], check=True)
+            subprocess.run(['java', '-ea', '-cp', folder,
+                            'org.thunderdog.challegram.ui.camera.legacy.CaptureTest'], check=True)
+
+    def test_quality_preferences_default_on_and_save_independently(self):
+        source = (ROOT / 'app/src/main/java/org/thunderdog/challegram/unsorted/Settings.java').read_text()
+        keys = '\n'.join(line for line in source.splitlines() if 'static final String KEY_ROUND_VIDEO_' in line)
+        methods = '\n'.join(method(source, signature) for signature in (
+            'public boolean needHqRoundVideos (', 'public void setNeedHqRoundVideos (',
+            'public boolean prefer60FpsRoundVideos (', 'public void setPrefer60FpsRoundVideos ('))
+        with tempfile.TemporaryDirectory(prefix='frogram-round-settings-') as folder:
+            fixture = Path(folder) / 'RoundSettings.java'
+            fixture.write_text('''
+public class RoundSettings {
+  static final java.util.Map<String, Boolean> db = new java.util.HashMap<>();
+  boolean getBoolean(String key, boolean fallback) { return db.getOrDefault(key, fallback); }
+  void putBoolean(String key, boolean value) { db.put(key, value); }
+  ''' + keys + methods + '''
+  public static void main(String[] args) {
+    RoundSettings s = new RoundSettings();
+    assert s.needHqRoundVideos() && s.prefer60FpsRoundVideos();
+    s.setNeedHqRoundVideos(false);
+    assert !s.needHqRoundVideos() && s.prefer60FpsRoundVideos();
+    s.setPrefer60FpsRoundVideos(false);
+    s = new RoundSettings();
+    assert !s.needHqRoundVideos() && !s.prefer60FpsRoundVideos();
+    s.setNeedHqRoundVideos(true);
+    assert s.needHqRoundVideos() && !s.prefer60FpsRoundVideos();
+  }
+}
+''')
+            subprocess.run(['javac', str(fixture)], check=True)
+            subprocess.run(['java', '-ea', '-cp', folder, 'RoundSettings'], check=True)

@@ -38,7 +38,6 @@ import org.thunderdog.challegram.U;
 import org.thunderdog.challegram.component.base.SettingView;
 import org.thunderdog.challegram.component.user.RemoveHelper;
 import org.thunderdog.challegram.config.Config;
-import org.thunderdog.challegram.config.Device;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.helper.LocationHelper;
 import org.thunderdog.challegram.navigation.SettingsWrapBuilder;
@@ -276,6 +275,8 @@ public class SettingsThemeController extends SettingsPageController<SettingsThem
           }
         } else if (itemId == R.id.btn_hqRounds) {
           v.getToggler().setRadioEnabled(Settings.instance().needHqRoundVideos(), isUpdate);
+        } else if (itemId == R.id.btn_60fpsRounds) {
+          v.getToggler().setRadioEnabled(Settings.instance().prefer60FpsRoundVideos(), isUpdate);
         } else if (itemId == R.id.btn_rearRounds) {
           v.getToggler().setRadioEnabled(Settings.instance().startRoundWithRear(), isUpdate);
         } else if (itemId == R.id.btn_autoNightModeScheduled_timeOff || itemId == R.id.btn_autoNightModeScheduled_timeOn) {
@@ -583,9 +584,11 @@ public class SettingsThemeController extends SettingsPageController<SettingsThem
       items.add(new ListItem(ListItem.TYPE_VALUED_SETTING_COMPACT, R.id.btn_earpieceModeVideo, 0, R.string.EarpieceMode));
       items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
       items.add(new ListItem(ListItem.TYPE_RADIO_SETTING, R.id.btn_rearRounds, 0, R.string.UseRearRoundVideos));
-      if (!Device.NEED_HQ_ROUND_VIDEOS && Config.ROUND_VIDEOS_RECORD_SUPPORTED) {
+      if (Config.ROUND_VIDEOS_RECORD_SUPPORTED) {
         items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
         items.add(new ListItem(ListItem.TYPE_RADIO_SETTING, R.id.btn_hqRounds, 0, R.string.UseHqRoundVideos));
+        items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
+        items.add(new ListItem(ListItem.TYPE_RADIO_SETTING, R.id.btn_60fpsRounds, 0, R.string.FrogramRound60Fps));
       }
       items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
 
@@ -1072,6 +1075,8 @@ public class SettingsThemeController extends SettingsPageController<SettingsThem
       }
     } else if (viewId == R.id.btn_hqRounds) {
       Settings.instance().setNeedHqRoundVideos(adapter.toggleView(v));
+    } else if (viewId == R.id.btn_60fpsRounds) {
+      Settings.instance().setPrefer60FpsRoundVideos(adapter.toggleView(v));
     } else if (viewId == R.id.btn_rearRounds) {
       Settings.instance().setStartRoundWithRear(adapter.toggleView(v));
     } else if (viewId == R.id.btn_autoNightModeScheduled_location) {

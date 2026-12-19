@@ -358,6 +358,8 @@ public class Settings {
 
   private static final String KEY_QUICK_REACTION = "quick_reaction";
   private static final String KEY_QUICK_REACTIONS = "quick_reactions";
+  private static final String KEY_ROUND_VIDEO_HQ = "round_video_hq";
+  private static final String KEY_ROUND_VIDEO_60_FPS = "round_video_60_fps";
   private static final String KEY_QUICK_REACTION_DOUBLE_TAP = "quick_reaction_double_tap";
   private static final String KEY_BIG_REACTIONS_IN_CHANNELS = "big_reactions_in_channels";
   private static final String KEY_BIG_REACTIONS_IN_CHATS = "big_reactions_in_chats";
@@ -401,7 +403,7 @@ public class Settings {
   private static final int FLAG_OTHER_DISABLE_CUSTOM_VIBRATIONS = 1 << 22;
   private static final int FLAG_OTHER_DISABLE_ADDITIONAL_SYNC = 1 << 23;
   private static final int FLAG_OTHER_PREFER_VIDEO_MODE = 1 << 25;
-  private static final int FLAG_OTHER_HQ_ROUND_VIDEOS = 1 << 26;
+  // Bit 26 was the old opt-in HQ flag. Keep it reserved for existing installs.
   private static final int FLAG_OTHER_USE_SYSTEM_FONTS = 1 << 27;
   private static final int FLAG_OTHER_START_ROUND_REAR = 1 << 28;
   private static final int FLAG_OTHER_DISABLE_BIG_EMOJI = 1 << 29;
@@ -3047,11 +3049,20 @@ public class Settings {
   }
 
   public boolean needHqRoundVideos () {
-    return Device.NEED_HQ_ROUND_VIDEOS || checkSetting(FLAG_OTHER_HQ_ROUND_VIDEOS);
+    // The old bit could not distinguish an untouched default from an explicit off.
+    return getBoolean(KEY_ROUND_VIDEO_HQ, true);
   }
 
   public void setNeedHqRoundVideos (boolean needRoundVideos) {
-    setSetting(FLAG_OTHER_HQ_ROUND_VIDEOS, needRoundVideos);
+    putBoolean(KEY_ROUND_VIDEO_HQ, needRoundVideos);
+  }
+
+  public boolean prefer60FpsRoundVideos () {
+    return getBoolean(KEY_ROUND_VIDEO_60_FPS, true);
+  }
+
+  public void setPrefer60FpsRoundVideos (boolean enabled) {
+    putBoolean(KEY_ROUND_VIDEO_60_FPS, enabled);
   }
 
   public boolean startRoundWithRear () {

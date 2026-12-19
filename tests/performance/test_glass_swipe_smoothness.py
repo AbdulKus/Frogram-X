@@ -24,10 +24,10 @@ class GlassSwipeSmoothnessTest(unittest.TestCase):
         for src, expr in (
             (mv, "float currentTranslation = msg.getTranslation();"),
             (mv, "boolean translationChanged = glassBitmap == null || glassBitmapTranslation != currentTranslation;"),
-            (mv, "boolean needRedraw = sizeChanged || glassBitmapDirty || translationChanged || (glassContentInvalidated && remaining <= 0);"),
+            (mv, "boolean needRedraw = sizeChanged || glassBitmapDirty || translationChanged || (glassContentInvalidated && (navigating || remaining <= 0));"),
             (mvg, "float currentTranslation = messageView.getMessage().getTranslation();"),
             (mvg, "boolean translationChanged = glassBitmap == null || glassBitmapTranslation != currentTranslation;"),
-            (mvg, "boolean needRedraw = sizeChanged || glassBitmapDirty || translationChanged || (glassContentInvalidated && remaining <= 0);"),
+            (mvg, "boolean needRedraw = sizeChanged || glassBitmapDirty || translationChanged || (glassContentInvalidated && (navigating || remaining <= 0));"),
         ):
             self.assertIn(expr, src)
 
@@ -56,6 +56,7 @@ public class GlassSwipeRegression {
   static final long GLASS_CONTENT_REFRESH_MS = 150L;
   static class Row {
     Object glassBitmap = new Object();
+    boolean navigating;
     boolean sizeChanged, glassBitmapDirty, glassContentInvalidated;
     float glassBitmapTranslation;
     long lastGlassBitmapTime;
@@ -64,7 +65,7 @@ public class GlassSwipeRegression {
       if (idleInvalidation) glassContentInvalidated = true;
       long remaining = GLASS_CONTENT_REFRESH_MS - (now - lastGlassBitmapTime);
       boolean translationChanged = glassBitmap == null || glassBitmapTranslation != currentTranslation;
-      boolean needRedraw = sizeChanged || glassBitmapDirty || translationChanged || (glassContentInvalidated && remaining <= 0);
+      boolean needRedraw = sizeChanged || glassBitmapDirty || translationChanged || (glassContentInvalidated && (navigating || remaining <= 0));
       if (needRedraw) {
         glassBitmapDirty = false;
         glassContentInvalidated = false;
@@ -83,6 +84,11 @@ public class GlassSwipeRegression {
     check(!r.step(1150L, 24f, true), "still inside 150ms cooldown from t=1033");
     check(r.step(1184L, 24f, false), "cooldown expires at +150ms with no new swipe");
     check(r.step(1200L, 0f, true), "snap-back to 0 must update immediately");
+    r.navigating = true;
+    check(r.step(1216L, 0f, true), "new photo must reach glass during page motion");
+    check(!r.step(1232L, 0f, false), "unchanged rows must reuse captures");
+    r.navigating = false;
+    check(!r.step(1248L, 0f, true), "restore idle budget after navigation");
     System.out.println("Glass swipe smoothness passed");
   }
 }

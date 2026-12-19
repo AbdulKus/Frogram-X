@@ -38,7 +38,6 @@ import org.thunderdog.challegram.Log;
 import org.thunderdog.challegram.U;
 import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.ui.camera.legacy.CameraApi;
-import org.thunderdog.challegram.unsorted.Settings;
 import org.thunderdog.challegram.video.Mp4Output;
 import org.thunderdog.challegram.video.old.Mp4Movie;
 import org.thunderdog.challegram.video.old.Mp4OutputImpl;
@@ -103,6 +102,7 @@ public class RoundVideoRecorder {
   }
 
   private final CameraApi context;
+  private final int videoNoteSize;
 
   private final Handler cameraHandler, backgroundHandler;
 
@@ -118,6 +118,7 @@ public class RoundVideoRecorder {
 
   public RoundVideoRecorder (CameraApi context, SurfaceTexture previewSurface) {
     this.context = context;
+    this.videoNoteSize = context.getRoundSize();
     this.cameraHandler = new RoundHandler(context.getCameraHandler().getLooper(), this, false);
     this.backgroundHandler = new RoundHandler(context.getBackgroundHandler().getLooper(), this, true);
     this.previewSurface = previewSurface;
@@ -767,16 +768,7 @@ public class RoundVideoRecorder {
 
     if (isCapturing()) {
       if (!recording) {
-        int resolution;
-        int bitrate;
-        if (Settings.instance().needHqRoundVideos()) {
-          resolution = 320;
-          bitrate = 600000;
-        } else {
-          resolution = 240;
-          bitrate = 400000;
-        }
-        videoEncoder.startRecording(cameraFile, resolution, bitrate, EGL14.eglGetCurrentContext());
+        videoEncoder.startRecording(cameraFile, context.getRoundFrameRate(), EGL14.eglGetCurrentContext());
         recordStartTime = SystemClock.uptimeMillis();
         recording = true;
         dispatchVideoRecordStarted(workingKey, recordStartTime);
@@ -891,13 +883,13 @@ public class RoundVideoRecorder {
 
     private static final String VIDEO_MIME_TYPE = "video/avc";
     private static final String AUDIO_MIME_TYPE = "audio/mp4a-latm";
-    private static final int FRAME_RATE = 30;
+
     private static final int IFRAME_INTERVAL = 1;
 
     private File videoFile;
     private int videoWidth;
     private int videoHeight;
-    private int videoBitrate;
+    private int frameRate;
     private boolean videoConvertFirstWrite = true;
 
     private Surface surface;
@@ -1009,11 +1001,10 @@ public class RoundVideoRecorder {
       }
     };
 
-    public void startRecording(File outputFile, int size, int bitRate, android.opengl.EGLContext sharedContext) {
+    public void startRecording(File outputFile, int fps, android.opengl.EGLContext sharedContext) {
       videoFile = outputFile;
-      videoWidth = size;
-      videoHeight = size;
-      videoBitrate = bitRate;
+      videoWidth = videoHeight = videoNoteSize;
+      frameRate = fps;
       sharedEglContext = sharedContext;
 
       synchronized (sync) {
@@ -1129,6 +1120,10 @@ public class RoundVideoRecorder {
       }
       synchronized (cameraFrameLock) {
         if (cameraSurface == null || !RoundVideoRecorder.this.cameraId.equals(cameraId) || timestampNanos != cameraTimestamp) return;
+        // Preserve camera timestamps. Drop surplus frames if the codec is
+        // limited to 30 fps or the user switched to a faster camera.
+        if (frameRate == 30 && lastCameraId.equals(cameraId) && lastTimestamp >= 0 &&
+            timestampNanos - lastTimestamp < 25000000L) return;
         encodeCameraFrame(timestampNanos, cameraId);
       }
     }
@@ -1262,6 +1257,23 @@ public class RoundVideoRecorder {
       handler.exit();
     }
 
+    private void startVideoEncoder () {
+      if (Build.VERSION.SDK_INT >= 21 && frameRate > 30 &&
+          !videoEncoder.getCodecInfo().getCapabilitiesForType(VIDEO_MIME_TYPE).getVideoCapabilities()
+            .areSizeAndRateSupported(videoWidth, videoHeight, frameRate)) {
+        frameRate = 30;
+      }
+      int bitrate = videoWidth >= 640 ? 2400000 : 1500000;
+      MediaFormat format = MediaFormat.createVideoFormat(VIDEO_MIME_TYPE, videoWidth, videoHeight);
+      format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+      format.setInteger(MediaFormat.KEY_BIT_RATE, frameRate == 60 ? bitrate * 3 / 2 : bitrate);
+      format.setInteger(MediaFormat.KEY_FRAME_RATE, frameRate);
+      format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, IFRAME_INTERVAL);
+      videoEncoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+      surface = videoEncoder.createInputSurface();
+      videoEncoder.start();
+    }
+
     private void prepareEncoder() {
       try {
         for (int a = 0; a < 3; a++) {
@@ -1316,16 +1328,17 @@ public class RoundVideoRecorder {
 
         videoEncoder = MediaCodec.createEncoderByType(VIDEO_MIME_TYPE);
 
-        MediaFormat format = MediaFormat.createVideoFormat(VIDEO_MIME_TYPE, videoWidth, videoHeight);
-
-        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        format.setInteger(MediaFormat.KEY_BIT_RATE, videoBitrate);
-        format.setInteger(MediaFormat.KEY_FRAME_RATE, FRAME_RATE);
-        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, IFRAME_INTERVAL);
-
-        videoEncoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-        surface = videoEncoder.createInputSurface();
-        videoEncoder.start();
+        try {
+          startVideoEncoder();
+        } catch (RuntimeException error) {
+          if (frameRate <= 30) throw error;
+          // Some codecs advertise 60 fps but reject it for a surface input.
+          if (surface != null) surface.release();
+          videoEncoder.release();
+          frameRate = 30;
+          videoEncoder = MediaCodec.createEncoderByType(VIDEO_MIME_TYPE);
+          startVideoEncoder();
+        }
 
         Mp4Movie movie = new Mp4Movie();
         movie.setCacheFile(videoFile);

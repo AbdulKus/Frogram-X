@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="FrogramRound60Fps">60 FPS при наличии поддержки</string>
+  <string name="FrogramRoundFlash">Вспышка</string>
   <string name="FrogramEditHistory">История изменений</string>
   <string name="FrogramHistoryLatest">Последняя версия · %1$s</string>
   <string name="FrogramTranscribe">Расшифровать</string>

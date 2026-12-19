@@ -80,7 +80,12 @@ class GlassPolishAndCallsTest(unittest.TestCase):
         self.assertIn('isHeaderBackgroundOccludedForTransition', vc_src)
         self.assertIn('hasSample', glass_src)
         self.assertIn('page instanceof org.thunderdog.challegram.navigation.GlassPageContent', method(transition_src, 'private void drawHeaderBacking ('))
-        self.assertIn('!from.glass.hasSample() || !to.glass.hasSample()', method(transition_src, 'public boolean onPreDraw ('))
+        pre_draw = method(transition_src, 'public boolean onPreDraw (')
+        # Both endpoints must refresh even when the previous sample exists.
+        self.assertIn('if (!from.glass.hasSample()) from.refreshBackdrop();', pre_draw)
+        self.assertIn('if (!to.glass.hasSample()) to.refreshBackdrop();', pre_draw)
+        self.assertRegex(pre_draw, r'to\.captureForeground\([^;]+;\s*(?://[^\n]*\n\s*)*from\.refreshBackdrop\(\);\s*to\.refreshBackdrop\(\);')
+        self.assertIn('page.getTranslationX()', method(transition_src, 'private void drawBottom ('))
         on_draw = method(transition_src, 'protected void onDraw (')
         self.assertIn('isHeaderBackgroundOccludedForTransition()', on_draw)
         self.assertIn('computeChromeAlpha', on_draw)

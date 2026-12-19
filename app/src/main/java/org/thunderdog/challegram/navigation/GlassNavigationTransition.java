@@ -8,7 +8,6 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewTreeObserver;
 
@@ -224,7 +223,7 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
 
     private void drawBottom (Canvas canvas, float alpha) {
       if (alpha <= 0f) return;
-      for (Surface entry : bottomSurfaces) if (entry.view.getVisibility() == VISIBLE) entry.glass.drawNavigationSurface(canvas, entry.bounds, alpha);
+      for (Surface entry : bottomSurfaces) if (entry.view.getVisibility() == VISIBLE) entry.glass.drawNavigationSurface(canvas, entry.bounds, page.getTranslationX(), page.getWidth(), alpha);
       draw(canvas, bottom, alpha);
     }
   }
@@ -282,7 +281,6 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
   private boolean sharedAccountTransition;
   private GlassNavigationMotion.Geometry geometry;
   private ViewTreeObserver observer;
-  private long lastBackdropUpdate;
 
   public GlassNavigationTransition (Context context, HeaderView header) {
     super(context);
@@ -302,7 +300,6 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
     this.forward = forward;
     progress = 0f;
     prepared = false;
-    lastBackdropUpdate = 0;
     int color = org.thunderdog.challegram.util.StatusBarScrim.backgroundColor();
     int fadeHeight = org.thunderdog.challegram.util.StatusBarScrim.height(header.getEffectiveTopOffset());
     status.setShader(org.thunderdog.challegram.util.StatusBarScrim.create(color, header.getEffectiveTopOffset(), fadeHeight));
@@ -364,7 +361,6 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
         prepared = true;
         if (!from.glass.hasSample()) from.refreshBackdrop();
         if (!to.glass.hasSample()) to.refreshBackdrop();
-        lastBackdropUpdate = SystemClock.uptimeMillis();
         geometry = new GlassNavigationMotion.Geometry(from.bounds.bottom, to.bounds.bottom);
       } catch (RuntimeException | OutOfMemoryError error) {
         android.util.Log.w("GlassNavigation", "Foreground capture unavailable", error);
@@ -379,12 +375,10 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
       float outgoing = GlassNavigationMotion.outgoing(progress);
       from.captureForeground(this, outgoing, outgoing);
       to.captureForeground(this, geometry.incoming(progress), GlassNavigationMotion.incomingBottom(progress));
-      long now = SystemClock.uptimeMillis();
-      if (now - lastBackdropUpdate >= 96L || progress == 1f || !from.glass.hasSample() || !to.glass.hasSample()) {
-        from.refreshBackdrop();
-        to.refreshBackdrop();
-        lastBackdropUpdate = now;
-      }
+      // Clean captures are cached. A newly decoded photo must reach the shell
+      // on the same frame as the sliding message list.
+      from.refreshBackdrop();
+      to.refreshBackdrop();
     } catch (RuntimeException | OutOfMemoryError error) {
       android.util.Log.w("GlassNavigation", "Foreground update unavailable", error);
       finish();

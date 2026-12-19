@@ -29,6 +29,7 @@ import org.thunderdog.challegram.Log;
 import org.thunderdog.challegram.loader.ImageGalleryFile;
 import org.thunderdog.challegram.player.RoundVideoRecorder;
 import org.thunderdog.challegram.tool.UI;
+import org.thunderdog.challegram.ui.camera.CameraFeatures;
 import org.thunderdog.challegram.ui.camera.CameraDelegate;
 import org.thunderdog.challegram.ui.camera.CameraError;
 import org.thunderdog.challegram.ui.camera.CameraManagerTexture;
@@ -95,6 +96,22 @@ public class CameraManagerLegacy extends CameraManagerTexture {
   @UiThread
   public void switchFlashMode () {
     api.toggleFlashMode();
+  }
+
+  public synchronized boolean roundCameraFacesFront () {
+    return api.mFeatures != null && api.mFeatures.has(CameraFeatures.FEATURE_FACING_FRONT);
+  }
+
+  public synchronized boolean supportsRoundFlash () {
+    return roundCameraFacesFront() || (api.mFeatures != null && api.mFeatures.has(CameraFeatures.FEATURE_FLASH_TORCH));
+  }
+
+  public void setRoundTorch (boolean enabled, java.util.function.Consumer<Boolean> result) {
+    CameraApi camera = api;
+    camera.post(() -> {
+      boolean active = camera.setRoundTorch(enabled);
+      if (result != null) UI.post(() -> result.accept(active));
+    }, 0);
   }
 
   @Override

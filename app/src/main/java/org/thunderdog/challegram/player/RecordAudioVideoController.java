@@ -97,8 +97,11 @@ public class RecordAudioVideoController implements
   TdlibFilesManager.SimpleListener,
   BaseActivity.ActivityListener,
   ThemeChangeListener {
-  private static final int MAX_HQ_ROUND_RESOLUTION = Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP ? 360 : 480;
-  private static final int MAX_ROUND_RESOLUTION = 280;
+  private int videoNoteLength;
+  private View screenFlash;
+  private RecordControllerButton flashButton;
+  private int flashRequest;
+
   private static final int MAX_ROUND_DURATION_MS = 59500;
 
   private final BaseActivity context;
@@ -230,6 +233,7 @@ public class RecordAudioVideoController implements
         switchCameraButtonWrap.getGlassSurface().setAdaptiveForegroundListener(drawable -> switchCameraButton.invalidate());
       }
       disposableSwitchButton.setGlassSurface(controller);
+      flashButton.setGlassSurface(controller);
       stopGlassSpring();
       FrameLayoutFix.LayoutParams params = (FrameLayoutFix.LayoutParams) inputOverlayView.getLayoutParams();
       params.leftMargin = params.rightMargin = controller != null ? Screen.dp(8f) : 0;
@@ -256,6 +260,7 @@ public class RecordAudioVideoController implements
     this.switchCameraButton.invalidate();
     this.switchCameraButtonWrap.invalidate();
     this.disposableSwitchButton.invalidate();
+    this.flashButton.invalidate();
     this.videoTimelineView.invalidate();
     this.durationView.invalidate();
     this.lockView.invalidate();
@@ -340,6 +345,10 @@ public class RecordAudioVideoController implements
       this.videoBackgroundView = new RecordBackgroundView(context);
       this.videoBackgroundView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
       this.rootLayout.addView(videoBackgroundView);
+      screenFlash = new View(context);
+      screenFlash.setBackgroundColor(android.graphics.Color.WHITE);
+      screenFlash.setAlpha(0f);
+      rootLayout.addView(screenFlash, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
       this.recordingSurface = new org.thunderdog.challegram.widget.RecordingGlassView(context);
       this.recordingSurface.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
       this.rootLayout.addView(recordingSurface);
@@ -457,6 +466,12 @@ public class RecordAudioVideoController implements
       });
       this.switchCameraButtonWrap.addView(switchCameraButton);
       this.rootLayout.addView(switchCameraButtonWrap);
+
+      flashButton = new RecordFlashButton(context);
+      flashButton.init(null);
+      flashButton.setVisibility(View.INVISIBLE);
+      flashButton.setOnClickListener(v -> toggleFlash());
+      rootLayout.addView(flashButton);
 
       this.disposableSwitchButton = new RecordDisposableSwitchButton(context);
       this.disposableSwitchButton.init(null);
@@ -692,6 +707,8 @@ public class RecordAudioVideoController implements
   @Override
   public void onCameraCompletelyReady (CameraController camera) {
     if (recordMode == RECORD_MODE_VIDEO) {
+      flashButton.setVisibility(camera.getLegacyManager().supportsRoundFlash() ? View.VISIBLE : View.INVISIBLE);
+      updateLockY();
       isCameraReady = true;
       checkActualRecording(CLOSE_MODE_CANCEL);
     }
@@ -784,6 +801,7 @@ public class RecordAudioVideoController implements
 
     lockView.setTranslationX(cx - lockView.getMeasuredWidth() / 2);
     switchCameraButtonWrap.setTranslationX(cx - switchCameraButtonWrap.getMeasuredWidth() / 2f);
+    flashButton.setTranslationX(switchCameraButtonWrap.getTranslationX());
     disposableSwitchButton.setTranslationX(cx - disposableSwitchButton.getMeasuredWidth() / 2f);
     updateLockY();
     updateRecordingGeometry();
@@ -802,6 +820,8 @@ public class RecordAudioVideoController implements
     lockView.setScaleY(scale);
     switchCameraButtonWrap.setScaleX(scale);
     switchCameraButtonWrap.setScaleY(scale);
+    flashButton.setScaleX(scale);
+    flashButton.setScaleY(scale);
     disposableSwitchButton.setScaleX(scale);
     disposableSwitchButton.setScaleY(scale);
 
@@ -837,6 +857,10 @@ public class RecordAudioVideoController implements
       }
     }
 
+    flashButton.setTranslationY(y);
+    if (flashButton.getVisibility() == View.VISIBLE) {
+      y -= flashButton.getMeasuredHeight();
+    }
     disposableSwitchButton.setTranslationY(y);
     if (Views.isValid(disposableSwitchButton)) {
       y -= disposableSwitchButton.getMeasuredHeight();
@@ -915,7 +939,33 @@ public class RecordAudioVideoController implements
 
   @Override
   public void onCameraSwitched (boolean isForward, boolean toFrontFace) {
+    resetFlash();
     switchCameraButton.spinAround(isForward, toFrontFace);
+  }
+
+  private void toggleFlash () {
+    if (recordMode != RECORD_MODE_VIDEO || ownedCamera == null || !isCameraReady) return;
+    boolean enabled = !flashButton.isActive();
+    int request = ++flashRequest;
+    flashButton.setActive(enabled, true);
+    if (ownedCamera.getLegacyManager().roundCameraFacesFront()) {
+      screenFlash.animate().alpha(enabled ? 1f : 0f).setDuration(150L)
+        .setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR).start();
+    } else {
+      ownedCamera.getLegacyManager().setRoundTorch(enabled, active -> {
+        if (request == flashRequest) flashButton.setActive(active, true);
+      });
+    }
+  }
+
+  private void resetFlash () {
+    flashRequest++;
+    screenFlash.animate().cancel();
+    screenFlash.setAlpha(0f);
+    flashButton.setVisibility(View.INVISIBLE);
+    flashButton.setActive(false, false);
+    if (ownedCamera != null) ownedCamera.getLegacyManager().setRoundTorch(false, null);
+    updateLockY();
   }
 
   private float translateX, translateY;
@@ -1112,6 +1162,7 @@ public class RecordAudioVideoController implements
   }
 
   private void setRecordModeImpl (int mode) {
+    if (recordMode == RECORD_MODE_VIDEO && mode != RECORD_MODE_VIDEO) resetFlash();
     this.recordMode = mode;
     syncRecordingUi();
     context.notifyBackPressAvailabilityChanged();
@@ -1446,6 +1497,7 @@ public class RecordAudioVideoController implements
     progressView.setScaleX(videoScale);
     progressView.setScaleY(videoScale);
     switchCameraButtonWrap.setAlpha(recordingVideo ? editRange : 0);
+    flashButton.setAlpha(videoRange);
     disposableSwitchButton.setAlpha(editRange);
 
     updateMuteAlpha();
@@ -1714,7 +1766,10 @@ public class RecordAudioVideoController implements
 
   private void setupCamera (boolean isOwned) {
     ownedCamera.getManager().setPreferFrontFacingCamera(!Settings.instance().startRoundWithRear() && isOwned);
-    ownedCamera.getManager().setMaxResolution(isOwned ? (Settings.instance().needHqRoundVideos() ? MAX_HQ_ROUND_RESOLUTION : MAX_ROUND_RESOLUTION) : 0);
+    if (isOwned) {
+      videoNoteLength = Build.VERSION.SDK_INT < 21 ? 320 : Settings.instance().needHqRoundVideos() ? 640 : 480;
+    }
+    ownedCamera.getManager().setMaxResolution(isOwned ? videoNoteLength : 0);
     ownedCamera.getLegacyManager().setNoPreviewBlur(false);
     ownedCamera.getLegacyManager().setUseRoundRender(isOwned);
     ownedCamera.getLegacyManager().getView().setIgnoreAspectRatio(isOwned);
@@ -1935,7 +1990,6 @@ public class RecordAudioVideoController implements
     tdlib.client().send(new TdApi.FinishFileGeneration(roundGenerationId, null), tdlib.silentHandler(after));
   }
 
-  private static final int VIDEO_NOTE_LENGTH = 360;
 
   @Override
   public void onVideoRecordingFinished (String key, long resultFileSize, long resultFileDuration, TimeUnit resultFileDurationUnit) {
@@ -1949,7 +2003,7 @@ public class RecordAudioVideoController implements
             finishFileGeneration(resultFileSize, null);
           } else {
             finishFileGeneration(resultFileSize, () ->
-              sendVideoNote(new TdApi.InputMessageVideoNote(new TdApi.InputVideoNote(new TdApi.InputFileId(roundFile.id), null, savedRoundDurationSeconds, VIDEO_NOTE_LENGTH), obtainSelfDestructType()), Td.newSendOptions(), roundFile)
+              sendVideoNote(new TdApi.InputMessageVideoNote(new TdApi.InputVideoNote(new TdApi.InputFileId(roundFile.id), null, savedRoundDurationSeconds, videoNoteLength), obtainSelfDestructType()), Td.newSendOptions(), roundFile)
             );
           }
         } else {
@@ -2086,9 +2140,9 @@ public class RecordAudioVideoController implements
           0
         );
         TdApi.InputFileGenerated trimmedFile = new TdApi.InputFileGenerated(roundFile.local.path, conversion, 0);
-        sendVideoNote(new TdApi.InputMessageVideoNote(new TdApi.InputVideoNote(trimmedFile, null, (int) Math.round(endTimeSeconds - startTimeSeconds), VIDEO_NOTE_LENGTH), obtainSelfDestructType()), initialSendOptions, null);
+        sendVideoNote(new TdApi.InputMessageVideoNote(new TdApi.InputVideoNote(trimmedFile, null, (int) Math.round(endTimeSeconds - startTimeSeconds), videoNoteLength), obtainSelfDestructType()), initialSendOptions, null);
       } else {
-        sendVideoNote(new TdApi.InputMessageVideoNote(new TdApi.InputVideoNote(new TdApi.InputFileId(roundFile.id), null, savedRoundDurationSeconds, VIDEO_NOTE_LENGTH), obtainSelfDestructType()), initialSendOptions, roundFile);
+        sendVideoNote(new TdApi.InputMessageVideoNote(new TdApi.InputVideoNote(new TdApi.InputFileId(roundFile.id), null, savedRoundDurationSeconds, videoNoteLength), obtainSelfDestructType()), initialSendOptions, roundFile);
       }
     } else {
       tdlib.client().send(new TdApi.DeleteFile(roundFile.id), tdlib.silentHandler());
