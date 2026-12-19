@@ -5075,7 +5075,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
           checkPersonalChannel();
         });
       } else if (currentId != 0) {
-        tdlib.ui().openChat(this, currentId, null);
+        tdlib.ui().openChat(this, currentId, new TdlibUi.ChatOpenParameters().keepStack().removeDuplicates());
       }
     } else if (viewId == R.id.btn_peer_id) {
       showOptions(Long.toString(getPeerId()), new int[]{R.id.btn_peer_id_copy}, new String[]{Lang.getString(R.string.Copy)}, null, new int[]{R.drawable.baseline_content_copy_24});

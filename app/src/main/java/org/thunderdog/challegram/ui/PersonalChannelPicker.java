@@ -8,6 +8,7 @@ import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.telegram.Tdlib;
+import org.thunderdog.challegram.telegram.TdlibUi;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.UI;
@@ -73,7 +74,7 @@ final class PersonalChannelPicker {
       owner.showOptions(Lang.getString(R.string.FrogramPersonalChannel),
         ids.get(), strings.get(), colors.get(), icons.get(), (itemView, id) -> {
           if (id == ACTION_OPEN) {
-            tdlib.ui().openChat(owner, currentChatId, null);
+            tdlib.ui().openChat(owner, currentChatId, new TdlibUi.ChatOpenParameters().keepStack().removeDuplicates());
           } else if (id == ACTION_REMOVE) {
             apply(owner, 0, onChanged);
           } else if (id >= 0 && id < mappedChats.size()) {

@@ -45,6 +45,13 @@ class CameraAndProfileTest(unittest.TestCase):
         self.assertIn('personalChatId', self_settings)
         # Group and channel builders in ProfileController must not reference user.id.
         self.assertEqual(profile.count('long personalChatId = userFull != null ? userFull.personalChatId : 0;'), 2)
+        # Zoom strip stays static across device rotation.
+        camera_controller = (JAVA / 'ui/camera/CameraController.java').read_text()
+        self.assertNotIn('zoomBar.setComponentRotation', camera_controller)
+        # Opening a personal channel from profile/settings preserves the back stack.
+        picker = (JAVA / 'ui/PersonalChannelPicker.java').read_text()
+        self.assertIn('openChat(owner, currentChatId, new TdlibUi.ChatOpenParameters().keepStack().removeDuplicates())', picker)
+        self.assertIn('openChat(this, currentId, new TdlibUi.ChatOpenParameters().keepStack().removeDuplicates())', profile)
 
 
 DRIVER = r'''

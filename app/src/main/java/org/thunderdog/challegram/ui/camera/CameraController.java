@@ -1306,7 +1306,6 @@ public class CameraController extends ViewController<Void> implements CameraDele
     float rotation = getTransformedRotation();
     rootLayout.setComponentRotation(rotation);
     button.setComponentRotation(rotation);
-    if (zoomBar != null) zoomBar.setComponentRotation(rotation);
     switchCameraButtonParent.setRotation(rotation);
     flashButton.setComponentRotation(rotation);
     durationView.setRotation(rotation);

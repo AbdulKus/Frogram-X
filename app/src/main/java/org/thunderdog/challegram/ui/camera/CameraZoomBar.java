@@ -69,7 +69,6 @@ public final class CameraZoomBar extends View implements FactorAnimator.Target {
   private boolean draggingRuler;
   private boolean pendingHold;
   private float downX, downY, lastScrubX;
-  private float componentRotation;
   private Shader rulerFadeShader;
   private int lastFadeWidth;
 
@@ -151,13 +150,6 @@ public final class CameraZoomBar extends View implements FactorAnimator.Target {
       activeAnimator.animateTo(idx);
     }
     invalidate();
-  }
-
-  public void setComponentRotation (float rotation) {
-    if (this.componentRotation != rotation) {
-      this.componentRotation = rotation;
-      setRotation(rotation);
-    }
   }
 
   public void collapseImmediately () {
