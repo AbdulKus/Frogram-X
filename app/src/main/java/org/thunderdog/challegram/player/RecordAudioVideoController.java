@@ -98,7 +98,7 @@ public class RecordAudioVideoController implements
   BaseActivity.ActivityListener,
   ThemeChangeListener {
   private int videoNoteLength;
-  private View screenFlash;
+  private RecordScreenFlash screenFlash;
   private RecordControllerButton flashButton;
   private int flashRequest;
 
@@ -271,15 +271,13 @@ public class RecordAudioVideoController implements
   // Implementation
 
   public void onBackPressed () {
-    if (recordMode == RECORD_MODE_VIDEO_EDIT) {
-      ViewController<?> c = UI.getCurrentStackItem(context);
-      if (c != null) {
-        c.openAlert(R.string.DiscardVideoMessageTitle, R.string.DiscardVideoMessageDescription, Lang.getString(R.string.Discard), (dialog, which) -> closeVideoEditMode(null));
-      }
-    } else if (recordMode == RECORD_MODE_AUDIO_EDIT) {
-      ViewController<?> c = UI.getCurrentStackItem(context);
-      if (c != null) {
-        c.openAlert(R.string.DiscardAudioMessageTitle, R.string.DiscardAudioMessageDescription, Lang.getString(R.string.Discard), (dialog, which) -> closeAudioEditMode(null));
+    if (recordMode == RECORD_MODE_VIDEO_EDIT || recordMode == RECORD_MODE_AUDIO_EDIT) {
+      final boolean video = recordMode == RECORD_MODE_VIDEO_EDIT;
+      if (targetController != null) {
+        targetController.confirmDiscardRecording(video, () -> {
+          if (video) discardVideo();
+          else closeAudioEditMode(null);
+        });
       }
     } else {
       finishRecording(true);
@@ -306,7 +304,7 @@ public class RecordAudioVideoController implements
     if (videoPreviewView != null) videoPreviewView.setActivityPaused(true);
     if (isOpen()) {
       if (recordMode == RECORD_MODE_VIDEO_EDIT) {
-        closeVideoEditMode(null);
+        discardVideo();
       } else if (recordMode == RECORD_MODE_AUDIO_EDIT) {
         closeAudioEditMode(null);
       } else {
@@ -345,10 +343,6 @@ public class RecordAudioVideoController implements
       this.videoBackgroundView = new RecordBackgroundView(context);
       this.videoBackgroundView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
       this.rootLayout.addView(videoBackgroundView);
-      screenFlash = new View(context);
-      screenFlash.setBackgroundColor(android.graphics.Color.WHITE);
-      screenFlash.setAlpha(0f);
-      rootLayout.addView(screenFlash, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
       this.recordingSurface = new org.thunderdog.challegram.widget.RecordingGlassView(context);
       this.recordingSurface.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
       this.rootLayout.addView(recordingSurface);
@@ -532,6 +526,9 @@ public class RecordAudioVideoController implements
       }
       this.videoLayout.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL));
       this.rootLayout.addView(videoLayout);
+      screenFlash = new RecordScreenFlash(context, videoLayout);
+      rootLayout.addView(screenFlash, rootLayout.indexOfChild(recordingSurface),
+        FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
       this.videoPlaceholderView = new View(context);
       this.videoPlaceholderView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -584,7 +581,7 @@ public class RecordAudioVideoController implements
       Views.setClickable(deleteButton);
       this.deleteButton.setOnClickListener(v -> {
         if (recordMode == RECORD_MODE_VIDEO_EDIT) {
-          closeVideoEditMode(null);
+          discardVideo();
         } else if (recordMode == RECORD_MODE_AUDIO_EDIT) {
           closeAudioEditMode(null);
         }
@@ -949,8 +946,7 @@ public class RecordAudioVideoController implements
     int request = ++flashRequest;
     flashButton.setActive(enabled, true);
     if (ownedCamera.getLegacyManager().roundCameraFacesFront()) {
-      screenFlash.animate().alpha(enabled ? 1f : 0f).setDuration(150L)
-        .setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR).start();
+      screenFlash.setLit(enabled);
     } else {
       ownedCamera.getLegacyManager().setRoundTorch(enabled, active -> {
         if (request == flashRequest) flashButton.setActive(active, true);
@@ -960,8 +956,7 @@ public class RecordAudioVideoController implements
 
   private void resetFlash () {
     flashRequest++;
-    screenFlash.animate().cancel();
-    screenFlash.setAlpha(0f);
+    screenFlash.reset();
     flashButton.setVisibility(View.INVISIBLE);
     flashButton.setActive(false, false);
     if (ownedCamera != null) ownedCamera.getLegacyManager().setRoundTorch(false, null);
@@ -1777,7 +1772,7 @@ public class RecordAudioVideoController implements
     ownedCamera.setUseFastInitialization(isOwned);
   }
 
-  private String roundKey;
+  private volatile String roundKey;
   private long roundGenerationId;
   private String roundOutputPath;
   private TdApi.File roundFile;
@@ -1838,6 +1833,7 @@ public class RecordAudioVideoController implements
   }
 
   private void resetRoundState () {
+    scheduledSendOptions = null;
     if (roundFile != null) {
       tdlib.files().unsubscribe(roundFile.id, this);
       roundFile = null;
@@ -1961,28 +1957,30 @@ public class RecordAudioVideoController implements
 
   private void finishFileGeneration (long resultFileSize, @Nullable Runnable after) {
     if (prevVideoPath != null) {
+      // A discard can clear or replace every recording field while merging.
+      final String key = roundKey, previous = prevVideoPath, output = roundOutputPath;
+      final long generationId = roundGenerationId;
+      final boolean trimmed = prevVideoHasTrim;
+      final double start = prevVideoTrimStart, end = prevVideoTrimEnd;
       Background.instance().post(() -> {
-        if (StringUtils.isEmpty(prevVideoPath) || StringUtils.isEmpty(roundOutputPath))
-          throw new IllegalStateException();
-        boolean merged = false;
-        String destinationPath = roundOutputPath + ".merge";
-        File outputFile = new File(roundOutputPath);
+        File mergedFile = new File(output + ".merge");
+        File outputFile = new File(output);
         if (outputFile.exists()) {
           try {
-            VideoGen.appendTwoVideos(prevVideoPath, roundOutputPath, destinationPath, prevVideoHasTrim, prevVideoTrimStart, prevVideoTrimEnd);
-            merged = true;
+            VideoGen.appendTwoVideos(previous, output, mergedFile.getPath(), trimmed, start, end);
           } catch (Exception e) {
+            FileUtils.deleteFile(mergedFile);
             Log.i("Unable to merge two video messages", e);
           }
         }
-        File mergedFile = new File(destinationPath);
-        if (merged) {
-          U.moveFile(mergedFile, outputFile);
-        } else {
+        if (!key.equals(roundKey)) {
           FileUtils.deleteFile(mergedFile);
-          U.moveFile(new File(prevVideoPath), outputFile);
+          return;
         }
-        tdlib.client().send(new TdApi.FinishFileGeneration(roundGenerationId, null), tdlib.silentHandler(after));
+        U.moveFile(mergedFile.exists() ? mergedFile : new File(previous), outputFile);
+        if (key.equals(roundKey)) {
+          tdlib.client().send(new TdApi.FinishFileGeneration(generationId, null), tdlib.silentHandler(after));
+        }
       });
       return;
     }
@@ -2007,31 +2005,13 @@ public class RecordAudioVideoController implements
             );
           }
         } else {
-          finishFileGeneration(-1, this::cancelAwaitRoundRecord);
+          finishFileGeneration(-1, () -> {
+            if (key.equals(roundKey)) discardVideo();
+          });
         }
       } else if (!success) {
         stopRecording(CLOSE_MODE_CANCEL, false);
       }
-    }
-  }
-
-  /*@Override
-  public void onUpdateFileGenerationFailure (final int fileId) {
-    TGDataManager.runOnUiThread(new Runnable() {
-      @Override
-      public void run () {
-        if (roundFile.id == fileId) {
-          cancelAwaitRoundRecord();
-        }
-      }
-    });
-  }*/
-
-  private void cancelAwaitRoundRecord () {
-    if (recordMode == RECORD_MODE_VIDEO_EDIT) {
-      roundCloseMode = CLOSE_MODE_CANCEL;
-      setRecordMode(RECORD_MODE_NONE, true);
-      cleanupVideoRecording();
     }
   }
 
@@ -2091,15 +2071,13 @@ public class RecordAudioVideoController implements
     videoPreviewView.setVideo(roundFile.local.path);
     prevVideoPath = roundFile.local.path;
 
-    if (scheduledEditClose) {
-      scheduledEditClose = false;
+    if (scheduledSendOptions != null) {
       TdApi.MessageSendOptions options = scheduledSendOptions;
       scheduledSendOptions = null;
       closeVideoEditMode(options);
     }
   }
 
-  private boolean scheduledEditClose;
   private TdApi.MessageSendOptions scheduledSendOptions;
 
   private void sendVideo (@NonNull TdApi.MessageSendOptions initialSendOptions) {
@@ -2114,40 +2092,55 @@ public class RecordAudioVideoController implements
     }
 
     if (!roundFileReceived()) {
-      scheduledEditClose = true;
       scheduledSendOptions = initialSendOptions;
       return;
     }
 
-    if (initialSendOptions != null && initialSendOptions.schedulingState == null && targetController != null && targetController.areScheduledOnly()) {
-      targetController.pickDateOrProceed(initialSendOptions,
-        (modifiedSendOptions, disableMarkdown) ->
-          closeVideoEditMode(modifiedSendOptions)
-      );
+    if (initialSendOptions.schedulingState == null && targetController != null && targetController.areScheduledOnly()) {
+      String key = roundKey;
+      targetController.pickDateOrProceed(initialSendOptions, (modifiedSendOptions, disableMarkdown) -> {
+        if (key.equals(roundKey)) closeVideoEditMode(modifiedSendOptions);
+      });
       return;
     }
 
     setRecordModeImpl(RECORD_MODE_NONE);
 
-    if (initialSendOptions != null) {
-      if (videoPreviewView.hasTrim()) {
-        tdlib.send(new TdApi.CancelPreliminaryUploadFile(roundFile.id), tdlib.typedOkHandler());
-        double startTimeSeconds = videoPreviewView.getStartTime();
-        double endTimeSeconds = videoPreviewView.getEndTime();
-        String conversion = VideoGenerationInfo.makeConversion(roundFile.id, false, 0,
-          (long) (startTimeSeconds * 1_000_000), (long) (endTimeSeconds * 1_000_000),
-          true, null,
-          0
-        );
-        TdApi.InputFileGenerated trimmedFile = new TdApi.InputFileGenerated(roundFile.local.path, conversion, 0);
-        sendVideoNote(new TdApi.InputMessageVideoNote(new TdApi.InputVideoNote(trimmedFile, null, (int) Math.round(endTimeSeconds - startTimeSeconds), videoNoteLength), obtainSelfDestructType()), initialSendOptions, null);
-      } else {
-        sendVideoNote(new TdApi.InputMessageVideoNote(new TdApi.InputVideoNote(new TdApi.InputFileId(roundFile.id), null, savedRoundDurationSeconds, videoNoteLength), obtainSelfDestructType()), initialSendOptions, roundFile);
-      }
+    if (videoPreviewView.hasTrim()) {
+      tdlib.send(new TdApi.CancelPreliminaryUploadFile(roundFile.id), tdlib.typedOkHandler());
+      double startTimeSeconds = videoPreviewView.getStartTime();
+      double endTimeSeconds = videoPreviewView.getEndTime();
+      String conversion = VideoGenerationInfo.makeConversion(roundFile.id, false, 0,
+        (long) (startTimeSeconds * 1_000_000), (long) (endTimeSeconds * 1_000_000),
+        true, null,
+        0
+      );
+      TdApi.InputFileGenerated trimmedFile = new TdApi.InputFileGenerated(roundFile.local.path, conversion, 0);
+      sendVideoNote(new TdApi.InputMessageVideoNote(new TdApi.InputVideoNote(trimmedFile, null, (int) Math.round(endTimeSeconds - startTimeSeconds), videoNoteLength), obtainSelfDestructType()), initialSendOptions, null);
     } else {
-      tdlib.client().send(new TdApi.DeleteFile(roundFile.id), tdlib.silentHandler());
-      roundCloseMode = CLOSE_MODE_CANCEL;
+      sendVideoNote(new TdApi.InputMessageVideoNote(new TdApi.InputVideoNote(new TdApi.InputFileId(roundFile.id), null, savedRoundDurationSeconds, videoNoteLength), obtainSelfDestructType()), initialSendOptions, roundFile);
     }
+    hideVideoPreview();
+  }
+
+  private void discardVideo () {
+    if (recordMode != RECORD_MODE_VIDEO_EDIT) return;
+    // Discard must never queue behind file generation or a pending send.
+    setRecordModeImpl(RECORD_MODE_NONE);
+    roundCloseMode = CLOSE_MODE_CANCEL;
+    scheduledSendOptions = null;
+    if (roundFileReceived()) {
+      tdlib.client().send(new TdApi.CancelPreliminaryUploadFile(roundFile.id), tdlib.silentHandler());
+      tdlib.client().send(new TdApi.DeleteFile(roundFile.id), tdlib.silentHandler());
+      resetRoundState();
+    } else {
+      destroyVideoRecording(true);
+    }
+    hideVideoPreview();
+    cleanupVideoRecording();
+  }
+
+  private void hideVideoPreview () {
     videoPreviewView.setPlaying(false);
     editAnimator.setValue(false, true);
     sendButton.destroySlowModeCounterController();

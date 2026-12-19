@@ -456,7 +456,12 @@ public class CameraManagerLegacy extends CameraManagerTexture {
     if (renderedFirstFrame) {
       Log.i(Log.TAG_CAMERA, "resetRenderState");
       renderedFirstFrame = false;
-      delegate.onResetRenderState(needBlurPreview, null);
+      // During a lens change the round renderer keeps its output surface.
+      // Leave its last frame visible until the new lens draws, without a
+      // TextureView readback, CPU blur and a second overlay fade.
+      if (!needBlurPreview || !useRoundRender()) {
+        delegate.onResetRenderState(needBlurPreview, null);
+      }
     }
   }
 

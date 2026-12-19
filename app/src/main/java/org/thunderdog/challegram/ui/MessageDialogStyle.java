@@ -2,28 +2,25 @@ package org.thunderdog.challegram.ui;
 
 import android.app.Dialog;
 import android.graphics.Color;
-import android.graphics.Outline;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
+import org.thunderdog.challegram.R;
+import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.Fonts;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.widget.ChatGlassDrawable;
+import org.thunderdog.challegram.widget.GlassDialogStyle;
 
-import me.vkryl.core.ColorUtils;
 import me.vkryl.core.lambda.Destroyable;
 
 final class MessageDialogStyle {
@@ -39,34 +36,39 @@ final class MessageDialogStyle {
   MessageDialogStyle (ViewController<?> owner, String title, boolean compact) {
     this.owner = owner;
     this.compact = compact;
-    this.dimAmount = compact ? .20f : .30f;
+    this.dimAmount = compact ? GlassDialogStyle.DIM_COMPACT : GlassDialogStyle.DIM_REGULAR;
     dialog = new Dialog(owner.context(), Theme.dialogTheme());
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
     content = new LinearLayout(owner.context());
     content.setOrientation(LinearLayout.VERTICAL);
     int padding = Screen.dp(compact ? 16 : 20);
     content.setPadding(padding, padding, padding, padding);
-    if (owner instanceof MessagesController) {
-      glass = ((MessagesController) owner).createGlassSurface(content, ColorId.filling);
-      glass.setBackdropDimAmount(dimAmount);
-      glass.setWindowBackdrop(owner.context().getWindow());
-      glass.setAdaptiveForegroundListener(drawable -> glassLabels.forEach((label, color) ->
-        GlassAdaptiveForeground.applyLabel(drawable, label, color, GlassAdaptiveForeground.BRIGHT_INK)));
-      content.setBackground(glass);
-    } else {
-      glass = null;
-      content.setBackground(rounded(Theme.getColor(ColorId.filling), 26));
-    }
-    if (Build.VERSION.SDK_INT >= 21) {
-      content.setOutlineProvider(new ViewOutlineProvider() {
-        @Override public void getOutline (View view, Outline outline) {
-          outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Screen.dp(26));
-        }
-      });
-      content.setClipToOutline(true);
-    }
+    ChatGlassDrawable existing = owner instanceof MessagesController ?
+      ((MessagesController) owner).createGlassSurface(content, ColorId.filling) : null;
+    glass = GlassDialogStyle.attachGlass(content, owner.context().getWindow(), existing, dimAmount,
+      drawable -> GlassDialogStyle.applyLabels(drawable, glassLabels));
     content.addView(label(title, compact ? 16 : 20, Theme.textAccentColor(), true));
     dialog.setContentView(content);
+  }
+
+  static void confirm (MessagesController owner, int title, CharSequence message,
+                       String action, boolean destructive, Runnable onConfirm) {
+    MessageDialogStyle panel = new MessageDialogStyle(owner, Lang.getString(title), true);
+    panel.addScrollable(panel.label(message, 15, Theme.getColor(ColorId.glassText), false), 10, 180);
+    LinearLayout buttons = new LinearLayout(owner.context());
+    buttons.setBaselineAligned(false);
+    TextView cancel = panel.button(Lang.getString(R.string.Cancel), Theme.getColor(ColorId.glassIcon), false, panel::dismiss);
+    TextView confirm = panel.button(action, Theme.getColor(destructive ? ColorId.textNegative : ColorId.glassActive), false, () -> {
+      panel.dismiss();
+      if (!owner.isDestroyed()) onConfirm.run();
+    });
+    if (destructive) panel.glassLabels.remove(confirm);
+    buttons.addView(cancel, new LinearLayout.LayoutParams(0, -1, 1f));
+    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1f);
+    params.setMarginStart(Screen.dp(8));
+    buttons.addView(confirm, params);
+    panel.add(buttons, 16);
+    panel.show();
   }
 
   TextView label (CharSequence text, int size, int color, boolean bold) {
@@ -103,19 +105,17 @@ final class MessageDialogStyle {
   TextView button (CharSequence text, int color, boolean filled, Runnable action) {
     TextView view = label(text, 14, filled ? Color.WHITE : color, true);
     if (filled) glassLabels.remove(view);
-    view.setGravity(Gravity.CENTER);
-    view.setMinHeight(Screen.dp(44));
+    GlassDialogStyle.styleButton(view, filled ? Color.WHITE : color, filled);
+    if (filled) {
+      view.setBackground(GlassDialogStyle.buttonBackground(color, true));
+    }
     view.setPadding(Screen.dp(10), Screen.dp(8), Screen.dp(10), Screen.dp(8));
-    view.setBackground(rounded(filled ? color : ColorUtils.alphaColor(.10f, color), 14));
     view.setOnClickListener(v -> action.run());
     return view;
   }
 
   static GradientDrawable rounded (int color, int radius) {
-    GradientDrawable background = new GradientDrawable();
-    background.setColor(color);
-    background.setCornerRadius(Screen.dp(radius));
-    return background;
+    return GlassDialogStyle.rounded(color, radius);
   }
 
   void setOnDismiss (Runnable onDismiss) { this.onDismiss = onDismiss; }
@@ -131,10 +131,10 @@ final class MessageDialogStyle {
       if (onDismiss != null) onDismiss.run();
     });
     Window window = dialog.getWindow();
-    window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-    window.setDimAmount(dimAmount);
+    GlassDialogStyle.styleWindow(window, dimAmount);
     dialog.show();
-    int width = owner.context().getResources().getDisplayMetrics().widthPixels - Screen.dp(48);
-    window.setLayout(Math.min(width, Screen.dp(compact ? 320 : 400)), ViewGroup.LayoutParams.WRAP_CONTENT);
+    if (window != null) {
+      window.setLayout(GlassDialogStyle.dialogWidth(owner.context(), compact ? 320f : 400f, 48f), ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
   }
 }

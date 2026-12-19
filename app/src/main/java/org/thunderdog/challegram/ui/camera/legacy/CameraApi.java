@@ -729,6 +729,14 @@ public abstract class CameraApi {
   @WorkerThread
   protected abstract boolean openCamera (SurfaceTexture texture) throws Throwable;
 
+  public final void onFirstRoundFrame (RoundVideoRecorder recorder, SurfaceTexture source) {
+    post(() -> {
+      if (roundRecorder == recorder && cameraOpened && isCameraActive && recorder.getCameraTexture() == source) {
+        manager.onRenderedFirstFrame();
+      }
+    }, 0);
+  }
+
   public final void openCameraIfStillNeeded (RoundVideoRecorder recorder) {
     if (!checkCameraThread()) {
       sendMessage(ACTION_OPEN_CAMERA_IF_NEEDED, recorder);

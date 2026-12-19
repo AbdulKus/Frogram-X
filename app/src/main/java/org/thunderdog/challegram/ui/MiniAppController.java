@@ -146,12 +146,11 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
     }
     if (needCloseConfirmation) {
       if (commit) {
-        new AlertDialog.Builder(context(), Theme.dialogTheme())
+        showAlert(new AlertDialog.Builder(context(), Theme.dialogTheme())
           .setTitle(Lang.getString(R.string.MiniAppClose))
           .setMessage(Lang.getString(R.string.MiniAppCloseConfirm))
           .setPositiveButton(Lang.getString(R.string.MiniAppCloseAction), (dialog, which) -> navigateBack())
-          .setNegativeButton(Lang.getString(R.string.Cancel), null)
-          .show();
+          .setNegativeButton(Lang.getString(R.string.Cancel), null));
       }
       return true;
     }

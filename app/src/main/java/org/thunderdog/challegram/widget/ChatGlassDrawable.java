@@ -521,7 +521,7 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     }
     // Keep theme foreground colours legible even over a high-contrast photo.
     paint.setColor(surfaceColor(colorId));
-    paint.setAlpha(Math.round(alpha * (sample != null ? (Theme.isDark() ? .54f : org.thunderdog.challegram.util.GlassPalette.LIGHT_VEIL) : .82f)));
+    paint.setAlpha(Math.round(alpha * (sample != null ? (Theme.isDark() ? .54f : org.thunderdog.challegram.util.GlassPalette.LIGHT_VEIL) : (backdropWindow != null ? 1f : .82f))));
     canvas.drawRect(panel, paint);
     paint.setShader(sheen);
     paint.setAlpha(alpha);

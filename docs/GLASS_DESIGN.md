@@ -251,9 +251,17 @@ This is the reference for new and existing floating UI. Shared implementation:
   the stationary header and composer. Refresh changed rows on the next frame,
   including photos decoded mid-slide. Keep the idle capture budget after settling.
 - Video-note recording places a circular flash toggle next to camera switching
-  and view-once controls. Fade white behind the live front-camera circle and
-  recording controls over 150ms. Use the torch on a supported rear camera.
+  and view-once controls. Spread white radially from the live front-camera
+  circle to the farthest corner with a soft edge over 220ms. Reverse the same
+  motion on toggle-off, including mid-animation taps. Keep the circle and
+  recording controls above the light. Use the torch on a supported rear camera.
   Clear the light when switching lenses or leaving recording.
+- Use the compact glass message dialog for discarding voice and video drafts.
+  Keep cancellation and destructive actions distinct. Discard closes the
+  preview even while encoding or merging is pending.
+- Resolve header text, typing and mute colours against the current theme.
+  Reset adaptive overrides on a zero sample after a theme or surface change,
+  including pinned messages, reply previews and composer buttons.
 - The composer glass follows the laid-out input in the same frame. On line
   wrap and deletion, the surface grows or shrinks from the top and its bottom
   stays aligned with the input. Reply and keyboard offsets share that geometry.
@@ -293,10 +301,14 @@ This is the reference for new and existing floating UI. Shared implementation:
   toggle available when the user taps the message field. The slash button is
   available when the reply keyboard is absent and the bot provides commands.
 - Update notices use a rounded card above the system navigation inset, with a
-  version line and a compact action. The update dialog keeps a scrollable
-  changelog and separate progress and actions, using shared semantic colours.
-  Both surfaces use the same accent icon in a softly tinted circle. Separate
-  release notes from the title with a single rule.
+  version line and a compact action. The update dialog, `MessageDialogStyle`
+  popups and framework `AlertDialog` windows share `GlassDialogStyle`: a 26dp
+  clipped frosted window-glass card (`ChatGlassDrawable` with `PixelCopy`
+  backdrop, adaptive dark-glass labels and an opaque fallback fill before the
+  first sample arrives), 14dp rounded pill buttons with press feedback and
+  dimmed disabled states, and WCAG-checked action colour contrast. The update
+  dialog keeps its scrollable changelog, separate progress and actions, accent
+  icon in a softly tinted circle and a single 10%-glass-text hairline rule.
 - Confirmation sheets keep the title and options on one continuous card fill
   with a thin separator. Light-theme floating group calls use the header
   accent over a 12% tint of the same colour.

@@ -376,6 +376,7 @@ public class RoundVideoRecorder {
 
   private final Object cameraFrameLock = new Object();
   private long cameraTimestamp;
+  private boolean firstFramePending = true;
   private SurfaceTexture oldCameraSurface;
   private FloatBuffer oldTextureBuffer;
 
@@ -698,6 +699,7 @@ public class RoundVideoRecorder {
       }
       cameraId++;
       cameraTimestamp = 0;
+      firstFramePending = true;
       cameraReady = false;
 
       GLES20.glGenTextures(1, cameraTexture, 0);
@@ -799,7 +801,10 @@ public class RoundVideoRecorder {
     GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0);
     GLES20.glUseProgram(0);
 
-    egl10.eglSwapBuffers(eglDisplay, eglSurface);
+    if (egl10.eglSwapBuffers(eglDisplay, eglSurface) && firstFramePending) {
+      firstFramePending = false;
+      context.onFirstRoundFrame(this, cameraSurface);
+    }
   }
 
   private long recordStartTime;
@@ -1187,7 +1192,7 @@ public class RoundVideoRecorder {
       if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) return;
 
       if (oldCameraTexture[0] != 0) {
-        cameraTextureAlpha = Math.min(1f, cameraTextureAlpha + alphaDt / 200000000f);
+        cameraTextureAlpha = Math.min(1f, cameraTextureAlpha + alphaDt / 100000000f);
         if (cameraTextureAlpha >= 1f) releaseOldCameraFrame();
       }
       if (oldCameraTexture[0] == 0) {

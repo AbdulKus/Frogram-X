@@ -706,57 +706,12 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
     return modifyAlert(dialog, theme);
   }
 
-  private static boolean patchAlertButton (View v, ThemeDelegate theme, @ColorId int colorId) {
-    if (v == null)
-      return false;
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-      Views.makeFakeBold(v);
-      if (v instanceof TextView) {
-        ((TextView) v).setTextColor(theme.getColor(colorId));
-        return true;
-      }
-    }
-    return false;
-  }
-
   public AlertDialog modifyAlert (AlertDialog dialog, ThemeDelegate theme) {
     return modifyAlert(this, dialog, theme);
   }
 
   public static AlertDialog modifyAlert (Context context, AlertDialog dialog, ThemeDelegate theme) {
-    View view;
-
-    if (theme == null)
-      theme = ThemeManager.instance().currentTheme(false);
-
-    int textColor = theme.getColor(ColorId.text);
-
-    view = dialog.findViewById(android.R.id.title);
-    Views.makeFakeBold(view);
-    if (view instanceof TextView)
-      ((TextView) view).setTextColor(textColor);
-
-    view = dialog.findViewById(android.R.id.message);
-    if (view instanceof TextView)
-      ((TextView) view).setTextColor(textColor);
-    
-    view = Views.tryFindAndroidView(context, dialog, "alertTitle");
-    Views.makeFakeBold(view);
-    if (view instanceof TextView)
-      ((TextView) view).setTextColor(textColor);
-
-    if (!patchAlertButton(dialog.getButton(DialogInterface.BUTTON_POSITIVE), theme, ColorId.textNeutral))
-      patchAlertButton(dialog.findViewById(android.R.id.button1), theme, ColorId.textNeutral);
-    if (!patchAlertButton(dialog.getButton(DialogInterface.BUTTON_NEUTRAL), theme, ColorId.textNeutral))
-      patchAlertButton(dialog.findViewById(android.R.id.button2), theme, ColorId.textNeutral);
-    if (!patchAlertButton(dialog.getButton(DialogInterface.BUTTON_NEGATIVE), theme, ColorId.textNeutral))
-      patchAlertButton(dialog.findViewById(android.R.id.button3), theme, ColorId.textNeutral);
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-      Drawable drawable = dialog.getWindow().getDecorView().getBackground();
-      if (drawable != null) {
-        drawable.setColorFilter(new PorterDuffColorFilter(theme.getColor(ColorId.overlayFilling), PorterDuff.Mode.SRC_IN));
-      }
-    }
+    org.thunderdog.challegram.widget.GlassDialogStyle.styleAlertDialog(context, dialog, theme);
     return dialog;
   }
 

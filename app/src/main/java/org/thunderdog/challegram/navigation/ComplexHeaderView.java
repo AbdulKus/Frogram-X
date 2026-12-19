@@ -68,6 +68,7 @@ import org.thunderdog.challegram.util.text.Text;
 import org.thunderdog.challegram.util.text.TextColorSet;
 import org.thunderdog.challegram.util.text.TextEntity;
 import org.thunderdog.challegram.widget.BaseView;
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
 import org.thunderdog.challegram.widget.EmojiStatusInfoView;
 import org.thunderdog.challegram.widget.PopupLayout;
 
@@ -756,6 +757,7 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
   }
 
   private int getTypingColor () {
+    final int titleColor = getTitleColor(), subtitleColor = getSubtitleColor();
     float darkness = Theme.getDarkFactor();
     if (darkness == 0f) {
       if (this instanceof ChatHeaderView) {
@@ -832,7 +834,7 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
   }
 
   private int titleColor = Color.WHITE, subtitleColor = ColorUtils.alphaColor(Theme.getSubtitleAlpha(), Color.WHITE);
-  private int adaptiveTitleColor, adaptiveSubtitleColor, adaptiveMuteIconColor;
+  private float titleInk, subtitleInk, muteInk;
 
   @Override
   public final void setTextColor (int textColor) {
@@ -847,11 +849,11 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
     invalidate();
   }
 
-  public void setAdaptiveTextColors (int titleColor, int subtitleColor, int muteIconColor) {
-    if (this.adaptiveTitleColor != titleColor || this.adaptiveSubtitleColor != subtitleColor || this.adaptiveMuteIconColor != muteIconColor) {
-      this.adaptiveTitleColor = titleColor;
-      this.adaptiveSubtitleColor = subtitleColor;
-      this.adaptiveMuteIconColor = muteIconColor;
+  public void setAdaptiveTextFactors (float title, float subtitle, float mute) {
+    if (titleInk != title || subtitleInk != subtitle || muteInk != mute) {
+      titleInk = title;
+      subtitleInk = subtitle;
+      muteInk = mute;
       invalidate();
     }
   }
@@ -972,12 +974,14 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
   }
 
   private int getTitleColor () {
-    int base = adaptiveTitleColor != 0 ? adaptiveTitleColor : (glassTextColors ? Theme.getColor(ColorId.glassText) : this.titleColor);
+    int base = glassTextColors ? Theme.getColor(ColorId.glassText) : titleColor;
+    if (Theme.isDark()) base = GlassAdaptiveForeground.tint(base, GlassAdaptiveForeground.BRIGHT_INK, titleInk);
     return ColorUtils.fromToArgb(base, Color.WHITE, getAvatarExpandFactor());
   }
 
   private int getSubtitleColor () {
-    int base = adaptiveSubtitleColor != 0 ? adaptiveSubtitleColor : (glassTextColors ? Theme.getColor(ColorId.glassTextSecondary) : this.subtitleColor);
+    int base = glassTextColors ? Theme.getColor(ColorId.glassTextSecondary) : subtitleColor;
+    if (Theme.isDark()) base = GlassAdaptiveForeground.tint(base, GlassAdaptiveForeground.BRIGHT_INK_DIMMED, subtitleInk);
     return ColorUtils.fromToArgb(base, ColorUtils.alphaColor(Theme.getSubtitleAlpha(), Color.WHITE), getAvatarExpandFactor());
   }
 
@@ -1131,8 +1135,9 @@ public class ComplexHeaderView extends BaseView implements RtlCheckListener, Sti
         if (showMute) {
           float muteAlpha = (1f - this.muteFadeFactor) * iconAlpha;
           Drawable drawable = getSparseDrawable(R.drawable.deproko_baseline_notifications_off_24, 0);
-          Paint mutePaint = adaptiveMuteIconColor != 0
-            ? Paints.getPorterDuffPaint(ColorUtils.alphaColor(muteAlpha, adaptiveMuteIconColor))
+          Paint mutePaint = Theme.isDark() && muteInk > 0f
+            ? Paints.getPorterDuffPaint(ColorUtils.alphaColor(muteAlpha,
+                GlassAdaptiveForeground.tint(Theme.getColor(ColorId.glassIcon), GlassAdaptiveForeground.BRIGHT_INK, muteInk)))
             : PorterDuffPaint.get(glassTextColors ? ColorId.glassIcon : ColorId.headerText, muteAlpha * (glassTextColors ? 1f : .4f));
           Drawables.draw(c, drawable, baseIconLeft + iconsAdded, trimmedTitle.getHeight() / 2f - drawable.getMinimumHeight() / 2f, mutePaint);
           iconLeft += drawable.getMinimumWidth();

@@ -15,7 +15,6 @@
 package org.thunderdog.challegram.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -543,7 +542,12 @@ public class MessagesController extends ViewController<MessagesController.Argume
     new AiEditorDialog(this, source, result -> {
       if (inputView == null || isDestroyed() || sourceChat != getChatId() || sourceEdit != editContext ||
           !Td.equalsTo(draft, inputView.getOutputText(false), true)) {
-        if (!isDestroyed()) openAlert(R.string.FrogramAi, Lang.getString(R.string.FrogramAiDraftChanged));
+        if (!isDestroyed()) {
+          MessageDialogStyle panel = new MessageDialogStyle(this, Lang.getString(R.string.FrogramAi), true);
+          panel.addScrollable(panel.label(Lang.getString(R.string.FrogramAiDraftChanged), 15, Theme.getColor(ColorId.glassText), false), 10, 180);
+          panel.add(panel.button(Lang.getOK(), Theme.getColor(ColorId.glassActive), false, panel::dismiss), 12);
+          panel.show();
+        }
         return;
       }
       CharSequence replacement = TD.toCharSequence(result);
@@ -9407,32 +9411,33 @@ public class MessagesController extends ViewController<MessagesController.Argume
     return openedFromChatList;
   }
 
+  public void confirmDiscardRecording (boolean video, Runnable discard) {
+    MessageDialogStyle.confirm(this, video ? R.string.DiscardVideoMessageTitle : R.string.DiscardAudioMessageTitle,
+      Lang.getString(video ? R.string.DiscardVideoMessageDescription : R.string.DiscardAudioMessageDescription),
+      Lang.getString(R.string.Discard), true, discard);
+  }
+
   @Override
   public void onRequestContact (final boolean oneTime) {
     if (chat != null && ChatId.isPrivate(getChatId())) {
-      AlertDialog.Builder builder = new AlertDialog.Builder(context(), Theme.dialogTheme());
-      builder.setTitle(Lang.getString(R.string.ShareYourPhoneNumberTitle));
-      builder.setMessage(Lang.getString(R.string.ShareYourPhoneNumberDesc, tdlib.chatTitle(chat)));
-      builder.setPositiveButton(Lang.getOK(), (dialog, which) -> {
-        shareMyContact(true);
-        if (oneTime) {
-          onDestroyCommandKeyboard();
-        }
-      });
-      builder.setNegativeButton(Lang.getString(R.string.Cancel), (dialog, which) -> dialog.dismiss());
-      showAlert(builder);
+      long chatId = getChatId();
+      MessageDialogStyle.confirm(this, R.string.ShareYourPhoneNumberTitle,
+        Lang.getString(R.string.ShareYourPhoneNumberDesc, tdlib.chatTitle(chat)), Lang.getOK(), false, () -> {
+          if (chatId != getChatId()) return;
+          shareMyContact(true);
+          if (oneTime) onDestroyCommandKeyboard();
+        });
     }
   }
 
   @Override
   public void onRequestLocation (final boolean oneTime) {
     if (chat != null && ChatId.isPrivate(chat.id)) {
-      AlertDialog.Builder builder = new AlertDialog.Builder(context(), Theme.dialogTheme());
-      builder.setTitle(Lang.getString(R.string.ShareYourLocation));
-      builder.setMessage(Lang.getString(R.string.ShareYouLocationInfo));
-      builder.setPositiveButton(Lang.getOK(), (dialog, which) -> shareCurrentLocation(oneTime));
-      builder.setNegativeButton(Lang.getString(R.string.Cancel), (dialog, which) -> dialog.dismiss());
-      showAlert(builder);
+      long chatId = getChatId();
+      MessageDialogStyle.confirm(this, R.string.ShareYourLocation, Lang.getString(R.string.ShareYouLocationInfo),
+        Lang.getOK(), false, () -> {
+          if (chatId == getChatId()) shareCurrentLocation(oneTime);
+        });
     }
   }
 
@@ -9525,12 +9530,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   private void getCustomCurrentLocation (final boolean destroyKeyboard, boolean byError, boolean byTimeout) {
     if (getChatId() == currentShareLocationChatId) {
-      AlertDialog.Builder builder = new AlertDialog.Builder(context(), Theme.dialogTheme());
-      builder.setTitle(Lang.getString(R.string.AppName));
-      builder.setMessage(Lang.getString(R.string.DetectLocationError));
-      builder.setPositiveButton(Lang.getOK(), (dialog, which) -> dialog.dismiss());
-      builder.setNegativeButton(Lang.getString(R.string.ShareYouLocationUnableManually), (dialog, which) -> pickCustomCurrentLocation(destroyKeyboard));
-      showAlert(builder);
+      long chatId = getChatId();
+      MessageDialogStyle.confirm(this, R.string.AppName, Lang.getString(R.string.DetectLocationError),
+        Lang.getString(R.string.ShareYouLocationUnableManually), false, () -> {
+          if (chatId == getChatId()) pickCustomCurrentLocation(destroyKeyboard);
+        });
     }
   }
 

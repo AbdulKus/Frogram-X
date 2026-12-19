@@ -83,7 +83,12 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
       }
       setRequestedCameraIndex(nextCameraIndex);
       if (isActive) {
-        setCameraActive(true);
+        switchingRoundCamera = manager.useRoundRender();
+        try {
+          setCameraActive(true);
+        } finally {
+          switchingRoundCamera = false;
+        }
       }
       manager.onCameraSourceChange(true, forward, toFrontFace);
     }
@@ -96,6 +101,7 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
     mCurrentZoom = 0;
   }
 
+  private boolean switchingRoundCamera;
   private Camera camera;
   private int cameraId = -1;
   private final Camera.CameraInfo cameraInfo = new Camera.CameraInfo();
@@ -367,6 +373,14 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
       sizes.clear();
     }
 
+    // Round capture encodes the preview texture directly, with no JPEG or MediaRecorder stream.
+    if (!manager.useRoundRender()) setupPhotoAndVideoSizes(params, sizes, previewWidth, previewHeight);
+
+    manager.setAspectRatio(isRotated ? previewSize.height : previewSize.width,
+      isRotated ? previewSize.width : previewSize.height);
+  }
+
+  private void setupPhotoAndVideoSizes (Camera.Parameters params, ArrayList<Camera.Size> sizes, int previewWidth, int previewHeight) {
     final List<Camera.Size> pictureSizes = params.getSupportedPictureSizes();
     if (pictureSizes != null && !pictureSizes.isEmpty()) {
       sizes.ensureCapacity(pictureSizes.size());
@@ -398,18 +412,6 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
       Log.i(Log.TAG_CAMERA, "output video size: unknown");
       outputVideoSize = null;
     }
-
-    Log.i(Log.TAG_CAMERA, "preview size: %dx%d", previewSize.width, previewSize.height);
-
-    int width, height;
-    if (isRotated) {
-      width = previewSize.height; height = previewSize.width;
-    } else {
-      width = previewSize.width;
-      height = previewSize.height;
-    }
-
-    manager.setAspectRatio(width, height);
   }
 
   private Integer[] cameraIds;
@@ -465,6 +467,12 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
 
   @Override
   protected boolean prepareCamera () throws Throwable {
+    if (switchingRoundCamera) {
+      // The selected lens was just queried on this same camera thread.
+      cameraInfo.facing = nextCameraInfo.facing;
+      cameraInfo.orientation = nextCameraInfo.orientation;
+      return prepareCamera(cameraIds[getRequestedCameraIndex()]);
+    }
     setNumberOfCameras(Camera.getNumberOfCameras());
 
     int cameraId = -1;
@@ -505,6 +513,10 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
       return false;
     }
 
+    return prepareCamera(cameraId);
+  }
+
+  private boolean prepareCamera (int cameraId) throws Throwable {
     this.camera = Camera.open(cameraId);
     this.cameraId = cameraId;
     try {
@@ -531,9 +543,11 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
   protected boolean openCamera (SurfaceTexture texture) throws Throwable {
     camera.setPreviewTexture(texture);
 
-    camera.setAutoFocusMoveCallback(this);
+    if (!manager.useRoundRender()) {
+      camera.setAutoFocusMoveCallback(this);
+      camera.setOneShotPreviewCallback(this);
+    }
     camera.setDisplayOrientation(calculateDisplayOrientation());
-    camera.setOneShotPreviewCallback(this);
     camera.startPreview();
 
     return true;

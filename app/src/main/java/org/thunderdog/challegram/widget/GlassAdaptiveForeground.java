@@ -66,7 +66,7 @@ public final class GlassAdaptiveForeground {
   private final Rect tempRectA = new Rect();
   private final Rect tempRectB = new Rect();
   private final Rect tempRectC = new Rect();
-  private int lastThemeSignature;
+  private int lastText, lastSecondary, lastIcon, lastActive;
 
   public void resetTargets () {
     lastFactors.clear();
@@ -84,15 +84,23 @@ public final class GlassAdaptiveForeground {
     if (drawable.consumeForegroundReset()) {
       resetTargets();
     }
-    int sig = Theme.getColor(ColorId.glassText) ^ Theme.getColor(ColorId.glassIcon) ^ Theme.getColor(ColorId.glassTextSecondary);
-    boolean themeChanged = lastThemeSignature != sig;
-    lastThemeSignature = sig;
+    int text = Theme.getColor(ColorId.glassText), secondary = Theme.getColor(ColorId.glassTextSecondary);
+    int icon = Theme.getColor(ColorId.glassIcon), active = Theme.getColor(ColorId.glassActive);
+    if (text != lastText || secondary != lastSecondary || icon != lastIcon || active != lastActive) {
+      // The header and composer can be sampled separately in the same frame.
+      // Invalidate all targets so the first sample cannot consume a theme change.
+      resetTargets();
+      lastText = text;
+      lastSecondary = secondary;
+      lastIcon = icon;
+      lastActive = active;
+    }
     for (View target : targets) {
-      applyView(drawable, target, 0, themeChanged);
+      applyView(drawable, target, 0);
     }
   }
 
-  private void applyView (ChatGlassDrawable drawable, View view, int depth, boolean themeChanged) {
+  private void applyView (ChatGlassDrawable drawable, View view, int depth) {
     if (view == null || view.getVisibility() != View.VISIBLE || depth > 5) return;
     if (view instanceof PinnedMessagesBar) {
       PinnedMessagesBar bar = (PinnedMessagesBar) view;
@@ -111,11 +119,11 @@ public final class GlassAdaptiveForeground {
       return;
     }
     if (view instanceof ComplexHeaderView) {
-      applyComplexHeader(drawable, (ComplexHeaderView) view, themeChanged);
+      applyComplexHeader(drawable, (ComplexHeaderView) view);
       return;
     }
     if (view instanceof MessagePreviewView) {
-      applyMessagePreview(drawable, (MessagePreviewView) view, themeChanged);
+      applyMessagePreview(drawable, (MessagePreviewView) view);
       return;
     }
     if (isLeafTarget(view)) {
@@ -127,7 +135,7 @@ public final class GlassAdaptiveForeground {
         applyTextView((TextView) view, factor);
         return;
       }
-      if (!shouldUpdate(view, factor) && !(themeChanged && factor > 0f)) return;
+      if (!shouldUpdate(view, factor)) return;
       lastFactors.put(view, factor);
       tintLeaf(view, factor);
       return;
@@ -136,7 +144,7 @@ public final class GlassAdaptiveForeground {
       ViewGroup group = (ViewGroup) view;
       int count = group.getChildCount();
       for (int i = 0; i < count; i++) {
-        applyView(drawable, group.getChildAt(i), depth + 1, themeChanged);
+        applyView(drawable, group.getChildAt(i), depth + 1);
       }
     }
   }
@@ -179,8 +187,9 @@ public final class GlassAdaptiveForeground {
 
   private boolean shouldUpdate (View view, float factor) {
     Float prev = lastFactors.get(view);
-    float prevFactor = prev != null ? prev : 0f;
-    return factorChanged(factor, prevFactor);
+    // No sample yet is different from a zero tint. The view may still hold
+    // white ink from a previous theme or a different glass surface.
+    return prev == null || factorChanged(factor, prev);
   }
 
   private static boolean factorChanged (float next, float prev) {
@@ -205,7 +214,7 @@ public final class GlassAdaptiveForeground {
     return drawable.darkFactorForView(view);
   }
 
-  private void applyComplexHeader (ChatGlassDrawable drawable, ComplexHeaderView header, boolean themeChanged) {
+  private void applyComplexHeader (ChatGlassDrawable drawable, ComplexHeaderView header) {
     float titleFactor = 0f, subFactor = 0f, muteFactor = 0f;
     if (Theme.isDark()) {
       boolean hasMute = header.fillAdaptiveBounds(tempRectA, tempRectB, tempRectC);
@@ -213,29 +222,10 @@ public final class GlassAdaptiveForeground {
       subFactor = tempRectB.isEmpty() ? titleFactor : drawable.darkFactorForViewRegion(header, tempRectB);
       muteFactor = hasMute && !tempRectC.isEmpty() ? drawable.darkFactorForViewRegion(header, tempRectC) : titleFactor;
     }
-    float[] prev = multiFactors.get(header);
-    if (!themeChanged && prev != null && !factorChanged(titleFactor, prev[0]) && !factorChanged(subFactor, prev[1]) && !factorChanged(muteFactor, prev[2])) {
-      return;
-    }
-    if (prev == null) {
-      if (titleFactor <= 0f && subFactor <= 0f && muteFactor <= 0f) return;
-      prev = new float[3];
-      multiFactors.put(header, prev);
-    }
-    prev[0] = titleFactor;
-    prev[1] = subFactor;
-    prev[2] = muteFactor;
-    int baseText = Theme.getColor(ColorId.glassText);
-    int baseSub = Theme.getColor(ColorId.glassTextSecondary);
-    int baseIcon = Theme.getColor(ColorId.glassIcon);
-    header.setAdaptiveTextColors(
-      titleFactor > 0f ? ColorUtils.fromToArgb(baseText, BRIGHT_INK, titleFactor) : 0,
-      subFactor > 0f ? ColorUtils.fromToArgb(baseSub, BRIGHT_INK_DIMMED, subFactor) : 0,
-      muteFactor > 0f ? ColorUtils.fromToArgb(baseIcon, BRIGHT_INK, muteFactor) : 0
-    );
+    header.setAdaptiveTextFactors(titleFactor, subFactor, muteFactor);
   }
 
-  private void applyMessagePreview (ChatGlassDrawable drawable, MessagePreviewView preview, boolean themeChanged) {
+  private void applyMessagePreview (ChatGlassDrawable drawable, MessagePreviewView preview) {
     float titleFactor = 0f, contentFactor = 0f;
     if (Theme.isDark()) {
       preview.fillAdaptiveBounds(tempRectA, tempRectB);
@@ -243,11 +233,10 @@ public final class GlassAdaptiveForeground {
       contentFactor = tempRectB.isEmpty() ? titleFactor : drawable.darkFactorForViewRegion(preview, tempRectB);
     }
     float[] prev = multiFactors.get(preview);
-    if (!themeChanged && prev != null && !factorChanged(titleFactor, prev[0]) && !factorChanged(contentFactor, prev[1])) {
+    if (prev != null && !factorChanged(titleFactor, prev[0]) && !factorChanged(contentFactor, prev[1])) {
       return;
     }
     if (prev == null) {
-      if (titleFactor <= 0f && contentFactor <= 0f) return;
       prev = new float[2];
       multiFactors.put(preview, prev);
     }
