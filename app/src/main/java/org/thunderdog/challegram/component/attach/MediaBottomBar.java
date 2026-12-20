@@ -222,6 +222,10 @@ public class MediaBottomBar extends FrameLayoutFix implements GestureDetector.On
     this.morphStartBottomMargin = this.floatingBottomMargin;
   }
 
+  public static float getMorphSurfaceAlpha (float factor) {
+    return MathUtils.clamp(factor / .48f);
+  }
+
   public void setMorphFactor (float factor) {
     factor = MathUtils.clamp(factor);
     if (this.morphFactor != factor) {
@@ -607,7 +611,7 @@ public class MediaBottomBar extends FrameLayoutFix implements GestureDetector.On
       float radius = Math.min(Screen.dp(FLOATING_RADIUS_DP), currentH * .5f);
       surfaceRect.set(side, top, width - side, bottom);
 
-      float surfaceAlpha = morphFactor >= .38f ? 1f : MathUtils.clamp(morphFactor / .38f);
+      float surfaceAlpha = getMorphSurfaceAlpha(morphFactor);
       if (surfaceAlpha <= .005f) {
         return top;
       }

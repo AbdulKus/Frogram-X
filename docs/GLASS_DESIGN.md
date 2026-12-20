@@ -349,7 +349,10 @@ This is the reference for new and existing floating UI. Shared implementation:
   Inline bots resize smoothly to fit small bot counts. Attach panels drag freely up
   until roughly one-third of the screen remains above the card before magnetically
   snapping to fullscreen, and releasing after any upward drag expands smoothly to
-  fullscreen. Dismissing from either collapsed or expanded states re-syncs the
+  fullscreen. Row zero starts at the recycler padding with no extra grid gap.
+  A downward drag from the top of fullscreen returns to the floating card in
+  one gesture. Pulling that card down keeps the categories anchored until
+  dismissal. Dismissing from either collapsed or expanded states re-syncs the
   composer capsule geometry, morphs the bottom bar back into the composer with
   exact reverse timing and single-layer glass handoff (overlapping tab/composer
   cross-fade), and slides the upper card completely down past the bottom edge of

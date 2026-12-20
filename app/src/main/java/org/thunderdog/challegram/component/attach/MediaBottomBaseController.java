@@ -875,7 +875,8 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
           mediaLayout.setBottomBarFactor(1f);
           mediaLayout.setHeaderFactor(0f);
         } else if (currentHeight < startHeight) {
-          mediaLayout.setBottomBarFactor((float) currentHeight / (float) startHeight);
+          // The floating tabs stay anchored to the composer while the card is pulled down.
+          mediaLayout.setBottomBarFactor(useFloatingCardChrome() ? 1f : (float) currentHeight / startHeight);
           mediaLayout.setHeaderFactor(0f);
         } else {
           float barFactor = (float) (getMaxHeight() - currentHeight) / (float) (maxHeight - startHeight);
@@ -990,7 +991,7 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
         } else {
           animateCurrentHeight(startHeight, true);
         }
-      } else if (expandFactor >= .2f || !canMinimizeHeight()) {
+      } else if ((useFloatingCardChrome() && moveStartHeight == getMaxHeight()) || expandFactor >= .2f || !canMinimizeHeight()) {
         animateCurrentHeight(startHeight, false);
       } else {
         useBottomBarChange = true;
@@ -1023,7 +1024,9 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
 
       mediaLayout.prepareHeader();
 
-      if (openFactor <= .45f && !isHeightIncreasing) {
+      if (useFloatingCardChrome() && moveStartHeight == getMaxHeight() && currentHeight < moveStartHeight - Screen.getTouchSlop()) {
+        animateCurrentHeight(startHeight, false);
+      } else if (openFactor <= .45f && !isHeightIncreasing) {
         useBottomBarChange = true;
         barChangeFromHeight = currentHeight;
         barChangeHeightDiff = -currentHeight;
@@ -1052,6 +1055,9 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
     int maxHeight = canExpandHeight() ? getMaxHeight() : startHeight;
     int newHeight = Math.min(maxHeight, moveStartHeight - (int) diffY);
 
+    if (useFloatingCardChrome() && moveStartHeight == getMaxHeight()) {
+      newHeight = Math.max(startHeight, newHeight);
+    }
     if (newHeight < startHeight && !canMinimizeHeight()) {
       return false;
     }

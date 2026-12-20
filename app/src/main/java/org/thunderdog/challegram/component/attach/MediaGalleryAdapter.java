@@ -57,8 +57,10 @@ public class MediaGalleryAdapter extends RecyclerView.Adapter<MediaGalleryAdapte
   private boolean showCamera;
   private int spacingPx;
   private float cornerRadius;
+  private boolean includeEdge = true;
 
-  public void setGridStyle (int spacingPx, float cornerRadius) {
+  public void setGridStyle (int spacingPx, float cornerRadius, boolean includeEdge) {
+    this.includeEdge = includeEdge;
     this.spacingPx = spacingPx;
     this.cornerRadius = Math.max(0f, cornerRadius);
   }
@@ -284,26 +286,24 @@ public class MediaGalleryAdapter extends RecyclerView.Adapter<MediaGalleryAdapte
 
   // Measure
 
+  private int rowStride () {
+    int width = parent.getMeasuredWidth() - parent.getPaddingLeft() - parent.getPaddingRight();
+    int gap = getDecorationWidth();
+    return (Math.max(0, width - (includeEdge ? gap : -gap))) / manager.getSpanCount();
+  }
+
   @Override
   public int measureHeight (int maxHeight) {
-    int decorationWidth = getDecorationWidth();
-    int decorationTotalWidth = decorationWidth * (manager.getSpanCount() + 1);
-    int height = ((parent.getMeasuredWidth() - decorationTotalWidth) / manager.getSpanCount() + decorationWidth) * (int) Math.ceil((float) getItemCount() / (float) manager.getSpanCount()) + decorationWidth;
+    int spans = manager.getSpanCount();
+    int rows = (getItemCount() + spans - 1) / spans;
+    int height = rows == 0 ? 0 : rows * rowStride() + (includeEdge ? getDecorationWidth() : -getDecorationWidth());
     return maxHeight < 0 ? height : Math.min(maxHeight, height);
   }
 
   @Override
   public int measureScrollTop (int position) {
-    int decorationWidth = getDecorationWidth();
-    int decorationTotalWidth = decorationWidth * (manager.getSpanCount() + 1);
-
-    int spanCount = manager.getSpanCount();
-    int itemSize = (parent.getMeasuredWidth() - decorationTotalWidth) / spanCount;
-
-    View view = manager.findViewByPosition(manager.findFirstVisibleItemPosition());
-    int actualSize = view != null ? view.getMeasuredWidth() : itemSize;
-
-    return (actualSize + decorationWidth) * (int) Math.floor((float) position / (float) spanCount) + decorationWidth;
+    // Match GridSpacingItemDecoration. A grid without outer gaps starts at paddingTop.
+    return (position / manager.getSpanCount()) * rowStride() + (includeEdge ? getDecorationWidth() : 0);
   }
 
   // Callbacks

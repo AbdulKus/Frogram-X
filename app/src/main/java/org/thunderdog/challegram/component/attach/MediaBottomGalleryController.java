@@ -409,7 +409,7 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
       options |= MediaGalleryAdapter.OPTION_CAMERA_AVAILABLE;
     }*/
     adapter = new MediaGalleryAdapter(context(), recyclerView, manager, this, options);
-    adapter.setGridStyle(gridSpacing, tileRadius);
+    adapter.setGridStyle(gridSpacing, tileRadius, !floating);
     setLayoutManager(manager);
     setAdapter(adapter);
     addItemDecoration(decoration);

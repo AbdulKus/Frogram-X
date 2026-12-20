@@ -1058,19 +1058,23 @@ public class MediaLayout extends FrameLayoutFix implements
     setBottomBarFactor(0f);
   }
 
+  private void applyComposerMorph (float factor, float slideY) {
+    revealMorphFactor = factor;
+    if (target != null) {
+      target.setAttachMorphFactor(factor);
+    }
+    if (bottomBar != null) {
+      bottomBar.setMorphFactor(factor);
+      bottomBar.setTranslationY(slideY + bottomBar.getMorphTranslationY(factor));
+    }
+  }
+
   private void setRevealFactor (float factor) {
     if (popupLayout != null) {
       popupLayout.setRevealFactor(factor);
     }
     if (floatingStyle) {
-      revealMorphFactor = factor;
-      if (target != null) {
-        target.setAttachMorphFactor(factor);
-      }
-      if (bottomBar != null) {
-        bottomBar.setMorphFactor(factor);
-        bottomBar.setTranslationY(bottomBar.getMorphTranslationY(factor));
-      }
+      applyComposerMorph(factor, 0f);
       View v = currentController.getValue();
       v.setTranslationY(Screen.dp(40f) * (1f - factor));
       v.setAlpha(MathUtils.clamp((factor - .06f) / .72f));
@@ -1138,6 +1142,9 @@ public class MediaLayout extends FrameLayoutFix implements
     }
 
     ValueAnimator animator = AnimatorUtils.simpleValueAnimator();
+    if (floatingStyle) {
+      setContentVisible(true);
+    }
     if (floatingStyle && target != null) {
       Rect latest = new Rect();
       if (target.captureComposerGlassRect(latest)) {
@@ -1156,23 +1163,19 @@ public class MediaLayout extends FrameLayoutFix implements
     final int viewH = getMeasuredHeight();
     final float cardTop = floatingStyle ? getCurrentController().getFloatingCardTop(viewH) : 0f;
     final float flyDistance = Math.max(Screen.dp(260f), viewH - cardTop + Screen.dp(28f));
-    animator.setDuration(floatingStyle ? (fromHeadFactor > 0f ? 320L : 290L) : REVEAL_DURATION);
+    final float barStartY = bottomBar != null ? bottomBar.getTranslationY() : 0f;
+    animator.setDuration(floatingStyle ? 300L : REVEAL_DURATION);
     animator.addUpdateListener(animation -> {
       float factor = AnimatorUtils.getFraction(animation);
       if (floatingStyle) {
-        float inv = 1f - factor;
-        revealMorphFactor = fromMorph * inv;
-        if (target != null) {
-          target.setAttachMorphFactor(revealMorphFactor);
-        }
-        if (bottomBar != null) {
-          float slideY = fromHeadFactor > 0f ? (1f - fromFactor) * (bottomBar.getFloatingCapsuleHeight() + bottomBar.getFloatingBottomMargin() + Screen.dp(12f)) * inv : 0f;
-          bottomBar.setMorphFactor(revealMorphFactor);
-          bottomBar.setTranslationY(slideY + bottomBar.getMorphTranslationY(revealMorphFactor));
-        }
+        // Run the opening timeline backwards. The card leaves independently,
+        // clearing the composer before its controls become visible underneath.
+        float inv = MORPH_INTERPOLATOR.getInterpolation(1f - factor);
+        float exit = MORPH_INTERPOLATOR.getInterpolation(MathUtils.clamp(factor / .75f));
+        applyComposerMorph(fromMorph * inv, barStartY * (1f - exit));
         View v = getCurrentController().getValue();
-        v.setTranslationY(flyDistance * factor);
-        v.setAlpha(MathUtils.clamp(inv / .48f));
+        v.setTranslationY(flyDistance * exit);
+        v.setAlpha(MathUtils.clamp((1f - exit) / .32f));
         if (fromHeadFactor > 0f) {
           setHeaderFactor(fromHeadFactor * MathUtils.clamp(1f - factor * 1.15f));
         }
@@ -1192,7 +1195,7 @@ public class MediaLayout extends FrameLayoutFix implements
       pendingPopup.setRevealFactor(1f - factor);
     });
     animator.addListener(endListener);
-    animator.setInterpolator(floatingStyle ? MORPH_INTERPOLATOR : AnimatorUtils.DECELERATE_INTERPOLATOR);
+    animator.setInterpolator(floatingStyle ? null : AnimatorUtils.DECELERATE_INTERPOLATOR);
     if (!floatingStyle) {
       getCurrentController().onBottomBarAnimationStart(true);
     }

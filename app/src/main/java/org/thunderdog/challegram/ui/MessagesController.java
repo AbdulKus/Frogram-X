@@ -86,6 +86,7 @@ import org.thunderdog.challegram.U;
 import org.thunderdog.challegram.component.MediaCollectorDelegate;
 import org.thunderdog.challegram.component.attach.CustomItemAnimator;
 import org.thunderdog.challegram.component.attach.MediaBottomFilesController;
+import org.thunderdog.challegram.component.attach.MediaBottomBar;
 import org.thunderdog.challegram.component.attach.MediaLayout;
 import org.thunderdog.challegram.component.attach.MediaToReplacePickerManager;
 import org.thunderdog.challegram.component.attach.SponsoredMessagesInfoController;
@@ -672,8 +673,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
     factor = MathUtils.clamp(factor);
     if (this.attachMorphFactor == factor) return;
     this.attachMorphFactor = factor;
-    float contentAlpha = MathUtils.clamp((.42f - factor) / .18f);
-    float glassAlpha = MathUtils.clamp((.42f - factor) / .08f);
+    float contentAlpha = MathUtils.clamp((.58f - factor) / .52f);
+    float glassAlpha = 1f - MediaBottomBar.getMorphSurfaceAlpha(factor);
     if (bottomWrap != null) bottomWrap.setAlpha(contentAlpha);
     if (replyBarView != null) replyBarView.setAlpha(contentAlpha);
     if (sendAsFileButton != null) sendAsFileButton.setAlpha(contentAlpha);
