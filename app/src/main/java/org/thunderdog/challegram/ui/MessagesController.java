@@ -641,6 +641,54 @@ public class MessagesController extends ViewController<MessagesController.Argume
   private int floatingOverlayTop, glassControlsColor;
   public static int getGlassIconColorId () { return ColorId.glassIcon; }
 
+  public WallpaperView getWallpaperView () {
+    return wallpaperView;
+  }
+
+  public boolean captureComposerGlassRect (Rect out) {
+    if (!newChatInput || composerGlassView == null || composerGlassView.getVisibility() != View.VISIBLE ||
+        composerGlassView.getWidth() <= 0 || composerGlassView.getHeight() <= 0) {
+      return false;
+    }
+    int[] pos = new int[2];
+    composerGlassView.getLocationOnScreen(pos);
+    View composer = getComposerContent();
+    int topInset = 0;
+    if (composer != null && bottomWrap != null) {
+      float top = bottomWrap.getY() + composer.getTop();
+      if (getReplyOffset() > 0f && replyBarView != null) top = Math.min(top, replyBarView.getY());
+      float inputTop = bottomWrap.getY() + composer.getTop();
+      int reserve = replyBarView != null ? replyBarView.getLayoutParams().height + Math.max(0, composer.getTop()) : 0;
+      topInset = Math.round(Math.max(0f, top - (inputTop - reserve)));
+    }
+    out.set(pos[0], pos[1] + topInset, pos[0] + composerGlassView.getWidth(), pos[1] + composerGlassView.getHeight());
+    return !out.isEmpty();
+  }
+
+  private float attachMorphFactor;
+  private float attachHeaderMorphFactor;
+
+  public void setAttachMorphFactor (float factor) {
+    factor = MathUtils.clamp(factor);
+    if (this.attachMorphFactor == factor) return;
+    this.attachMorphFactor = factor;
+    float contentAlpha = 1f - MathUtils.clamp(factor * 2.4f);
+    float glassAlpha = factor <= 0f ? 1f : 1f - MathUtils.clamp(factor * 4f);
+    if (bottomWrap != null) bottomWrap.setAlpha(contentAlpha);
+    if (replyBarView != null) replyBarView.setAlpha(contentAlpha);
+    if (sendAsFileButton != null) sendAsFileButton.setAlpha(contentAlpha);
+    if (composerGlassView != null) composerGlassView.setAlpha(glassAlpha);
+  }
+
+  public void setAttachHeaderMorphFactor (float factor) {
+    factor = MathUtils.clamp(factor);
+    if (this.attachHeaderMorphFactor == factor) return;
+    this.attachHeaderMorphFactor = factor;
+    float contentAlpha = 1f - MathUtils.clamp(factor * 1.8f);
+    if (topBar != null && (factor == 0f || isFocused())) topBar.setAlpha(contentAlpha);
+    if (headerView != null && (factor == 0f || isFocused())) headerView.setAlpha(contentAlpha);
+  }
+
   public boolean isGlassPreviewMode () {
     return inPreviewMode && (isEventLog() || arePinnedMessages());
   }
@@ -12104,6 +12152,10 @@ public class MessagesController extends ViewController<MessagesController.Argume
     mediaLayout.initDefault(this);
     if (noMedia) {
       mediaLayout.setNoMediaAccess();
+    }
+    Rect composerRect = new Rect();
+    if (captureComposerGlassRect(composerRect)) {
+      mediaLayout.setComposerMorphRect(composerRect);
     }
 
     openingMediaLayout = true;

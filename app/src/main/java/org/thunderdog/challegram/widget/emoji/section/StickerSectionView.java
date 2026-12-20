@@ -141,27 +141,19 @@ public class StickerSectionView extends View implements Destroyable, FactorAnima
 
     final boolean saved = selectionFactor != 0f;
     if (saved) {
-      final int selectionColor = Theme.chatSelectionColor();
-      final int selectionAlpha = Color.alpha(selectionColor);
-      int color = ColorUtils.color((int) ((float) selectionAlpha * selectionFactor), selectionColor);
-      int radius = Screen.dp(18f) - (int) ((float) Screen.dp(4f) * (1f - selectionFactor));
-
-      c.drawCircle(cx, cy, radius, Paints.fillingPaint(color));
+      EmojiSection.drawSelectionPill(c, cx, cy, selectionFactor, false);
       c.save();
-      float scale = .85f + .15f * (1f - selectionFactor);
+      float scale = .90f + .10f * selectionFactor;
       c.scale(scale, scale, cx, cy);
     }
 
     if (info.needThemedColorFilter()) {
-      if (selectionFactor == 0f || selectionFactor == 1f) {
-        @PorterDuffColorId int colorId = selectionFactor == 0f ? ColorId.icon : ColorId.iconActive;
-        receiver.setThemedPorterDuffColorId(colorId);
-        gifReceiver.setThemedPorterDuffColorId(colorId);
-      } else {
-        int color = ColorUtils.fromToArgb(Theme.getColor(ColorId.icon), Theme.getColor(ColorId.iconActive), selectionFactor);
-        receiver.setPorterDuffColorFilter(color);
-        gifReceiver.setPorterDuffColorFilter(color);
-      }
+      boolean neutral = Theme.isDark() && ((Theme.getColor(ColorId.filling) >> 16) & 255) == ((Theme.getColor(ColorId.filling) >> 8) & 255) && ((Theme.getColor(ColorId.filling) >> 8) & 255) == (Theme.getColor(ColorId.filling) & 255);
+      int inactive = neutral ? 0x9effffff : Theme.getColor(ColorId.glassIcon);
+      int active = neutral ? 0xffffffff : Theme.getColor(ColorId.glassActive);
+      int color = ColorUtils.fromToArgb(inactive, active, selectionFactor);
+      receiver.setPorterDuffColorFilter(color);
+      gifReceiver.setPorterDuffColorFilter(color);
     } else {
       receiver.disablePorterDuffColorFilter();
       gifReceiver.disablePorterDuffColorFilter();

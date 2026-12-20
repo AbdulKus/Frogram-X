@@ -135,8 +135,10 @@ public class EmojiHeaderCollapsibleSectionView extends FrameLayout implements Fa
 
   @Override
   protected void dispatchDraw (Canvas canvas) {
-    canvas.drawRoundRect(bgRect, Screen.dp(20), Screen.dp(20),
-      Paints.fillingPaint(ColorUtils.alphaColor(expandAnimator.getFloatValue(), Theme.backgroundColor())));
+    int bg = Theme.isDark() ? 0xffffffff : Theme.getColor(org.thunderdog.challegram.theme.ColorId.glassText);
+    float radius = bgRect.height() * .5f;
+    canvas.drawRoundRect(bgRect, radius, radius,
+      Paints.fillingPaint(ColorUtils.alphaColor((Theme.isDark() ? .12f : .08f) * expandAnimator.getFloatValue(), bg)));
     super.dispatchDraw(canvas);
   }
 }

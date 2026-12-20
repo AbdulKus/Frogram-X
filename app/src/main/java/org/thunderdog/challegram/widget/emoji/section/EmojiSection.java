@@ -28,10 +28,12 @@ import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.theme.ThemeId;
 import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Paints;
+import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.widget.emoji.EmojiLayoutRecyclerController;
 
 import me.vkryl.android.AnimatorUtils;
 import me.vkryl.android.animator.FactorAnimator;
+import me.vkryl.core.ColorUtils;
 
 public class EmojiSection implements FactorAnimator.Target {
   public static final int SECTION_EMOJI_RECENT = 0;
@@ -257,16 +259,41 @@ public class EmojiSection implements FactorAnimator.Target {
     }
   }
 
+  private static boolean isNeutralBlackTheme () {
+    if (!Theme.isDark()) return false;
+    int surface = Theme.getColor(ColorId.filling);
+    return ((surface >> 16) & 255) == ((surface >> 8) & 255) && ((surface >> 8) & 255) == (surface & 255);
+  }
+
+  public static void drawSelectionPill (Canvas c, int cx, int cy, float factor, boolean useDarkMode) {
+    if (factor <= 0f) return;
+    boolean dark = useDarkMode || Theme.isDark();
+    boolean neutral = useDarkMode || isNeutralBlackTheme();
+    int tint = neutral ? 0xffffffff : Theme.getColor(ColorId.glassActive);
+    float radius = Screen.dp(17f) * (.86f + .14f * factor);
+    int fillColor = ColorUtils.alphaColor((dark ? (neutral ? .22f : .26f) : .12f) * factor, tint);
+    c.drawCircle(cx, cy, radius, Paints.fillingPaint(fillColor));
+    Paint stroke = Paints.strokeSmallPaint(ColorUtils.alphaColor((dark ? .34f : .28f) * factor, tint));
+    c.drawCircle(cx, cy, radius - Screen.dp(.375f), stroke);
+  }
+
   public void draw (Canvas c, int cx, int cy) {
     boolean isUseDarkMode = callback.isUseDarkMode();
+    boolean neutral = isUseDarkMode || isNeutralBlackTheme();
+    int inactiveColor = isUseDarkMode ? 0x9effffff : neutral ? 0x9effffff : Theme.getColor(ColorId.glassIcon);
+    int activeColor = neutral ? 0xffffffff : Theme.getColor(ColorId.glassActive);
+
+    if (!activeDisabled && selectionFactor > 0f) {
+      drawSelectionPill(c, cx, cy, selectionFactor, isUseDarkMode);
+    }
 
     if (selectionFactor == 0f || activeDisabled) {
-      Drawables.draw(c, icon, cx - icon.getMinimumWidth() / 2, cy - icon.getMinimumHeight() / 2, isUseDarkMode ? Paints.getPorterDuffPaint(Theme.getColor(ColorId.icon, ThemeId.NIGHT_BLACK)) : Paints.getIconGrayPorterDuffPaint());
+      Drawables.draw(c, icon, cx - icon.getMinimumWidth() / 2, cy - icon.getMinimumHeight() / 2, Paints.getPorterDuffPaint(inactiveColor));
     } else if (selectionFactor == 1f) {
-      final Drawable icon = this.activeIcon != null ? activeIcon : this.icon;
-      Drawables.draw(c, icon, cx - icon.getMinimumWidth() / 2, cy - icon.getMinimumHeight() / 2, isUseDarkMode ? Paints.getPorterDuffPaint(Theme.getColor(ColorId.iconActive, ThemeId.NIGHT_BLACK)) : Paints.getActiveKeyboardPaint());
+      final Drawable target = this.activeIcon != null ? activeIcon : this.icon;
+      Drawables.draw(c, target, cx - target.getMinimumWidth() / 2, cy - target.getMinimumHeight() / 2, Paints.getPorterDuffPaint(activeColor));
     } else {
-      final Paint grayPaint = isUseDarkMode ? Paints.getPorterDuffPaint(Theme.getColor(ColorId.icon, ThemeId.NIGHT_BLACK)) : Paints.getIconGrayPorterDuffPaint();
+      final Paint grayPaint = Paints.getPorterDuffPaint(inactiveColor);
       final int grayAlpha = grayPaint.getAlpha();
 
       if (makeFirstTransparent) {
@@ -280,12 +307,12 @@ public class EmojiSection implements FactorAnimator.Target {
       Drawables.draw(c, icon, cx - icon.getMinimumWidth() / 2, cy - icon.getMinimumHeight() / 2, grayPaint);
       grayPaint.setAlpha(grayAlpha);
 
-      final Drawable icon = this.activeIcon != null ? activeIcon : this.icon;
-      final Paint iconPaint = Paints.getActiveKeyboardPaint();
+      final Drawable target = this.activeIcon != null ? activeIcon : this.icon;
+      final Paint iconPaint = Paints.getPorterDuffPaint(activeColor);
       final int sourceIconAlpha = iconPaint.getAlpha();
       int alpha = (int) ((float) sourceIconAlpha * selectionFactor);
       iconPaint.setAlpha(alpha);
-      Drawables.draw(c, icon, cx - icon.getMinimumWidth() / 2, cy - icon.getMinimumHeight() / 2, iconPaint);
+      Drawables.draw(c, target, cx - target.getMinimumWidth() / 2, cy - target.getMinimumHeight() / 2, iconPaint);
       iconPaint.setAlpha(sourceIconAlpha);
     }
   }

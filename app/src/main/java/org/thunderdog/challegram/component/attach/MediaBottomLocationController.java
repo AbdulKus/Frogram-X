@@ -135,9 +135,18 @@ public class MediaBottomLocationController extends MediaBottomBaseController<Voi
   private TextView textView, dataView;
 
   @Override
+  protected int getFloatingCardBaseTopPadding () {
+    return 0;
+  }
+
+  @Override
   protected void onRecyclerTopUpdate (float top) {
     super.onRecyclerTopUpdate(top);
-    mapWrap.setTranslationY(top);
+    if (useFloatingCardChrome()) {
+      mapWrap.setTranslationY(top + getFloatingDynamicTopInset(top));
+    } else {
+      mapWrap.setTranslationY(top);
+    }
   }
 
   private ListItem paddingItem, liveItem;
@@ -150,12 +159,15 @@ public class MediaBottomLocationController extends MediaBottomBaseController<Voi
     final int marginOffset = Screen.dp(4f);
     final int totalHeaderSize = this.totalHeaderSize = mapHeight + barHeight + marginOffset;
 
+    final boolean floating = useFloatingCardChrome();
+    final int sideInset = floating ? getFloatingCardSidePadding() : 0;
+
     // Map wrap
 
     FrameLayoutFix.LayoutParams params;
 
-    params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, totalHeaderSize + ShadowView.simpleBottomShadowHeight(), Gravity.TOP);
-    params.topMargin = HeaderView.getSize(false);
+    params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, totalHeaderSize + (floating ? 0 : ShadowView.simpleBottomShadowHeight()), Gravity.TOP);
+    params.topMargin = floating ? 0 : HeaderView.getSize(false);
 
     mapWrap = new FrameLayoutFix(context) {
       @Override
@@ -211,6 +223,7 @@ public class MediaBottomLocationController extends MediaBottomBaseController<Voi
     int leftWidth = Screen.dp(20f) + Screen.dp(20f) * 2 + buttonPadding;
     params = FrameLayoutFix.newParams(leftWidth, barHeight, Gravity.LEFT | Gravity.TOP);
     params.topMargin = mapHeight + marginOffset;
+    params.leftMargin = sideInset;
 
     locationView = new MediaLocationPointView(context);
     locationView.setPadding(Screen.dp(20f), 0, buttonPadding, 0);
@@ -220,7 +233,7 @@ public class MediaBottomLocationController extends MediaBottomBaseController<Voi
     // Map
 
     mapView = new MediaLocationMapView(context);
-    mapView.init(this, locationView, mediaLayout.inSpecificMode());
+    mapView.init(this, locationView, mediaLayout.inSpecificMode(), floating ? sideInset : 0);
     mapView.setCallback(this);
     mapWrap.addView(mapView);
 
@@ -238,7 +251,8 @@ public class MediaBottomLocationController extends MediaBottomBaseController<Voi
 
     params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight, Gravity.LEFT | Gravity.TOP);
     params.topMargin = mapHeight + marginOffset;
-    params.leftMargin = leftWidth;
+    params.leftMargin = leftWidth + sideInset;
+    params.rightMargin = sideInset;
 
     FrameLayoutFix textWrap = new FrameLayoutFix(context);
     textWrap.setPadding(Screen.dp(80f) - leftWidth, 0, 0, 0);
@@ -284,9 +298,23 @@ public class MediaBottomLocationController extends MediaBottomBaseController<Voi
     shadowView.setSimpleBottomTransparentShadow(true);
     shadowView.setLayoutParams(params);
     shadowView.setAlpha(0f);
+    if (useFloatingCardChrome()) {
+      shadowView.setVisibility(View.GONE);
+    }
     addThemeInvalidateListener(shadowView);
     mapWrap.addView(shadowView);
-    settingsAdapter.addBoundShadow(recyclerView, shadowView, Screen.dp(10f));
+    if (floating) {
+      View divider = new View(context);
+      divider.setBackgroundColor(Theme.separatorColor());
+      addThemeBackgroundColorListener(divider, ColorId.separator);
+      FrameLayoutFix.LayoutParams dividerParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Screen.dp(.5f)), Gravity.BOTTOM);
+      dividerParams.leftMargin = sideInset + Screen.dp(80f);
+      dividerParams.rightMargin = sideInset + Screen.dp(16f);
+      divider.setLayoutParams(dividerParams);
+      mapWrap.addView(divider);
+    } else {
+      settingsAdapter.addBoundShadow(recyclerView, shadowView, Screen.dp(10f));
+    }
 
     contentView.addView(mapWrap);
 
@@ -557,7 +585,7 @@ public class MediaBottomLocationController extends MediaBottomBaseController<Voi
 
   @Override
   protected int getInitialContentHeight () {
-    return getMapWrapHeight() + (mediaLayout.inSpecificMode() || ChatId.isSecret(mediaLayout.getTargetChatId()) || mediaLayout.areScheduledOnly() ? 0 : SettingHolder.measureHeightForType(ListItem.TYPE_ATTACH_LOCATION)) + SettingHolder.measureHeightForType(ListItem.TYPE_HEADER) + Screen.dp(10f);
+    return getMapWrapHeight() + Screen.dp(4f) + (mediaLayout.inSpecificMode() || ChatId.isSecret(mediaLayout.getTargetChatId()) || mediaLayout.areScheduledOnly() ? 0 : SettingHolder.measureHeightForType(ListItem.TYPE_ATTACH_LOCATION)) + SettingHolder.measureHeightForType(ListItem.TYPE_HEADER) + Screen.dp(10f);
   }
 
   private boolean mapHidden;

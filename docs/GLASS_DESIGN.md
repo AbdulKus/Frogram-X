@@ -252,10 +252,13 @@ This is the reference for new and existing floating UI. Shared implementation:
   including photos decoded mid-slide. Keep the idle capture budget after settling.
 - Video-note recording places a circular flash toggle next to camera switching
   and view-once controls. Spread white radially from the live front-camera
-  circle to the farthest corner with a soft edge over 220ms. Reverse the same
-  motion on toggle-off, including mid-animation taps. Keep the circle and
-  recording controls above the light. Use the torch on a supported rear camera.
-  Clear the light when switching lenses or leaving recording.
+  circle to the farthest corner with a soft outer edge over 280ms, keeping a
+  44dp feathered radial halo around the preview circle and smoothly ramping the
+  window's `screenBrightness` up to `1.0f` and back to its previous value on
+  toggle-off, reset or detach. Reverse the same motion on toggle-off, including
+  mid-animation taps. Keep the circle and recording controls above the light.
+  Use the torch on a supported rear camera. Clear the light when switching
+  lenses or leaving recording.
 - Use the compact glass message dialog for discarding voice and video drafts.
   Keep cancellation and destructive actions distinct. Discard closes the
   preview even while encoding or merging is pending.
@@ -294,14 +297,64 @@ This is the reference for new and existing floating UI. Shared implementation:
   square crop in display coordinates and use the camera's SurfaceTexture
   transform once for both the live preview and the encoder. Keep the outgoing
   camera's crop during a switch.
+- The emoji/sticker/GIF keyboard keeps full-width media content inside a
+  top-rounded panel (`28dp` corners concentric with the `44dp` capsule header at
+  `6dp` top inset, `0.75dp` contour stroke) beneath a **pinned** floating 44dp
+  capsule header (`8dp` side margins, `6dp` top margin, `ChatGlassDrawable` live
+  blur of the scrolling pager or dark glass in the media editor) over a soft top
+  fade scrim so emojis, stickers and GIFs scroll continuously and blur beneath
+  the capsule without hiding it. Active emoji/sticker/GIF sections use the
+  shared glass pill selection halo and semantic `glassIcon`/`glassActive` roles
+  (white/dimmed-white on neutral black themes), cross-fading smoothly with a
+  subtle shift and scale between emoji and stickers/GIFs.
+- The chat attach menu (`MediaLayout` + `MediaBottomBar`) morphs directly out
+  of the floating chat composer capsule (`8dp` side margins, pinned `24.5dp`
+  corner curvature, live `createGlassSurface` backdrop sampling messages,
+  videos and wallpaper), fading out draft contents and reply chrome while
+  smoothly resizing from multiline/single-line composer height to the `52dp`
+  floating tab capsule. Tabs share the `Roboto Medium 11.5sp` typography and a
+  single continuous sliding capsule (`height/2` radius, sheen, `0.75dp` rim and
+  gentle liquid swell) with crisp dark-theme contrast on both Night Blue and
+  neutral Night Black. Upper attach panels (`MediaContentView`) float `8dp`
+  above the capsule in `26dp` rounded cards with symmetric padding (no grab
+  handle bar), full floating bottom reserve so bottom rows are never clipped,
+  `8dp` inner horizontal list padding aligned with the expanded header controls,
+  subtle contour, cross-fade tab switching, and smooth expansion behind the
+  status bar into a floating glass `HeaderView` (with adaptive dark-glass
+  text/icons and dedicated white/black `StatusBarScrim`, shared across Gallery,
+  Files, Contacts, Location and Inline Bots) transforming in place from the
+  chat's dimmed floating header while content scrolls behind it. Dynamic top
+  header clearance applies only once the card top meets the floating header pill
+  so mid-expand frames never show a blank top band. Contacts and Location keep
+  floating glass search headers (no legacy grey search slab). Location hides its
+  legacy `ShadowView` and bottom shadow touch overhang, adds a subtle hairline
+  divider beneath the send bar, keeps symmetric map insets for the attribution
+  and GPS button, and aligns its map cleanly with the rounded card top during
+  expansion.
+  Floating Gallery omits the Bing search action, uses symmetric `12dp` outer
+  edge insets, `6dp` tile gaps and concentric `14dp` rounded media corners
+  matching the video duration pill and selection ring, smoothly scaling to
+  `8dp` full-screen edge margins on expand, and uses a floating `GlassMenuStyle`
+  bucket picker (`26dp` rounded glass card, `16dp` row pills, `36dp` rounded
+  album thumbnails, count subtitles and active checkmark). Empty, error and
+  permission states size the floating card compactly to their centered message
+  and optional `36dp` capsule action button (disabling upward expansion) rather
+  than leaving tall blank slabs. Pressing Back on any
+  expanded attach panel collapses back to the floating card before dismissing.
+- Overflow header menus (`MenuMoreWrap`) use `ColorId.glassText` labels,
+  `ColorId.glassIcon` icons without blocking drawable `ColorFilter` overrides,
+  and live `setAdaptiveForegroundListener` updates so both text and icons adapt
+  continuously to dark glass backdrops matching the floating header bar.
 - The bot keyboard sits at the composer's bottom clearance. Keep the system
   inset in the outer margin, away from the scrollable viewport, and measure
   every button against the same content height. Hand over to and from the
   system keyboard without cancelling pre-draw frames. Keep the bot keyboard
   toggle available when the user taps the message field. The slash button is
   available when the reply keyboard is absent and the bot provides commands.
-- Update notices use a rounded card above the system navigation inset, with a
-  version line and a compact action. The update dialog, `MessageDialogStyle`
+- Update notices (`SnackBar`) float above the system navigation inset in the
+  same live `ChatGlassDrawable` shell (`createMenuGlassSurface`, `26dp` corners,
+  `8dp` side margins, adaptive dark-glass text/version/action tints) as the top
+  and bottom bars, with a `36dp` capsule glass action pill. The update dialog, `MessageDialogStyle`
   popups and framework `AlertDialog` windows share `GlassDialogStyle`: a 26dp
   clipped frosted window-glass card (`ChatGlassDrawable` with `PixelCopy`
   backdrop, adaptive dark-glass labels and an opaque fallback fill before the

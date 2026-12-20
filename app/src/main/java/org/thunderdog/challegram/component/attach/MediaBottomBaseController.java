@@ -91,8 +91,23 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
   }
 
   @Override
+  public boolean hasFloatingHeader () {
+    return useFloatingCardChrome();
+  }
+
+  @Override
+  public int getHeaderControlsInset () {
+    return useFloatingCardChrome() ? Screen.dp(org.thunderdog.challegram.widget.GlassStyle.HEADER_CONTROL_INSET_DP) : 0;
+  }
+
+  @Override
+  public boolean drawHeaderBackground (android.graphics.Canvas c, HeaderView header, int width, int height, int color) {
+    return useFloatingCardChrome();
+  }
+
+  @Override
   protected final int getHeaderTextColorId () {
-    return ColorId.text;
+    return useFloatingCardChrome() ? ColorId.glassText : ColorId.text;
   }
 
   @Override
@@ -107,12 +122,31 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
 
   @Override
   protected final int getHeaderIconColorId () {
-    return ColorId.headerLightIcon;
+    return useFloatingCardChrome() ? ColorId.glassIcon : ColorId.headerLightIcon;
   }
 
   @Override
   protected boolean useGraySearchHeader () {
-    return true;
+    return !useFloatingCardChrome();
+  }
+
+  @Override
+  protected @ColorId int getSearchHeaderIconColorId () {
+    return useFloatingCardChrome() ? ColorId.glassIcon : super.getSearchHeaderIconColorId();
+  }
+
+  @Override
+  protected int getSearchTextColorId () {
+    return useFloatingCardChrome() ? ColorId.glassText : super.getSearchTextColorId();
+  }
+
+  @Override
+  public int getFloatingMenuAnchorBottom () {
+    if (useFloatingCardChrome() && mediaLayout != null) {
+      int bottom = mediaLayout.getHeaderGlassBottom();
+      if (bottom != 0) return bottom;
+    }
+    return super.getFloatingMenuAnchorBottom();
   }
 
   @Override
@@ -140,7 +174,13 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
 
   // Metrics
 
-  private int contentHeight, startHeight, currentHeight;
+  private int contentHeight, startHeight, currentHeight, normalStartHeight;
+  private boolean showingCompactEmpty;
+  private int compactEmptyCardHeight;
+  private @Nullable android.widget.LinearLayout emptyWrap;
+  private @Nullable android.widget.TextView emptyActionView;
+  private @Nullable ValueAnimator emptyHeightAnimator;
+  private @Nullable ValueAnimator emptyFadeAnimator;
 
   private int lastHeightIncreaseCheck;
   private boolean isHeightIncreasing; // true if it increased
@@ -154,8 +194,27 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
     return mediaLayout.inSpecificMode() && mediaLayout.getMode() != MediaLayout.MODE_CUSTOM_ADAPTER ? 0 : MediaBottomBar.getBarHeight() + (Settings.instance().useEdgeToEdge() ? context.getRootView().getSystemInsetsWithoutIme().bottom : 0);
   }
 
+  private int getEffectiveBottomReserve () {
+    if (useFloatingCardChrome() && mediaLayout != null) {
+      int reserve = Math.round(mediaLayout.getFloatingCardFullBottomReserve());
+      if (reserve > 0) {
+        return reserve;
+      }
+    }
+    return getBarHeightIfAvailable();
+  }
+
+  private int getFloatingCardVerticalPadding () {
+    return useFloatingCardChrome() ? getFloatingCardBaseTopPadding() + getFloatingCardBaseBottomPadding() : 0;
+  }
+
   private void resetStartHeights (boolean initial) {
-    startHeight = Math.min(contentHeight + getBarHeightIfAvailable() + HeaderView.getSize(false), Math.min(getMaxStartHeight(), getMaxHeight()));
+    normalStartHeight = Math.min(contentHeight + getFloatingCardVerticalPadding() + getEffectiveBottomReserve() + HeaderView.getSize(false), Math.min(getMaxStartHeight(), getMaxHeight()));
+    if (useFloatingCardChrome() && showingCompactEmpty && compactEmptyCardHeight > 0) {
+      startHeight = Math.min(getMaxHeight(), HeaderView.getSize(false) + getEffectiveBottomReserve() + compactEmptyCardHeight);
+    } else {
+      startHeight = normalStartHeight;
+    }
     setCurrentHeight(getRecyclerScrollY() > 0 || lastIsExpanded ? getMaxHeight() : startHeight, !initial);
   }
 
@@ -187,7 +246,8 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
 
   private int getMaxStartHeight () {
     if (ignoreStartHeightLimits()) return Integer.MAX_VALUE;
-    return Math.min(getContentHeight() + getBarHeightIfAvailable() + HeaderView.getSize(false), Math.min(getCurrentWidth() + getBarHeightIfAvailable(), getMaxStartHeightLimit()));
+    int reserve = getEffectiveBottomReserve();
+    return Math.min(getContentHeight() + getFloatingCardVerticalPadding() + reserve + HeaderView.getSize(false), Math.min(getCurrentWidth() + reserve, getMaxStartHeightLimit()));
   }
 
   protected int getMaxStartHeightLimit () {
@@ -200,7 +260,7 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
   }
 
   protected boolean canExpandHeight () {
-    return true;
+    return !(useFloatingCardChrome() && showingCompactEmpty);
   }
 
   protected boolean canMinimizeHeight () {
@@ -238,10 +298,92 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
 
   private void updateRecyclerTop (int height) {
     if (recyclerView != null) {
-      float top = height - currentHeight;
+      float expand = getExpandFactor();
+      float top = getFloatingCardTop(height);
+      if (useFloatingCardChrome()) {
+        int wantTopPad = getFloatingCardBaseTopPadding() + getFloatingDynamicTopInset(top);
+        if (recyclerView.getPaddingTop() != wantTopPad) {
+          recyclerView.setPadding(recyclerView.getPaddingLeft(), wantTopPad, recyclerView.getPaddingRight(), recyclerView.getPaddingBottom());
+        }
+      }
       recyclerView.setTranslationY(top);
       onRecyclerTopUpdate(top);
+      if (useFloatingCardChrome()) {
+        onExpandFactorChanged(expand);
+      }
+      if (contentView != null && useFloatingCardChrome()) {
+        updateEmptyWrapPosition(height, expand);
+        contentView.invalidate();
+      }
     }
+  }
+
+  private void updateEmptyWrapPosition (int height, float expand) {
+    if (emptyWrap == null) return;
+    float cardTop = getFloatingCardTop(height);
+    float cardBottom = Math.max(cardTop + 1f, height - getFloatingCardBottomReserve() * (1f - expand));
+    int wrapH = emptyWrap.getMeasuredHeight();
+    if (wrapH <= 0) {
+      int cardW = Math.max(Screen.dp(180f), getCurrentWidth() - Screen.dp(org.thunderdog.challegram.widget.GlassStyle.SIDE_DP * 2f));
+      emptyWrap.measure(View.MeasureSpec.makeMeasureSpec(cardW, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+      wrapH = emptyWrap.getMeasuredHeight();
+    }
+    emptyWrap.setTranslationY(cardTop + (cardBottom - cardTop - wrapH) * .5f);
+  }
+
+  protected void onExpandFactorChanged (float expand) {
+  }
+
+  boolean useFloatingCardChrome () {
+    return mediaLayout != null && mediaLayout.isFloatingStyle();
+  }
+
+  protected int getFloatingCardBaseTopPadding () {
+    return Screen.dp(8f);
+  }
+
+  protected int getFloatingCardBaseBottomPadding () {
+    return Screen.dp(8f);
+  }
+
+  protected int getFloatingCardSidePadding () {
+    return Screen.dp(org.thunderdog.challegram.widget.GlassStyle.SIDE_DP);
+  }
+
+  protected int getFloatingCardSideMargin () {
+    return 0;
+  }
+
+  int getFloatingHeaderBottomInset () {
+    return HeaderView.getTopOffset() + HeaderView.getSize(false) + Screen.dp(org.thunderdog.challegram.widget.GlassStyle.HEADER_OVERFLOW_DP);
+  }
+
+  int getFloatingDynamicTopInset (float top) {
+    if (!useFloatingCardChrome()) {
+      return 0;
+    }
+    return Math.round(Math.max(0f, getFloatingHeaderBottomInset() - top));
+  }
+
+  float getFloatingCardTop (int height) {
+    if (!useFloatingCardChrome()) {
+      return height - currentHeight;
+    }
+    float expand = Math.max(0f, Math.min(1f, getExpandFactor()));
+    int topOffset = HeaderView.getTopOffset();
+    return Math.max(0f, (height - currentHeight) - topOffset * expand + HeaderView.getSize(false) * (1f - expand));
+  }
+
+  float getExpandFactor () {
+    int max = getMaxHeight();
+    int span = max - startHeight;
+    if (span <= 0) return currentHeight >= max ? 1f : 0f;
+    return Math.max(0f, Math.min(1f, (float) (currentHeight - startHeight) / (float) span));
+  }
+
+  float getFloatingCardBottomReserve () {
+    return mediaLayout != null ? mediaLayout.getFloatingCardBottomReserve() : 0f;
   }
 
   // General pattern
@@ -259,7 +401,8 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
   @Override
   protected void onBottomInsetChanged (int extraBottomInset, int extraBottomInsetWithoutIme, boolean isImeInset) {
     super.onBottomInsetChanged(extraBottomInset, extraBottomInsetWithoutIme, isImeInset);
-    Views.applyBottomInset(recyclerView, extraBottomInsetWithoutIme);
+    int bottomInset = useFloatingCardChrome() ? getEffectiveBottomReserve() + getFloatingCardBaseBottomPadding() : extraBottomInsetWithoutIme;
+    Views.applyBottomInset(recyclerView, bottomInset);
   }
 
   protected final MediaContentView buildContentView (boolean needProgress) {
@@ -269,11 +412,23 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
 
     FrameLayoutFix.LayoutParams params;
     params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-    params.topMargin = HeaderView.getSize(false);
-    params.bottomMargin = HeaderView.getTopOffset();
+    if (useFloatingCardChrome()) {
+      params.topMargin = 0;
+      params.bottomMargin = 0;
+      params.leftMargin = params.rightMargin = getFloatingCardSideMargin();
+    } else {
+      params.topMargin = HeaderView.getSize(false);
+      params.bottomMargin = HeaderView.getTopOffset();
+    }
 
     recyclerView = new MediaBottomBaseRecyclerView(context());
-    Views.applyBottomInset(recyclerView, extraBottomInsetWithoutIme);
+    if (useFloatingCardChrome()) {
+      int sidePad = getFloatingCardSidePadding();
+      recyclerView.setPadding(sidePad, getFloatingCardBaseTopPadding(), sidePad, recyclerView.getPaddingBottom());
+      recyclerView.setClipToPadding(false);
+    }
+    int bottomInset = useFloatingCardChrome() ? getEffectiveBottomReserve() + getFloatingCardBaseBottomPadding() : extraBottomInsetWithoutIme;
+    Views.applyBottomInset(recyclerView, bottomInset);
     recyclerView.addItemDecoration(new RecyclerView.ItemDecoration() {
       @Override
       public void getItemOffsets (Rect outRect, View view, RecyclerView parent, RecyclerView.State state) {
@@ -295,6 +450,13 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
       public void onScrollStateChanged (RecyclerView recyclerView, int newState) {
         if (newState != RecyclerView.SCROLL_STATE_IDLE) {
           hideSoftwareKeyboard();
+        }
+      }
+
+      @Override
+      public void onScrolled (RecyclerView recyclerView, int dx, int dy) {
+        if (useFloatingCardChrome() && mediaLayout != null && dy != 0) {
+          mediaLayout.invalidateHeaderGlass();
         }
       }
     });
@@ -344,9 +506,9 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
     int scrollTop = ((MeasuredAdapterDelegate) adapter).measureScrollTop(firstPosition);
     View view = manager.findViewByPosition(firstPosition);
     if (view != null) {
-      scrollTop -= view.getTop();
+      scrollTop -= (view.getTop() - recyclerView.getPaddingTop());
     }
-    return scrollTop;
+    return Math.max(0, scrollTop);
   }
 
   protected final void setLayoutManager (RecyclerView.LayoutManager manager) {
@@ -378,9 +540,49 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
   }
 
   protected void hideError () {
-    if (emptyView != null) {
+    if (emptyWrap != null) {
+      emptyWrap.setAlpha(0f);
+      emptyWrap.setVisibility(View.GONE);
+    } else if (emptyView != null) {
       emptyView.setAlpha(0f);
     }
+    if (showingCompactEmpty) {
+      showingCompactEmpty = false;
+      compactEmptyCardHeight = 0;
+      animateCompactStartHeight(normalStartHeight, true);
+    }
+  }
+
+  private void animateCompactStartHeight (int targetHeight, boolean animated) {
+    if (emptyHeightAnimator != null) {
+      emptyHeightAnimator.cancel();
+      emptyHeightAnimator = null;
+    }
+    if (emptyFadeAnimator != null) {
+      emptyFadeAnimator.cancel();
+      emptyFadeAnimator = null;
+    }
+    targetHeight = Math.min(getMaxHeight(), targetHeight);
+    if (!animated || isMoving || animatingHeight || contentView == null || contentView.getWindowToken() == null || startHeight == targetHeight) {
+      applyStartHeight(targetHeight);
+      return;
+    }
+    final float fromHeight = startHeight;
+    final float diff = targetHeight - startHeight;
+    emptyHeightAnimator = AnimatorUtils.simpleValueAnimator();
+    emptyHeightAnimator.setInterpolator(new androidx.interpolator.view.animation.FastOutSlowInInterpolator());
+    emptyHeightAnimator.setDuration(220L);
+    emptyHeightAnimator.addUpdateListener(animation -> {
+      float f = AnimatorUtils.getFraction(animation);
+      applyStartHeight(Math.round(fromHeight + diff * f));
+    });
+    emptyHeightAnimator.addListener(new AnimatorListenerAdapter() {
+      @Override
+      public void onAnimationEnd (Animator animation) {
+        emptyHeightAnimator = null;
+      }
+    });
+    emptyHeightAnimator.start();
   }
 
   // Called when removed from view tree
@@ -389,6 +591,124 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
   }
 
   protected void showError (String error, @Nullable String resolveButtonText, @Nullable View.OnClickListener onResolveButtonClick, boolean animated) {
+    if (useFloatingCardChrome()) {
+      boolean created = false;
+      if (emptyWrap == null) {
+        created = true;
+        emptyWrap = new android.widget.LinearLayout(context());
+        emptyWrap.setOrientation(android.widget.LinearLayout.VERTICAL);
+        emptyWrap.setGravity(Gravity.CENTER_HORIZONTAL);
+        emptyWrap.setPadding(Screen.dp(24f), Screen.dp(24f), Screen.dp(24f), Screen.dp(24f));
+        emptyWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+
+        emptyView = new EmptyTextView(context());
+        emptyView.setGravity(Gravity.CENTER);
+        emptyView.setTextColor(org.thunderdog.challegram.theme.Theme.getColor(ColorId.glassTextSecondary));
+        addThemeTextColorListener(emptyView, ColorId.glassTextSecondary);
+        android.widget.LinearLayout.LayoutParams textParams = new android.widget.LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        emptyWrap.addView(emptyView, textParams);
+
+        emptyActionView = new android.widget.TextView(context());
+        emptyActionView.setGravity(Gravity.CENTER);
+        emptyActionView.setTypeface(org.thunderdog.challegram.tool.Fonts.getRobotoMedium());
+        emptyActionView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        emptyActionView.setPadding(Screen.dp(18f), 0, Screen.dp(18f), 0);
+        emptyActionView.setMinHeight(Screen.dp(36f));
+        emptyActionView.setVisibility(View.GONE);
+        Views.setClickable(emptyActionView);
+        android.widget.LinearLayout.LayoutParams btnParams = new android.widget.LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(36f));
+        btnParams.topMargin = Screen.dp(14f);
+        emptyWrap.addView(emptyActionView, btnParams);
+
+        contentView.addView(emptyWrap);
+      } else {
+        animated = false;
+      }
+      emptyWrap.setVisibility(View.VISIBLE);
+      emptyView.setText(error);
+      emptyView.setTextColor(org.thunderdog.challegram.theme.Theme.getColor(ColorId.glassTextSecondary));
+      boolean hasButton = resolveButtonText != null && !resolveButtonText.isEmpty() && onResolveButtonClick != null;
+      if (emptyActionView != null) {
+        if (hasButton) {
+          int surface = org.thunderdog.challegram.theme.Theme.getColor(ColorId.filling);
+          boolean neutralBlack = org.thunderdog.challegram.theme.Theme.isDark() &&
+            ((surface >> 16) & 255) == ((surface >> 8) & 255) && ((surface >> 8) & 255) == (surface & 255);
+          int accent = neutralBlack ? android.graphics.Color.WHITE : org.thunderdog.challegram.theme.Theme.getColor(ColorId.glassActive);
+          android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+          bg.setColor(me.vkryl.core.ColorUtils.alphaColor(neutralBlack ? .20f : (org.thunderdog.challegram.theme.Theme.isDark() ? .22f : .11f), accent));
+          bg.setCornerRadius(Screen.dp(18f));
+          bg.setStroke(Math.max(1, Screen.dp(.75f)), me.vkryl.core.ColorUtils.alphaColor(org.thunderdog.challegram.theme.Theme.isDark() ? .38f : .24f, accent));
+          android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
+          mask.setColor(android.graphics.Color.WHITE);
+          mask.setCornerRadius(Screen.dp(18f));
+          emptyActionView.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(me.vkryl.core.ColorUtils.alphaColor(.18f, accent)), bg, mask));
+          emptyActionView.setTextColor(accent);
+          emptyActionView.setText(resolveButtonText);
+          emptyActionView.setOnClickListener(onResolveButtonClick);
+          emptyActionView.setVisibility(View.VISIBLE);
+        } else {
+          emptyActionView.setOnClickListener(null);
+          emptyActionView.setVisibility(View.GONE);
+        }
+      }
+      int cardW = Math.max(Screen.dp(180f), getCurrentWidth() - Screen.dp(org.thunderdog.challegram.widget.GlassStyle.SIDE_DP * 2f));
+      emptyWrap.measure(View.MeasureSpec.makeMeasureSpec(cardW, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+      compactEmptyCardHeight = Math.max(Screen.dp(104f), emptyWrap.getMeasuredHeight() + Screen.dp(12f));
+      showingCompactEmpty = true;
+      int targetStart = Math.min(getMaxHeight(), HeaderView.getSize(false) + getEffectiveBottomReserve() + compactEmptyCardHeight);
+      animateCompactStartHeight(targetStart, animated && !created);
+      updateEmptyWrapPosition(contentView.getMeasuredHeight() == 0 ? getTargetHeight() : contentView.getMeasuredHeight(), getExpandFactor());
+
+      if (emptyFadeAnimator != null) {
+        emptyFadeAnimator.cancel();
+        emptyFadeAnimator = null;
+      }
+      emptyView.setVisibility(View.VISIBLE);
+      emptyView.setAlpha(1f);
+      if (!animated || progressView == null || contentView.getWindowToken() == null) {
+        if (progressView != null) {
+          contentView.removeView(progressView);
+          progressView = null;
+        }
+        emptyWrap.setAlpha(1f);
+        return;
+      }
+      final View fadingProgress = progressView;
+      emptyWrap.setAlpha(0f);
+      emptyFadeAnimator = AnimatorUtils.simpleValueAnimator();
+      emptyFadeAnimator.addUpdateListener(animation -> {
+        float factor = AnimatorUtils.getFraction(animation);
+        if (factor <= .5f) {
+          factor = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(factor / .5f);
+          fadingProgress.setAlpha(1f - factor);
+        } else {
+          if (fadingProgress.getAlpha() != 0f) {
+            fadingProgress.setAlpha(0f);
+          }
+          factor = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation((factor - .5f) / .5f);
+          emptyWrap.setAlpha(factor);
+        }
+      });
+      emptyFadeAnimator.addListener(new AnimatorListenerAdapter() {
+        @Override
+        public void onAnimationEnd (Animator animation) {
+          contentView.removeView(fadingProgress);
+          if (progressView == fadingProgress) {
+            progressView = null;
+          }
+          emptyWrap.setAlpha(1f);
+          emptyFadeAnimator = null;
+        }
+      });
+      emptyFadeAnimator.setDuration(260l);
+      emptyFadeAnimator.start();
+      return;
+    }
+
     if (emptyView == null) {
       FrameLayoutFix.LayoutParams params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
       params.topMargin = HeaderView.getSize(false);
@@ -607,6 +927,7 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
   public void onRecyclerMovementStarted () {
     moveStartHeight = currentHeight;
     isMoving = true;
+    mediaLayout.prepareHeader();
   }
 
   public boolean handleFling (boolean toUp) {
@@ -699,9 +1020,21 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
   @CallSuper
   protected void onRecyclerTopUpdate (float top) {
     if (progressView != null) {
-      progressView.setTranslationY(findYForStaticView(progressView.getLayoutParams().height));
+      if (useFloatingCardChrome() && contentView != null) {
+        int h = contentView.getMeasuredHeight() > 0 ? contentView.getMeasuredHeight() : getTargetHeight();
+        float expand = getExpandFactor();
+        float cardTop = getFloatingCardTop(h);
+        float cardBottom = Math.max(cardTop + 1f, h - getFloatingCardBottomReserve() * (1f - expand));
+        int pvH = progressView.getLayoutParams().height;
+        progressView.setTranslationY(cardTop + (cardBottom - cardTop - pvH) * .5f);
+      } else {
+        progressView.setTranslationY(findYForStaticView(progressView.getLayoutParams().height));
+      }
     }
-    if (emptyView != null) {
+    if (emptyWrap != null && useFloatingCardChrome()) {
+      int h = contentView != null && contentView.getMeasuredHeight() > 0 ? contentView.getMeasuredHeight() : getTargetHeight();
+      updateEmptyWrapPosition(h, getExpandFactor());
+    } else if (emptyView != null) {
       emptyView.setTranslationY(findYForStaticView(Screen.dp(18f)));
     }
     // Use to align overlay views
@@ -713,7 +1046,7 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
   }
 
   public boolean isExpanded () {
-    return currentHeight == getMaxHeight();
+    return useFloatingCardChrome() ? currentHeight > startHeight + Screen.dp(8f) : currentHeight == getMaxHeight();
   }
 
   public void collapseToStart () {
@@ -758,6 +1091,14 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
   @Override
   public void destroy () {
     super.destroy();
+    if (emptyHeightAnimator != null) {
+      emptyHeightAnimator.cancel();
+      emptyHeightAnimator = null;
+    }
+    if (emptyFadeAnimator != null) {
+      emptyFadeAnimator.cancel();
+      emptyFadeAnimator = null;
+    }
     if (recyclerView != null) {
       Views.destroyRecyclerView(recyclerView);
     }

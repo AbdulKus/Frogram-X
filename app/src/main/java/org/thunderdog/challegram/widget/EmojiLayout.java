@@ -15,10 +15,19 @@
 package org.thunderdog.challegram.widget;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.Shader;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.LinearLayout;
 
 import androidx.annotation.DrawableRes;
@@ -64,6 +73,8 @@ import java.util.ArrayList;
 import me.vkryl.android.AnimatorUtils;
 import me.vkryl.android.animator.FactorAnimator;
 import me.vkryl.android.widget.FrameLayoutFix;
+import me.vkryl.core.ColorUtils;
+import me.vkryl.core.MathUtils;
 
 public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChangeListener, FactorAnimator.Target, View.OnClickListener, Lang.Listener, EmojiLayoutRecyclerController.Callback {
   public interface Listener {
@@ -101,7 +112,11 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
   private FrameLayoutFix headerView;
 
   public static int getHeaderSize () {
-    return Screen.dp(47f);
+    return Screen.dp(56f);
+  }
+
+  public static int getHeaderPillHeight () {
+    return Screen.dp(44f);
   }
 
   public static int getHeaderPadding () {
@@ -109,12 +124,25 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
   }
 
   public static int getHorizontalPadding () {
-    return Screen.dp(2.5f);
+    return Screen.dp(6f);
   }
 
   private ShadowView shadowView;
+  private View headerFadeView;
+  private View topEdgeFadeView;
+  private @Nullable ChatGlassDrawable headerGlass;
+  private int headerFadeColor, topEdgeFadeColor;
+  private @Nullable LinearGradient headerFadeShader, topEdgeFadeShader;
+  private int headerFadeHeight, topEdgeFadeHeight;
+  private final android.graphics.Paint topContourPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+  private final android.graphics.Path topContourPath = new android.graphics.Path();
+  private final android.graphics.RectF topContourRect = new android.graphics.RectF();
   private @Nullable EmojiHeaderView emojiHeaderView;
   private @Nullable MediaHeaderView mediaSectionsView;
+
+  private static float getTopCornerRadius () {
+    return getHeaderPillHeight() * .5f + getHeaderPadding();
+  }
 
   private int emojiSectionsSize = 0;
 
@@ -309,6 +337,40 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
     pager.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
     int headerSize = getHeaderSize();
+    int pillHeight = getHeaderPillHeight();
+    int pillTop = Screen.dp(6f);
+    int pillSide = Screen.dp(GlassStyle.SIDE_DP);
+    headerFadeView = new View(getContext()) {
+      private final Paint fadePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+      @Override
+      protected void onDraw (@NonNull Canvas canvas) {
+        int bg = resolveKeyboardBackgroundColor();
+        int h = getHeight();
+        if (h <= 0) return;
+        if (headerFadeShader == null || headerFadeColor != bg || headerFadeHeight != h) {
+          headerFadeColor = bg;
+          headerFadeHeight = h;
+          headerFadeShader = new LinearGradient(0, 0, 0, h,
+            new int[] {
+              bg,
+              ColorUtils.alphaColor(.68f, bg),
+              ColorUtils.alphaColor(.22f, bg),
+              ColorUtils.alphaColor(0f, bg)
+            },
+            new float[] {0f, .20f, .64f, 1f}, Shader.TileMode.CLAMP);
+          fadePaint.setShader(headerFadeShader);
+        }
+        canvas.drawRect(0, 0, getWidth(), h, fadePaint);
+      }
+    };
+    headerFadeView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    headerFadeView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(66f)));
+
+    topEdgeFadeView = new View(getContext());
+    topEdgeFadeView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    topEdgeFadeView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
+    topEdgeFadeView.setVisibility(View.GONE);
+
     headerView = new FrameLayoutFix(getContext()) {
       @Override
       public boolean onTouchEvent (MotionEvent event) {
@@ -316,12 +378,21 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
         return true;
       }
     };
-    if (useDarkMode) {
-      headerView.setBackgroundColor(Theme.getColor(ColorId.filling, ThemeId.NIGHT_BLACK));
-    } else {
-      ViewSupport.setThemedBackground(headerView, ColorId.filling, themeProvider);
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      headerView.setOutlineProvider(new ViewOutlineProvider() {
+        @Override
+        public void getOutline (View view, Outline outline) {
+          outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Math.min(view.getWidth(), view.getHeight()) * .5f);
+        }
+      });
+      headerView.setClipToOutline(true);
     }
-    headerView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, headerSize));
+    FrameLayoutFix.LayoutParams headerParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, pillHeight, Gravity.TOP);
+    headerParams.leftMargin = pillSide;
+    headerParams.rightMargin = pillSide;
+    headerParams.topMargin = pillTop;
+    headerView.setLayoutParams(headerParams);
+    updateHeaderSurface();
 
     // Emoji sections
 
@@ -361,8 +432,12 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
     shadowView = new ShadowView(getContext());
     if (themeProvider != null) {
       themeProvider.addThemeInvalidateListener(shadowView);
+      themeProvider.addThemeInvalidateListener(headerFadeView);
+      themeProvider.addThemeInvalidateListener(topEdgeFadeView);
+      themeProvider.addThemeInvalidateListener(headerView);
     }
     shadowView.setSimpleBottomTransparentShadow(true);
+    shadowView.setVisibility(View.GONE);
     FrameLayoutFix.LayoutParams params = FrameLayoutFix.newParams(shadowView.getLayoutParams().width, shadowView.getLayoutParams().height);
     params.topMargin = headerSize;
     shadowView.setLayoutParams(params);
@@ -399,9 +474,26 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
     updateCircleStyles();
 
     addView(pager);
+    addView(headerFadeView);
+    addView(topEdgeFadeView);
     addView(headerView);
     addView(shadowView);
     addView(circleButton);
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      setOutlineProvider(new ViewOutlineProvider() {
+        @Override
+        public void getOutline (View view, Outline outline) {
+          if (isOptimizedForDisplayMessageOptionsWindow) {
+            outline.setRect(0, 0, view.getWidth(), view.getHeight());
+            return;
+          }
+          int r = Math.round(getTopCornerRadius());
+          outline.setRoundRect(0, 0, view.getWidth(), view.getHeight() + r, r);
+        }
+      });
+      setClipToOutline(true);
+    }
 
     checkBackground();
     // NewEmoji.instance().loadAllEmoji();
@@ -441,12 +533,46 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
     }
   }
 
+  private int resolveKeyboardBackgroundColor () {
+    if (useDarkMode) {
+      return Theme.getColor(ColorId.chatKeyboard, ThemeId.NIGHT_BLACK);
+    }
+    return Theme.getColor(isOptimizedForDisplayMessageOptionsWindow ? ColorId.filling : ColorId.chatKeyboard);
+  }
+
+  private void updateHeaderSurface () {
+    if (headerView == null) return;
+    if (useDarkMode) {
+      if (headerGlass != null) {
+        headerGlass.release();
+        headerGlass = null;
+      }
+      GradientDrawable bg = new GradientDrawable();
+      bg.setColor(0xd81c1c1e);
+      bg.setCornerRadius(getHeaderPillHeight() * .5f);
+      bg.setStroke(Math.max(1, Screen.dp(.75f)), 0x26ffffff);
+      headerView.setBackground(bg);
+      return;
+    }
+    if (headerGlass == null && pager != null) {
+      headerGlass = new ChatGlassDrawable(pager, headerView, ColorId.filling, null);
+      headerGlass.setRadius(getHeaderPillHeight() * .5f);
+      headerView.setBackground(headerGlass);
+    } else if (headerGlass != null) {
+      headerGlass.setRadius(getHeaderPillHeight() * .5f);
+      headerGlass.invalidateBackdrop();
+    }
+  }
+
   private void checkBackground () {
     if (useDarkMode) {
       setBackgroundColor(Theme.getColor(ColorId.chatKeyboard, ThemeId.NIGHT_BLACK));
     } else {
       ViewSupport.setThemedBackground(this, isOptimizedForDisplayMessageOptionsWindow ? ColorId.filling : ColorId.chatKeyboard, themeProvider);
     }
+    updateHeaderSurface();
+    if (headerFadeView != null) headerFadeView.invalidate();
+    if (topEdgeFadeView != null) topEdgeFadeView.invalidate();
   }
 
   public void setAllowPremiumFeatures (boolean allowPremiumFeatures) {
@@ -494,6 +620,9 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
 
   public void optimizeForDisplayMessageOptionsWindow (boolean needOptimize) {
     isOptimizedForDisplayMessageOptionsWindow = needOptimize;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      invalidateOutline();
+    }
     optimizeForDisplayTextFormattingLayout(needOptimize);
     checkBackground();
   }
@@ -501,9 +630,37 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
   public void optimizeForDisplayTextFormattingLayout (boolean needOptimize) {
     int visibility = needOptimize ? GONE : VISIBLE;
     if (headerView != null) headerView.setVisibility(needOptimize ? INVISIBLE : VISIBLE);
-    if (shadowView != null) shadowView.setVisibility(visibility);
+    if (headerFadeView != null) headerFadeView.setVisibility(needOptimize ? INVISIBLE : VISIBLE);
+    if (topEdgeFadeView != null) topEdgeFadeView.setVisibility(GONE);
+    if (shadowView != null) shadowView.setVisibility(GONE);
     if (pager != null) pager.setVisibility(visibility);
     if (circleButton != null) circleButton.setVisibility(visibility);
+  }
+
+  @Override
+  protected void dispatchDraw (@NonNull Canvas canvas) {
+    super.dispatchDraw(canvas);
+    if (isOptimizedForDisplayMessageOptionsWindow || (headerView != null && headerView.getVisibility() != VISIBLE)) {
+      return;
+    }
+    int width = getWidth();
+    int height = getHeight();
+    if (width <= 0 || height <= 0) return;
+    float radius = getTopCornerRadius();
+    float strokeW = Math.max(1f, Screen.dp(.75f));
+    float inset = strokeW * .5f;
+    boolean dark = useDarkMode || Theme.isDark();
+    int contourBase = dark ? Color.WHITE : Theme.getColor(ColorId.glassText);
+    topContourPaint.setStyle(Paint.Style.STROKE);
+    topContourPaint.setStrokeWidth(strokeW);
+    topContourPaint.setColor(ColorUtils.alphaColor(dark ? .13f : .09f, contourBase));
+    topContourRect.set(inset, inset, width - inset, height + radius);
+    topContourPath.reset();
+    topContourPath.addRoundRect(topContourRect, radius, radius, android.graphics.Path.Direction.CW);
+    int save = canvas.save();
+    canvas.clipRect(0, 0, width, Math.min(height, radius + Screen.dp(2f)));
+    canvas.drawPath(topContourPath, topContourPaint);
+    canvas.restoreToCount(save);
   }
 
   public int getCurrentItem () {
@@ -775,44 +932,41 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
   }
 
   public void setHeaderHideFactor (float factor, float offset) {
-    if (animatedEmojiOnly) {
-      factor = 0f;
-    }
+    // Keep the floating glass header capsule pinned so content scrolls and blurs underneath it.
+    factor = 0f;
 
     if (this.headerHideFactor != factor || headerOffset != offset) {
       this.headerHideFactor = factor;
       this.headerOffset = offset;
-      float y = ((float) -getHeaderSize()) * headerHideFactor;
-      headerView.setTranslationY(y + offset);
-      shadowView.setTranslationY(y + offset);
-      float alpha = 1f - AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(Math.max(0f, Math.min(1f, factor / .5f)));
+      headerView.setTranslationY(offset);
+      if (headerFadeView != null) {
+        headerFadeView.setTranslationY(offset);
+        headerFadeView.setAlpha(1f);
+      }
+      shadowView.setTranslationY(offset);
+      if (headerView != null) {
+        headerView.setAlpha(1f);
+      }
       if (emojiHeaderView != null) {
-        emojiHeaderView.setAlpha(alpha);
+        emojiHeaderView.setAlpha(animatedEmojiOnly ? 0f : MathUtils.clamp(1f - currentPageFactor * 1.45f));
       }
       if (mediaSectionsView != null) {
-        mediaSectionsView.setAlpha(alpha);
+        mediaSectionsView.setAlpha(animatedEmojiOnly ? 1f : MathUtils.clamp((currentPageFactor - .25f) * 1.45f));
       }
     }
   }
 
   public int getHeaderBottom () {
-    return (int) (getHeaderSize() * (1f - headerHideFactor)) + Screen.dp(12f);
+    return getHeaderSize() + Screen.dp(12f);
   }
 
   private void showOrHideHeader () {
-    if (headerHideFactor != 0f && headerHideFactor != 1f) {
-      float hideFactor = headerHideFactor > .25f && lastY - getHeaderSize() > 0 ? 1f : 0f;
-      moveHeaderImpl(hideFactor, true);
-    }
+    setHeaderHideFactor(0f, false);
   }
 
   private void moveHeaderImpl (float factor, boolean animated) {
-    if (factor == 1f) {
-      lastHeaderVisibleY = Math.max(0, lastY - getHeaderSize());
-    } else  {
-      lastHeaderVisibleY = lastDesiredHeaderVisibleY = lastY;
-    }
-    setHeaderHideFactor(factor, animated);
+    lastHeaderVisibleY = lastDesiredHeaderVisibleY = lastY;
+    setHeaderHideFactor(0f, false);
   }
 
   private static final int HIDE_ANIMATOR = 0;
@@ -892,8 +1046,9 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
     }
     lastHeaderVisibleY = 0;
     lastY = y;
-    setHeaderHideFactor(Math.min(1f, Math.max(0f, (float) y / (float) getHeaderSize())), false);
-    setCircleVisible(headerHideFactor == 0f, true);
+    setHeaderHideFactor(0f, false);
+    if (headerGlass != null) headerGlass.invalidateBackdrop();
+    setCircleVisible(true, true);
   }
 
   private void moveHeaderImpl (int y) {
@@ -906,15 +1061,9 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
     if (ignoreMovement || scrollState != ViewPager.SCROLL_STATE_IDLE) {
       return;
     }
-
-    float hideFactor = Math.max(0f, Math.min(1f, (float) (y - lastHeaderVisibleY) / (float) getHeaderSize()));
-
-    if (hideFactor == 1f) {
-      lastDesiredHeaderVisibleY = Math.max(0, y - getHeaderSize());
-    } else if (hideFactor == 0f) {
-      lastHeaderVisibleY = lastDesiredHeaderVisibleY = y;
-    }
-    setHeaderHideFactor(hideFactor, false);
+    if (headerGlass != null) headerGlass.invalidateBackdrop();
+    lastHeaderVisibleY = lastDesiredHeaderVisibleY = y;
+    setHeaderHideFactor(0f, false);
   }
 
   public void applyHeaderVisibleY () {
@@ -1070,12 +1219,29 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
   }
 
   private void updatePositions () {
-    float currentPageFactor = animatedEmojiOnly ? 1f : this.currentPageFactor;
+    float pageFactor = animatedEmojiOnly ? 1f : this.currentPageFactor;
+    float shift = Screen.dp(24f);
+    float rtl = Lang.rtl() ? -1f : 1f;
+    float hideAlpha = 1f - AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(Math.max(0f, Math.min(1f, headerHideFactor / .55f)));
     if (emojiHeaderView != null) {
-      emojiHeaderView.setTranslationX((float) (emojiHeaderView.getMeasuredWidth()) * currentPageFactor * (Lang.rtl() ? 1f : -1f));
+      float t = MathUtils.clamp(pageFactor * 1.45f);
+      float alpha = 1f - t;
+      float scale = .96f + .04f * alpha;
+      emojiHeaderView.setTranslationX(-shift * pageFactor * rtl);
+      emojiHeaderView.setScaleX(scale);
+      emojiHeaderView.setScaleY(scale);
+      emojiHeaderView.setAlpha(alpha * hideAlpha);
+      emojiHeaderView.setVisibility(alpha > .01f ? VISIBLE : INVISIBLE);
     }
     if (mediaSectionsView != null) {
-      mediaSectionsView.setTranslationX(mediaSectionsView.getMeasuredWidth() * (1f - currentPageFactor) * (Lang.rtl() ? -1f : 1f));
+      float t = MathUtils.clamp((pageFactor - .25f) * 1.45f);
+      float alpha = animatedEmojiOnly ? 1f : t;
+      float scale = .96f + .04f * alpha;
+      mediaSectionsView.setTranslationX(shift * (1f - pageFactor) * rtl);
+      mediaSectionsView.setScaleX(scale);
+      mediaSectionsView.setScaleY(scale);
+      mediaSectionsView.setAlpha(alpha * hideAlpha);
+      mediaSectionsView.setVisibility(alpha > .01f ? VISIBLE : INVISIBLE);
     }
   }
 
@@ -1083,11 +1249,7 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
   public void onPageScrolled (int position, float positionOffset, int positionOffsetPixels) {
     positionOffset = ViewPager.clampPositionOffset(positionOffset);
     setCurrentPageFactor((float) position + positionOffset);
-
-    if (affectHeight) {
-      float factor = fromHeightHideFactor + Math.abs(fromPageFactor - currentPageFactor) * heightFactorDiff;
-      moveHeaderImpl(factor, false);
-    }
+    if (headerGlass != null) headerGlass.invalidateBackdrop();
   }
 
   @Override
@@ -1282,6 +1444,10 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
   }
 
   public void destroy () {
+    if (headerGlass != null) {
+      headerGlass.release();
+      headerGlass = null;
+    }
     adapter.destroyCachedItems();
   }
 

@@ -55,6 +55,17 @@ public class MediaGalleryAdapter extends RecyclerView.Adapter<MediaGalleryAdapte
   private final boolean cameraAvailable;
   private boolean animationsEnabled;
   private boolean showCamera;
+  private int spacingPx;
+  private float cornerRadius;
+
+  public void setGridStyle (int spacingPx, float cornerRadius) {
+    this.spacingPx = spacingPx;
+    this.cornerRadius = Math.max(0f, cornerRadius);
+  }
+
+  private int getDecorationWidth () {
+    return spacingPx > 0 ? spacingPx : Screen.dp(4f);
+  }
 
   public MediaGalleryAdapter (Context context, RecyclerView parent, GridLayoutManager manager, Callback callback, int options) {
     this.context = context;
@@ -143,7 +154,11 @@ public class MediaGalleryAdapter extends RecyclerView.Adapter<MediaGalleryAdapte
 
   @Override
   public MediaHolder onCreateViewHolder (ViewGroup parent, int viewType) {
-    return MediaHolder.create(context, viewType, this, this, isSelectable ? this : null);
+    MediaHolder holder = MediaHolder.create(context, viewType, this, this, isSelectable ? this : null);
+    if (viewType == MediaHolder.VIEW_TYPE_MEDIA && holder.itemView instanceof MediaGalleryImageView) {
+      ((MediaGalleryImageView) holder.itemView).setCornerRadius(cornerRadius);
+    }
+    return holder;
   }
 
   @Override
@@ -271,7 +286,7 @@ public class MediaGalleryAdapter extends RecyclerView.Adapter<MediaGalleryAdapte
 
   @Override
   public int measureHeight (int maxHeight) {
-    int decorationWidth = Screen.dp(4f);
+    int decorationWidth = getDecorationWidth();
     int decorationTotalWidth = decorationWidth * (manager.getSpanCount() + 1);
     int height = ((parent.getMeasuredWidth() - decorationTotalWidth) / manager.getSpanCount() + decorationWidth) * (int) Math.ceil((float) getItemCount() / (float) manager.getSpanCount()) + decorationWidth;
     return maxHeight < 0 ? height : Math.min(maxHeight, height);
@@ -279,7 +294,7 @@ public class MediaGalleryAdapter extends RecyclerView.Adapter<MediaGalleryAdapte
 
   @Override
   public int measureScrollTop (int position) {
-    int decorationWidth = Screen.dp(4f);
+    int decorationWidth = getDecorationWidth();
     int decorationTotalWidth = decorationWidth * (manager.getSpanCount() + 1);
 
     int spanCount = manager.getSpanCount();

@@ -16,6 +16,7 @@ package org.thunderdog.challegram.component.attach;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
@@ -60,6 +61,9 @@ public class MediaGalleryImageView extends BaseView implements Destroyable, Fact
   // Data
   private ImageFile image;
   private int width, height;
+  private float cornerRadius;
+  private final Path roundPath = new Path();
+  private final RectF roundRect = new RectF();
 
   private final ClickHelper helper;
   private ClickListener listener;
@@ -289,8 +293,25 @@ public class MediaGalleryImageView extends BaseView implements Destroyable, Fact
     }
   }
 
+  public void setCornerRadius (float radius) {
+    if (this.cornerRadius != radius) {
+      this.cornerRadius = Math.max(0f, radius);
+      updateRoundPath();
+      invalidate();
+    }
+  }
+
+  private void updateRoundPath () {
+    if (cornerRadius > 0f && width > 0 && height > 0) {
+      roundRect.set(0f, 0f, width, height);
+      roundPath.reset();
+      roundPath.addRoundRect(roundRect, cornerRadius, cornerRadius, Path.Direction.CW);
+    }
+  }
+
   private void setReceiverBounds () {
     receiver.setBounds(0, 0, width, height);
+    updateRoundPath();
   }
 
   public int getReceiverOffset () {
@@ -299,32 +320,51 @@ public class MediaGalleryImageView extends BaseView implements Destroyable, Fact
 
   @Override
   protected void onDraw (Canvas c) {
+    final boolean rounded = cornerRadius > 0f && width > 0 && height > 0;
     if (factor != 0f || receiver.needPlaceholder()) {
-      c.drawRect(0, 0, width, height, Paints.fillingPaint(Theme.chatSelectionColor()));
+      if (rounded) {
+        c.drawRoundRect(roundRect, cornerRadius, cornerRadius, Paints.fillingPaint(Theme.chatSelectionColor()));
+      } else {
+        c.drawRect(0, 0, width, height, Paints.fillingPaint(Theme.chatSelectionColor()));
+      }
     }
 
-    final boolean saved = factor != 0f;
-    if (saved) {
+    final boolean savedScale = factor != 0f;
+    if (savedScale) {
       final float scale = 1f - (factor * SCALE);
       c.save();
       c.scale(scale, scale, receiver.centerX(), receiver.centerY());
+    }
+    final int clipSave = rounded ? c.save() : -1;
+    if (rounded) {
+      c.clipPath(roundPath);
     }
 
     receiver.draw(c);
     if (showFavorite) {
       Drawable drawable = getSparseDrawable(R.drawable.baseline_favorite_12, ColorId.white);
-      Drawables.draw(c, drawable, receiver.getLeft() + Screen.dp(6f), receiver.getBottom() - drawable.getMinimumHeight() - Screen.dp(6f), PorterDuffPaint.get(ColorId.white, .95f));
+      float inset = rounded ? Screen.dp(8f) : Screen.dp(6f);
+      Drawables.draw(c, drawable, receiver.getLeft() + inset, receiver.getBottom() - drawable.getMinimumHeight() - inset, PorterDuffPaint.get(ColorId.white, .95f));
     }
     if (duration != null && !duration.isEmpty()) {
-      int textLeft = receiver.getLeft() + Screen.dp(7f);
-      int textTop = receiver.getTop() + Screen.dp(5f);
+      float offsetX = rounded ? Screen.dp(8.5f) : Screen.dp(7f);
+      float offsetY = rounded ? Screen.dp(7f) : Screen.dp(5f);
+      float textLeft = receiver.getLeft() + offsetX;
+      float textTop = receiver.getTop() + offsetY;
       RectF rectF = Paints.getRectF();
-      rectF.set(textLeft - Screen.dp(3f), textTop - Screen.dp(2f), textLeft + durationWidth + Screen.dp(3f), textTop + Screen.dp(15f));
-      c.drawRoundRect(rectF, Screen.dp(4f), Screen.dp(4f), Paints.fillingPaint(0x4c000000));
+      float padH = rounded ? Screen.dp(5f) : Screen.dp(3f);
+      float rectTop = textTop - Screen.dp(2f);
+      float rectBottom = textTop + Screen.dp(15f);
+      rectF.set(textLeft - padH, rectTop, textLeft + durationWidth + padH, rectBottom);
+      float pillRadius = rounded ? (rectBottom - rectTop) * .5f : Screen.dp(4f);
+      c.drawRoundRect(rectF, pillRadius, pillRadius, Paints.fillingPaint(0x5c000000));
       c.drawText(duration, textLeft, textTop + Screen.dp(11f), Paints.whiteMediumPaint(12f, false, false));
     }
 
-    if (saved) {
+    if (rounded) {
+      c.restoreToCount(clipSave);
+    }
+    if (savedScale) {
       c.restore();
     }
 

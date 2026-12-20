@@ -54,7 +54,7 @@ import me.vkryl.core.MathUtils;
 
 @SuppressLint("ViewConstructor")
 public class EmojiHeaderView extends FrameLayout implements FactorAnimator.Target {
-  public static final int DEFAULT_PADDING = 4;
+  public static final int DEFAULT_PADDING = 6;
 
   private final EmojiLayoutEmojiHeaderAdapter adapter;
   private final RecyclerView recyclerView;
@@ -70,7 +70,7 @@ public class EmojiHeaderView extends FrameLayout implements FactorAnimator.Targe
     super(context);
     this.emojiLayout = emojiLayout;
     this.allowMedia = allowMedia;
-    setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(48)));
+    setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
     LinearLayoutManager manager = new LinearLayoutManager(getContext(), LinearLayoutManager.HORIZONTAL, Lang.rtl());
 
@@ -85,6 +85,8 @@ public class EmojiHeaderView extends FrameLayout implements FactorAnimator.Targe
     };
     recyclerView.setItemAnimator(new CustomItemAnimator(AnimatorUtils.DECELERATE_INTERPOLATOR, 180));
     recyclerView.setOverScrollMode(Config.HAS_NICE_OVER_SCROLL_EFFECT ? OVER_SCROLL_IF_CONTENT_SCROLLS : OVER_SCROLL_NEVER);
+    recyclerView.setHorizontalFadingEdgeEnabled(true);
+    recyclerView.setFadingEdgeLength(Screen.dp(20f));
     recyclerView.setLayoutManager(manager);
     recyclerView.setPadding(Screen.dp(DEFAULT_PADDING), 0, Screen.dp(DEFAULT_PADDING + 44), 0);
     recyclerView.setClipToPadding(false);
@@ -264,13 +266,6 @@ public class EmojiHeaderView extends FrameLayout implements FactorAnimator.Targe
 
   @Override
   protected boolean drawChild (Canvas canvas, View child, long drawingTime) {
-    if (child == goToMediaPageSection) {
-      updatePaints(Theme.fillingColor());
-      canvas.save();
-      canvas.translate(getMeasuredWidth() - Screen.dp(96), 0);
-      canvas.drawRect(0, 0, Screen.dp(96), getMeasuredHeight(), shadowPaint);
-      canvas.restore();
-    }
     return super.drawChild(canvas, child, drawingTime);
   }
 

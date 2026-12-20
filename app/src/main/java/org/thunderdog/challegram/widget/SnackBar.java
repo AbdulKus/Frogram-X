@@ -15,6 +15,8 @@
 package org.thunderdog.challegram.widget;
 
 import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -25,7 +27,6 @@ import android.widget.TextView;
 
 import androidx.annotation.Nullable;
 
-import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.tool.Fonts;
@@ -38,6 +39,7 @@ import me.vkryl.android.AnimatorUtils;
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
 import me.vkryl.android.widget.FrameLayoutFix;
+import me.vkryl.core.ColorUtils;
 
 public class SnackBar extends FrameLayout {
   public interface Callback {
@@ -45,8 +47,14 @@ public class SnackBar extends FrameLayout {
     default void onDestroySnackBar (SnackBar v) { }
   }
 
+  private final LinearLayout row;
   private final TextView textView, versionView, actionView;
   private final ImageView iconView;
+  private @Nullable ChatGlassDrawable glass;
+  private @Nullable java.lang.ref.WeakReference<ViewController<?>> glassProvider;
+  private final GradientDrawable actionPill = new GradientDrawable();
+  private final android.graphics.drawable.RippleDrawable actionRipple;
+  private int lastActionBase, lastActionStroke;
 
   private final BoolAnimator isShowing;
 
@@ -54,9 +62,9 @@ public class SnackBar extends FrameLayout {
     super(context);
 
     setLayoutDirection(Lang.rtl() ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
-    LinearLayout row = new LinearLayout(context);
+    row = new LinearLayout(context);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setPadding(Screen.dp(12), Screen.dp(8), Screen.dp(8), Screen.dp(8));
+    row.setPadding(Screen.dp(10), Screen.dp(8), Screen.dp(10), Screen.dp(8));
     row.setBackground(SettingsCardSurface.newCardDrawable(null, GlassStyle.RADIUS_DP));
     LayoutParams card = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
     card.leftMargin = card.rightMargin = Screen.dp(GlassStyle.SIDE_DP);
@@ -64,32 +72,42 @@ public class SnackBar extends FrameLayout {
     addView(row, card);
 
     iconView = new UpdateIconView(context);
-    row.addView(iconView, new LinearLayout.LayoutParams(Screen.dp(40), Screen.dp(40)));
+    row.addView(iconView, new LinearLayout.LayoutParams(Screen.dp(36), Screen.dp(36)));
 
     LinearLayout labels = new LinearLayout(context);
     labels.setOrientation(LinearLayout.VERTICAL);
-    labels.setPadding(Screen.dp(10), 0, Screen.dp(8), 0);
+    labels.setPadding(Screen.dp(10), 0, Screen.dp(10), 0);
     row.addView(labels, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
     textView = new TextView(context);
     textView.setTextColor(Theme.getColor(ColorId.glassText));
     textView.setTypeface(Fonts.getRobotoMedium());
-    textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+    textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
     labels.addView(textView);
     versionView = new TextView(context);
     versionView.setTextColor(Theme.getColor(ColorId.glassTextSecondary));
-    versionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+    versionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
     labels.addView(versionView);
 
     actionView = new TextView(context);
-    actionView.setPadding(Screen.dp(12), Screen.dp(8), Screen.dp(12), Screen.dp(8));
-    actionView.setMinHeight(Screen.dp(48));
-    actionView.setMaxWidth(Screen.dp(144));
+    actionView.setPadding(Screen.dp(14), 0, Screen.dp(14), 0);
+    actionView.setMinHeight(Screen.dp(36));
+    actionView.setMaxWidth(Screen.dp(148));
     actionView.setGravity(Gravity.CENTER);
+    actionView.setTypeface(Fonts.getRobotoMedium());
     actionView.setTextColor(Theme.getColor(UpdateIconView.actionColorId()));
-    actionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-    actionView.setBackground(GlassMenuStyle.rowBackground(true));
+    actionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+    actionPill.setCornerRadius(Screen.dp(18f));
+    GradientDrawable actionMask = new GradientDrawable();
+    actionMask.setColor(Color.WHITE);
+    actionMask.setCornerRadius(Screen.dp(18f));
+    actionRipple = new android.graphics.drawable.RippleDrawable(
+      android.content.res.ColorStateList.valueOf(ColorUtils.alphaColor(.18f, Theme.getColor(ColorId.glassActive))),
+      actionPill, actionMask);
+    actionView.setBackground(actionRipple);
+    updateActionPill(0f);
     Views.setClickable(actionView);
-    row.addView(actionView, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+    LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, Screen.dp(36));
+    row.addView(actionView, actionLp);
 
     isShowing = new BoolAnimator(0, new FactorAnimator.Target() {
       @Override
@@ -148,6 +166,89 @@ public class SnackBar extends FrameLayout {
     return this;
   }
 
+  public void setGlassSurface (@Nullable ViewController<?> provider) {
+    glassProvider = provider != null ? new java.lang.ref.WeakReference<>(provider) : null;
+    attachGlass(provider);
+  }
+
+  private void attachGlass (@Nullable ViewController<?> provider) {
+    if (glass != null) {
+      glass.release();
+      glass = null;
+    }
+    if (provider != null) {
+      glass = provider.createMenuGlassSurface(row);
+    }
+    if (glass != null) {
+      glass.setRadius(Screen.dp(GlassStyle.RADIUS_DP));
+      glass.setAdaptiveForegroundListener(drawable -> applyAdaptiveForeground());
+      row.setBackground(glass);
+    } else {
+      row.setBackground(SettingsCardSurface.newCardDrawable(null, GlassStyle.RADIUS_DP));
+    }
+    updateActionPill(0f);
+  }
+
+  public void releaseGlass () {
+    glassProvider = null;
+    if (glass != null) {
+      glass.release();
+      glass = null;
+    }
+  }
+
+  @Override
+  protected void onAttachedToWindow () {
+    super.onAttachedToWindow();
+    if (glass == null && glassProvider != null) {
+      ViewController<?> provider = glassProvider.get();
+      if (provider != null) {
+        attachGlass(provider);
+      }
+    }
+  }
+
+  @Override
+  protected void onDetachedFromWindow () {
+    super.onDetachedFromWindow();
+    if (glass != null) {
+      glass.release();
+      glass = null;
+    }
+  }
+
+  private void updateActionPill (float darkFactor) {
+    int surface = Theme.getColor(ColorId.filling);
+    boolean neutralBlack = Theme.isDark() &&
+      ((surface >> 16) & 255) == ((surface >> 8) & 255) && ((surface >> 8) & 255) == (surface & 255);
+    int base = neutralBlack ? Color.WHITE : Theme.getColor(UpdateIconView.actionColorId());
+    int fillAlpha = Theme.isDark() ? 48 : 28;
+    int strokeAlpha = Theme.isDark() ? 84 : 56;
+    int tinted = GlassAdaptiveForeground.tint(base, GlassAdaptiveForeground.BRIGHT_INK, darkFactor);
+    int fill = ColorUtils.alphaColor(fillAlpha / 255f, tinted);
+    int stroke = ColorUtils.alphaColor(strokeAlpha / 255f, tinted);
+    if (lastActionBase != fill || lastActionStroke != stroke) {
+      lastActionBase = fill;
+      lastActionStroke = stroke;
+      actionPill.setColor(fill);
+      actionPill.setStroke(Math.max(1, Screen.dp(.75f)), stroke);
+      actionRipple.setColor(android.content.res.ColorStateList.valueOf(ColorUtils.alphaColor(.18f, tinted)));
+    }
+    if (actionView.getCurrentTextColor() != tinted) {
+      actionView.setTextColor(tinted);
+    }
+  }
+
+  private void applyAdaptiveForeground () {
+    if (glass == null) return;
+    int textBase = Theme.getColor(ColorId.glassText);
+    int subBase = Theme.getColor(ColorId.glassTextSecondary);
+    GlassAdaptiveForeground.applyLabel(glass, textView, textBase, GlassAdaptiveForeground.BRIGHT_INK);
+    GlassAdaptiveForeground.applyLabel(glass, versionView, subBase, GlassAdaptiveForeground.BRIGHT_INK_DIMMED);
+    float actionDark = Theme.isDark() ? glass.darkFactorForViewRegion(actionView, .1f, .1f, .9f, .9f) : 0f;
+    updateActionPill(actionDark);
+  }
+
   public SnackBar addThemeListeners (@Nullable ViewController<?> themeProvider) {
     if (themeProvider != null) {
       themeProvider.addThemeTextColorListener(actionView, UpdateIconView.actionColorId());
@@ -157,6 +258,17 @@ public class SnackBar extends FrameLayout {
       themeProvider.addThemeInvalidateListener(this);
     }
     return this;
+  }
+
+  @Override
+  public void invalidate () {
+    super.invalidate();
+    if (glass != null) {
+      glass.invalidateBackdrop();
+      applyAdaptiveForeground();
+    } else {
+      updateActionPill(0f);
+    }
   }
 
   public SnackBar removeThemeListeners (@Nullable ViewController<?> themeProvider) {

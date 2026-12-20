@@ -107,9 +107,15 @@ public class MediaLocationMapView extends FrameLayoutFix implements OnMapReadyCa
   }
 
   private MediaLocationPointView locationPointView;
+  private int floatingSideInset;
 
   public void init (ViewController<?> themeProvider, MediaLocationPointView pointView, boolean big) {
-    locationPointView = pointView;
+    init(themeProvider, pointView, big, 0);
+  }
+
+  public void init (ViewController<?> themeProvider, MediaLocationPointView pointView, boolean big, int floatingSideInset) {
+    this.locationPointView = pointView;
+    this.floatingSideInset = floatingSideInset;
 
     int mapHeight = getMapHeight(big);
 
@@ -161,7 +167,7 @@ public class MediaLocationMapView extends FrameLayoutFix implements OnMapReadyCa
     int padding = Screen.dp(4f);
     params = FrameLayoutFix.newParams(Screen.dp(40f) + padding * 2, Screen.dp(40f) + padding * 2, Gravity.RIGHT | Gravity.BOTTOM);
     params.bottomMargin = Screen.dp(16f) - padding;
-    params.rightMargin = Screen.dp(16f) - padding;
+    params.rightMargin = Screen.dp(16f) - padding + floatingSideInset;
 
 
     myLocationButton = new CircleButton(getContext()) {
@@ -192,6 +198,9 @@ public class MediaLocationMapView extends FrameLayoutFix implements OnMapReadyCa
     shadowView.setLayoutParams(params);
     themeProvider.addThemeInvalidateListener(shadowView);
     addView(shadowView);
+    if (floatingSideInset > 0) {
+      shadowView.setVisibility(View.GONE);
+    }
 
     // Global
 
@@ -432,6 +441,9 @@ public class MediaLocationMapView extends FrameLayoutFix implements OnMapReadyCa
     googleMap.getUiSettings().setMyLocationButtonEnabled(false);
     googleMap.getUiSettings().setZoomControlsEnabled(false);
     googleMap.getUiSettings().setCompassEnabled(false);
+    if (floatingSideInset > 0) {
+      googleMap.setPadding(floatingSideInset, 0, floatingSideInset, 0);
+    }
     googleMap.setOnMyLocationChangeListener(this);
     googleMap.setOnCameraMoveListener(this);
     googleMap.setOnCameraMoveStartedListener(this);

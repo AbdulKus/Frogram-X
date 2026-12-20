@@ -34,6 +34,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.collection.LongSparseArray;
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator;
 
 import com.google.android.gms.maps.MapsInitializer;
 
@@ -78,6 +79,9 @@ import org.thunderdog.challegram.ui.SetSenderController;
 import org.thunderdog.challegram.unsorted.Settings;
 import org.thunderdog.challegram.util.HapticMenuHelper;
 import org.thunderdog.challegram.util.Permissions;
+import org.thunderdog.challegram.widget.ChatGlassDrawable;
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.NoScrollTextView;
 import org.thunderdog.challegram.widget.PopupLayout;
 import org.thunderdog.challegram.widget.RootFrameLayout;
@@ -93,6 +97,7 @@ import me.vkryl.android.DeviceUtils;
 import me.vkryl.android.animator.FactorAnimator;
 import me.vkryl.android.widget.FrameLayoutFix;
 import me.vkryl.core.ColorUtils;
+import me.vkryl.core.MathUtils;
 import me.vkryl.core.lambda.Destroyable;
 import tgx.td.Td;
 import tgx.td.TdConstants;
@@ -130,6 +135,10 @@ public class MediaLayout extends FrameLayoutFix implements
   // Children
   private MediaBottomBaseController<?>[] controllers;
   private @Nullable MediaBottomBar bottomBar;
+  private @Nullable Rect composerMorphRect;
+  private boolean floatingStyle;
+  private float revealMorphFactor = 1f;
+  private static final FastOutSlowInInterpolator MORPH_INTERPOLATOR = new FastOutSlowInInterpolator();
   private @Nullable ShadowView shadowView;
   private MediaBottomBaseController<?> currentController;
 
@@ -276,9 +285,12 @@ public class MediaLayout extends FrameLayoutFix implements
     controllers = new MediaBottomBaseController<?>[items.length];
 
     if (mode == MODE_DEFAULT) {
-      boolean floatingStyle = this.mode == MODE_DEFAULT && target != null;
+      this.floatingStyle = this.mode == MODE_DEFAULT && target != null;
       bottomBar = new MediaBottomBar(getContext(), floatingStyle);
       bottomBar.setBottomInset(extraBottomInsetWithoutIme);
+      if (floatingStyle && target != null) {
+        bottomBar.setGlassDrawable(target.createGlassSurface(bottomBar, ColorId.filling));
+      }
       bottomBar.setItems(items, index);
       bottomBar.setCallback(this);
       shadowView = new ShadowView(getContext());
@@ -371,12 +383,50 @@ public class MediaLayout extends FrameLayoutFix implements
   @Override
   public void onThemeColorsChanged (boolean areTemp, ColorState state) {
     themeListeners.onThemeColorsChanged(areTemp);
+    if (headerGlass != null) {
+      headerGlass.invalidateBackdrop();
+    }
+    if (headerGlassView != null) {
+      headerGlassView.invalidate();
+    }
+    if (statusScrimView != null) {
+      statusScrimView.invalidate();
+    }
+    headerAdaptive.resetTargets();
     if (headerView != null) {
       MediaBottomBaseController<?> c = getCurrentController();
       if (c != null) {
         headerView.resetColors(c, null);
       }
     }
+  }
+
+  public boolean isFloatingStyle () {
+    return floatingStyle;
+  }
+
+  public void setComposerMorphRect (@Nullable Rect rect) {
+    if (rect == null || rect.isEmpty()) {
+      composerMorphRect = null;
+      return;
+    }
+    composerMorphRect = new Rect(rect);
+    if (bottomBar != null && floatingStyle) {
+      int rootHeight = UI.getContext(getContext()).getRootView().getMeasuredHeight();
+      if (rootHeight <= 0) rootHeight = Screen.currentHeight();
+      int bottomMargin = Math.max(0, rootHeight - rect.bottom);
+      bottomBar.setComposerMorphGeometry(rect.height(), bottomMargin);
+    }
+  }
+
+  float getFloatingCardBottomReserve () {
+    if (!floatingStyle || bottomBar == null) return 0f;
+    return bottomBar.getFloatingTopClearance() * MathUtils.clamp(bottomBarFactor);
+  }
+
+  float getFloatingCardFullBottomReserve () {
+    if (!floatingStyle || bottomBar == null) return 0f;
+    return bottomBar.getFloatingTopClearance();
   }
 
   public void setCallback (@NonNull MediaCallback callback) {
@@ -761,7 +811,15 @@ public class MediaLayout extends FrameLayoutFix implements
     to = getControllerForIndex(toIndex);
     toView = to.getValue();
     toHeight = to.getStartHeight();
-    toView.setTranslationY(toHeight);
+    if (floatingStyle) {
+      toView.setTranslationY(Screen.dp(18f));
+      toView.setAlpha(0f);
+      float s = .975f;
+      toView.setScaleX(s);
+      toView.setScaleY(s);
+    } else {
+      toView.setTranslationY(toHeight);
+    }
     if (to.isPaused()) {
       to.onActivityResume();
     }
@@ -791,10 +849,25 @@ public class MediaLayout extends FrameLayoutFix implements
 
   @Override
   public void onBottomSectionChanged (int index) {
-    removeView(fromView);
+    if (fromView != null) {
+      fromView.setAlpha(1f);
+      fromView.setScaleX(1f);
+      fromView.setScaleY(1f);
+      fromView.setTranslationY(0f);
+      removeView(fromView);
+    }
+    if (toView != null) {
+      toView.setAlpha(1f);
+      toView.setScaleX(1f);
+      toView.setScaleY(1f);
+      toView.setTranslationY(0f);
+    }
     from.resetState();
     from.onActivityPause();
     currentController = controllers[index];
+    if (headerGlass != null && currentController != null) {
+      headerGlass.setBackdrop(currentController.getValue(), null);
+    }
     controllers[index].onCompleteShow(false);
     onCurrentColorChanged();
     if (mode == MODE_DEFAULT && target != null) {
@@ -804,8 +877,21 @@ public class MediaLayout extends FrameLayoutFix implements
 
   @Override
   public void onBottomFactorChanged (float factor) {
-    fromView.setTranslationY(fromY + Math.round((float) fromHeight * factor));
-    toView.setTranslationY(toHeight - Math.round(toHeight * factor));
+    if (floatingStyle) {
+      float outScale = 1f - .025f * factor;
+      float inScale = .975f + .025f * factor;
+      fromView.setTranslationY(fromY - Screen.dp(12f) * factor);
+      fromView.setAlpha(1f - factor);
+      fromView.setScaleX(outScale);
+      fromView.setScaleY(outScale);
+      toView.setTranslationY(Screen.dp(18f) * (1f - factor));
+      toView.setAlpha(factor);
+      toView.setScaleX(inScale);
+      toView.setScaleY(inScale);
+    } else {
+      fromView.setTranslationY(fromY + Math.round((float) fromHeight * factor));
+      toView.setTranslationY(toHeight - Math.round(toHeight * factor));
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
       invalidateOutline();
     }
@@ -848,13 +934,22 @@ public class MediaLayout extends FrameLayoutFix implements
   private void updateBarPosition () {
     int height = getBottomBarHeight();
     float factor = Math.max(bottomBarFactor, counterFactor);
-    float y = height - (int) ((float) height * factor);
+    float y = floatingStyle ? 0f : height - (int) ((float) height * factor);
     if (!inSpecificMode() || mode == MODE_AVATAR_PICKER || mode == MODE_CUSTOM_ADAPTER) {
       if (bottomBar != null) {
-        if (currentController != null) {
-          currentController.onUpdateBottomBarFactor(bottomBarFactor, counterFactor, y);
+        if (floatingStyle) {
+          float slideY = (1f - bottomBarFactor) * (bottomBar.getFloatingCapsuleHeight() + bottomBar.getFloatingBottomMargin() + Screen.dp(12f));
+          if (currentController != null) {
+            currentController.onUpdateBottomBarFactor(bottomBarFactor, counterFactor, slideY);
+            if (currentController.contentView != null) currentController.contentView.invalidate();
+          }
+          bottomBar.setTranslationY(slideY * revealMorphFactor);
+        } else {
+          if (currentController != null) {
+            currentController.onUpdateBottomBarFactor(bottomBarFactor, counterFactor, y);
+          }
+          bottomBar.setTranslationY(y);
         }
-        bottomBar.setTranslationY(y);
         onCurrentColorChanged();
       }
       if (currentController != null && mode == MODE_AVATAR_PICKER) {
@@ -927,6 +1022,23 @@ public class MediaLayout extends FrameLayoutFix implements
 
   private void prepareRevealAnimation () {
     currentStartHeight = currentController.getStartHeight();
+    if (floatingStyle) {
+      revealMorphFactor = 0f;
+      if (bottomBar != null) {
+        if (composerMorphRect != null && !composerMorphRect.isEmpty()) {
+          int rootHeight = UI.getContext(getContext()).getRootView().getMeasuredHeight();
+          if (rootHeight <= 0) rootHeight = Screen.currentHeight();
+          bottomBar.setComposerMorphGeometry(composerMorphRect.height(), Math.max(0, rootHeight - composerMorphRect.bottom));
+        }
+        bottomBar.setMorphFactor(0f);
+        bottomBar.setTranslationY(0f);
+      }
+      View v = currentController.getValue();
+      v.setTranslationY(Screen.dp(40f));
+      v.setAlpha(0f);
+      setBottomBarFactor(1f);
+      return;
+    }
     currentController.getValue().setTranslationY(currentStartHeight);
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
       invalidateOutline();
@@ -937,6 +1049,20 @@ public class MediaLayout extends FrameLayoutFix implements
   private void setRevealFactor (float factor) {
     if (popupLayout != null) {
       popupLayout.setRevealFactor(factor);
+    }
+    if (floatingStyle) {
+      revealMorphFactor = factor;
+      if (target != null) {
+        target.setAttachMorphFactor(factor);
+      }
+      if (bottomBar != null) {
+        bottomBar.setMorphFactor(factor);
+        bottomBar.setTranslationY(0f);
+      }
+      View v = currentController.getValue();
+      v.setTranslationY(Screen.dp(40f) * (1f - factor));
+      v.setAlpha(MathUtils.clamp((factor - .06f) / .72f));
+      return;
     }
     setBottomBarFactor(factor);
     currentController.getValue().setTranslationY(currentStartHeight - (int) ((float) currentStartHeight * factor));
@@ -994,7 +1120,7 @@ public class MediaLayout extends FrameLayoutFix implements
     }
 
     ValueAnimator animator = AnimatorUtils.simpleValueAnimator();
-    animator.setDuration(REVEAL_DURATION);
+    animator.setDuration(floatingStyle ? 250L : REVEAL_DURATION);
     final float fromFactor = bottomBarFactor;
     final float factorDiff = -bottomBarFactor;
 
@@ -1003,19 +1129,41 @@ public class MediaLayout extends FrameLayoutFix implements
 
     final float fromHeadFactor = headerFactor;
     final float headFactorDiff = -headerFactor;
+    final float fromMorph = revealMorphFactor;
     animator.addUpdateListener(animation -> {
       float factor = AnimatorUtils.getFraction(animation);
+      if (floatingStyle && fromHeadFactor == 0f) {
+        float inv = 1f - factor;
+        revealMorphFactor = fromMorph * inv;
+        if (target != null) {
+          target.setAttachMorphFactor(revealMorphFactor);
+        }
+        if (bottomBar != null) {
+          bottomBar.setMorphFactor(revealMorphFactor);
+        }
+        View v = getCurrentController().getValue();
+        v.setTranslationY(Screen.dp(40f) * factor);
+        v.setAlpha(MathUtils.clamp(inv / .72f));
+        if (fromCounterFactor != 0f) {
+          __setCounterFactor(fromCounterFactor + counterFactorDiff * factor);
+        }
+        pendingPopup.setRevealFactor(inv);
+        return;
+      }
       bottomBarFactor = fromFactor + factorDiff * factor;
       if (fromCounterFactor != 0f) {
         __setCounterFactor(fromCounterFactor + counterFactorDiff * factor);
       }
       updateBarPosition();
       setHeaderFactor(fromHeadFactor + headFactorDiff * factor);
+      if (floatingStyle && target != null) {
+        target.setAttachMorphFactor(Math.max(0f, 1f - factor));
+      }
       getCurrentController().onBottomBarAnimationFraction(factor);
       pendingPopup.setRevealFactor(1f - factor);
     });
     animator.addListener(endListener);
-    animator.setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR);
+    animator.setInterpolator(floatingStyle ? MORPH_INTERPOLATOR : AnimatorUtils.DECELERATE_INTERPOLATOR);
     getCurrentController().onBottomBarAnimationStart(true);
     return animator;
   }
@@ -1045,8 +1193,8 @@ public class MediaLayout extends FrameLayoutFix implements
   @Override
   public Animator createCustomShowAnimator () {
     ValueAnimator animator = AnimatorUtils.simpleValueAnimator();
-    animator.setDuration(REVEAL_DURATION);
-    animator.setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR);
+    animator.setDuration(floatingStyle ? 300L : REVEAL_DURATION);
+    animator.setInterpolator(floatingStyle ? MORPH_INTERPOLATOR : AnimatorUtils.DECELERATE_INTERPOLATOR);
     animator.addUpdateListener(animation -> setRevealFactor(AnimatorUtils.getFraction(animation)));
     animator.addListener(new AnimatorListenerAdapter() {
       @Override
@@ -1099,6 +1247,17 @@ public class MediaLayout extends FrameLayoutFix implements
   public void performDestroy () {
     setContentVisible(true);
     isDestroyed = true;
+    if (target != null) {
+      target.setAttachMorphFactor(0f);
+      target.setAttachHeaderMorphFactor(0f);
+    }
+    if (headerGlass != null) {
+      headerGlass.release();
+      headerGlass = null;
+    }
+    if (bottomBar != null) {
+      bottomBar.releaseGlass();
+    }
     onCurrentColorChanged();
     for (ViewController<?> controller : controllers) {
       if (controller != null) {
@@ -1877,13 +2036,94 @@ public class MediaLayout extends FrameLayoutFix implements
 
   private float headerFactor;
   private @Nullable HeaderView headerView;
+  private @Nullable View headerGlassView;
+  private @Nullable View statusScrimView;
+  private @Nullable ChatGlassDrawable headerGlass;
+  private final GlassAdaptiveForeground headerAdaptive = new GlassAdaptiveForeground();
   private int lastHeaderIndex = -1;
+
+  int getHeaderGlassBottom () {
+    if (headerGlassView == null || headerGlassView.getVisibility() != View.VISIBLE) return 0;
+    int[] location = new int[2];
+    headerGlassView.getLocationOnScreen(location);
+    return location[1] + headerGlassView.getHeight();
+  }
+
+  void invalidateHeaderGlass () {
+    if (headerGlass != null && headerFactor > .005f) {
+      headerGlass.invalidateBackdrop();
+    }
+  }
+
+  private void applyHeaderAdaptiveForeground (ChatGlassDrawable drawable) {
+    if (headerView == null || drawable == null) return;
+    headerAdaptive.apply(drawable, headerView);
+    MediaBottomBaseController<?> c = getCurrentController();
+    View customCell = c != null ? c.getCustomHeaderCell() : null;
+    if (customCell instanceof org.thunderdog.challegram.navigation.ToggleHeaderView) {
+      org.thunderdog.challegram.navigation.ToggleHeaderView toggle = (org.thunderdog.challegram.navigation.ToggleHeaderView) customCell;
+      float factor = Theme.isDark() ? drawable.darkFactorForViewRegion(toggle, .05f, .15f, .85f, .85f) : 0f;
+      int baseText = Theme.getColor(ColorId.glassText);
+      int baseIcon = Theme.getColor(ColorId.glassIcon);
+      toggle.setTextColor(GlassAdaptiveForeground.tint(baseText, GlassAdaptiveForeground.BRIGHT_INK, factor));
+      toggle.setTriangleColor(GlassAdaptiveForeground.tint(baseIcon, GlassAdaptiveForeground.BRIGHT_INK, factor));
+    }
+  }
 
   public void prepareHeader () {
     int index = bottomBar != null ? bottomBar.getCurrentIndex() : 0;
     MediaBottomBaseController<?> c = getCurrentController();
 
     if (headerView == null) {
+      if (floatingStyle && c != null) {
+        final int topInset = ((BaseActivity) getContext()).getRootView().getTopInset();
+        headerGlassView = new View(getContext()) {
+          @Override
+          protected void onSizeChanged (int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (headerGlass != null) {
+              int side = Screen.dp(GlassStyle.SIDE_DP);
+              int top = topInset + Screen.dp(GlassStyle.HEADER_EDGE_DP);
+              setBackground(new android.graphics.drawable.InsetDrawable(headerGlass, side, top, side, 0));
+            }
+          }
+        };
+        headerGlassView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        headerGlass = new ChatGlassDrawable(c.getValue(), headerGlassView, ColorId.filling, null);
+        headerGlass.setRadius(Screen.dp(GlassStyle.RADIUS_DP));
+        headerGlass.setAdaptiveForegroundListener(this::applyHeaderAdaptiveForeground);
+        int glassH = HeaderView.getSize(false) + topInset + Screen.dp(GlassStyle.HEADER_OVERFLOW_DP);
+        headerGlassView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, glassH, Gravity.TOP));
+        headerGlassView.setAlpha(0f);
+        headerGlassView.setVisibility(View.INVISIBLE);
+        addView(headerGlassView);
+
+        statusScrimView = new View(getContext()) {
+          private final android.graphics.Paint fadePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.DITHER_FLAG);
+          private int lastFadeColor;
+          private int lastFadeHeight;
+
+          @Override
+          protected void onDraw (@NonNull android.graphics.Canvas canvas) {
+            int inset = ((BaseActivity) getContext()).getRootView().getTopInset();
+            int fadeHeight = org.thunderdog.challegram.util.StatusBarScrim.height(inset);
+            if (fadeHeight <= 0) return;
+            int bg = org.thunderdog.challegram.util.StatusBarScrim.backgroundColor();
+            if (fadePaint.getShader() == null || lastFadeColor != bg || lastFadeHeight != fadeHeight) {
+              lastFadeColor = bg;
+              lastFadeHeight = fadeHeight;
+              fadePaint.setShader(org.thunderdog.challegram.util.StatusBarScrim.create(bg, inset, fadeHeight));
+            }
+            canvas.drawRect(0, 0, getWidth(), fadeHeight, fadePaint);
+          }
+        };
+        statusScrimView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int scrimH = org.thunderdog.challegram.util.StatusBarScrim.height(topInset);
+        statusScrimView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, scrimH, Gravity.TOP));
+        statusScrimView.setAlpha(0f);
+        statusScrimView.setVisibility(View.INVISIBLE);
+        addView(statusScrimView);
+      }
       headerView = new HeaderView(getContext()) {
         @Override
         public boolean onTouchEvent (MotionEvent e) {
@@ -1891,26 +2131,59 @@ public class MediaLayout extends FrameLayoutFix implements
           return true;
         }
       };
-      headerView.initWithSingleController(getCurrentController(), true);
+      headerView.initWithSingleController(c, true);
       headerView.setAlpha(0f);
-      headerView.setTranslationY(-HeaderView.getSize(false) - headerView.getFilling().getExtraHeight());
+      if (floatingStyle) {
+        headerView.setBackground(null);
+        headerView.setTranslationY(0f);
+        headerView.setVisibility(View.INVISIBLE);
+      } else {
+        headerView.setTranslationY(-HeaderView.getSize(false) - headerView.getFilling().getExtraHeight());
+      }
       addView(headerView);
       lastHeaderIndex = index;
     }
 
     if (lastHeaderIndex != index) {
-      headerView.setTitle(getCurrentController());
+      headerAdaptive.resetTargets();
+      headerView.setTitle(c);
+      if (headerGlass != null && c != null) {
+        headerGlass.setBackdrop(c.getValue(), null);
+      }
       lastHeaderIndex = index;
     }
   }
 
   public void setHeaderFactor (float factor) {
+    factor = MathUtils.clamp(factor);
     if (this.headerFactor != factor) {
       this.headerFactor = factor;
       if (headerView != null && !ignoreHeaderStyles) {
-        headerView.setAlpha(factor);
-        int offsetY = HeaderView.getSize(false) + headerView.getFilling().getExtraHeight();
-        headerView.setTranslationY(-offsetY + (int) ((float) offsetY * factor));
+        if (floatingStyle) {
+          boolean visible = factor > .005f;
+          if (headerGlassView != null) {
+            headerGlassView.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
+            headerGlassView.setAlpha(factor);
+          }
+          if (statusScrimView != null) {
+            statusScrimView.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
+            statusScrimView.setAlpha(factor);
+          }
+          if (headerGlass != null && visible) {
+            headerGlass.invalidateBackdrop();
+          }
+          headerView.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
+          float controlAlpha = MathUtils.clamp((factor - .16f) / .84f);
+          headerView.setAlpha(controlAlpha);
+          headerView.setTranslationY(Screen.dp(4f) * (1f - factor));
+          if (target != null) {
+            target.setAttachHeaderMorphFactor(factor);
+          }
+        } else {
+          headerView.setAlpha(factor);
+          int offsetY = HeaderView.getSize(false) + headerView.getFilling().getExtraHeight();
+          headerView.setTranslationY(-offsetY + (int) ((float) offsetY * factor));
+        }
       }
     }
   }

@@ -1400,6 +1400,7 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
             Views.setBottomMargin(pagerWrap, 0); // FIXME
           }
           if (updateSnackBar == v) {
+            updateSnackBar.releaseGlass();
             mainWrap.removeView(updateSnackBar);
             updateSnackBar.removeThemeListeners(MainController.this);
             updateSnackBar = null;
@@ -1407,6 +1408,7 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
         }
       });
       updateSnackBar.addThemeListeners(this);
+      updateSnackBar.setGlassSurface(this);
       mainWrap.addView(updateSnackBar);
     }
     boolean ready = context().appUpdater().state() == AppUpdater.State.READY_TO_INSTALL;

@@ -105,9 +105,6 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
   @Override
   public void fillMenuItems (int id, HeaderView header, LinearLayout menu) {
     if (id == R.id.menu_more) {
-      if (mediaLayout.getMode() != MediaLayout.MODE_AVATAR_PICKER) {
-        header.addSearchButton(menu, this);
-      }
       header.addMoreButton(menu, this);
     } else if (id == R.id.menu_clear) {
       header.addClearButton(menu, this);
@@ -116,7 +113,43 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
 
   @Override
   protected int getRecyclerBackgroundColorId () {
-    return ColorId.chatBackground;
+    return useFloatingCardChrome() ? ColorId.filling : ColorId.chatBackground;
+  }
+
+  @Override
+  protected int getFloatingCardBaseTopPadding () {
+    return Screen.dp(6f);
+  }
+
+  @Override
+  protected int getFloatingCardBaseBottomPadding () {
+    return 0;
+  }
+
+  @Override
+  protected int getFloatingCardSidePadding () {
+    return 0;
+  }
+
+  @Override
+  protected int getFloatingCardSideMargin () {
+    return 0;
+  }
+
+  @Override
+  protected void onExpandFactorChanged (float expand) {
+    if (recyclerView == null) return;
+    int width = recyclerView.getWidth();
+    if (width <= 0) width = Screen.currentWidth();
+    if (width <= Screen.dp(48f)) return;
+    float fullGridWidth = width - Screen.dp(16f);
+    float cardGridWidth = width - Screen.dp(40f);
+    float minScale = Math.max(.85f, Math.min(1f, cardGridWidth / fullGridWidth));
+    float scale = minScale + (1f - minScale) * Math.max(0f, Math.min(1f, expand));
+    recyclerView.setPivotX(width * .5f);
+    recyclerView.setPivotY(recyclerView.getPaddingTop());
+    recyclerView.setScaleX(scale);
+    recyclerView.setScaleY(scale);
   }
 
   @Override
@@ -144,9 +177,9 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
       FrameLayout.LayoutParams params = ((FrameLayout.LayoutParams) headerCell.getLayoutParams());
       params.width = ViewGroup.LayoutParams.MATCH_PARENT;
       if (Lang.rtl()) {
-        params.leftMargin = Screen.dp(49f) * 2;
+        params.leftMargin = Screen.dp(49f);
       } else {
-        params.rightMargin = Screen.dp(49f) * 2;
+        params.rightMargin = Screen.dp(49f);
       }
       updateHeaderText();
     }
@@ -159,10 +192,10 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
     if (Views.setGravity(headerCell, Gravity.TOP | (Lang.rtl() ? Gravity.RIGHT : Gravity.LEFT))) {
       FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) headerCell.getLayoutParams();
       if (Lang.rtl()) {
-        params.leftMargin = Screen.dp(49f) * 2;
+        params.leftMargin = Screen.dp(49f);
         params.rightMargin = Screen.dp(68f);
       } else {
-        params.rightMargin = Screen.dp(49f) * 2;
+        params.rightMargin = Screen.dp(49f);
         params.leftMargin = Screen.dp(68f);
       }
       Views.updateLayoutParams(headerCell);
@@ -209,8 +242,17 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
     recyclerView.setItemAnimator(null);
 
     int spanCount = calculateSpanCount(Screen.currentWidth(), Screen.currentHeight());
+    boolean floating = useFloatingCardChrome();
+    int gridSpacing = Screen.dp(floating ? 6f : 4f);
+    float tileRadius = floating ? Screen.dp(14f) : 0f;
+    if (floating) {
+      int edgeExtraH = Screen.dp(2f); // + 6dp grid decoration = 8dp full-screen edge margins
+      int edgeExtraTop = Screen.dp(6f); // + 6dp grid decoration = 12dp card top margin
+      recyclerView.setPadding(edgeExtraH, edgeExtraTop, edgeExtraH, recyclerView.getPaddingBottom());
+      onExpandFactorChanged(getExpandFactor());
+    }
 
-    decoration = new GridSpacingItemDecoration(spanCount, Screen.dp(4f), true, true, true);
+    decoration = new GridSpacingItemDecoration(spanCount, gridSpacing, true, true, true);
     GridLayoutManager manager = new RtlGridLayoutManager(context(), spanCount);
 
     int options = inSingleMediaMode() ? MediaGalleryAdapter.OPTION_NEVER_SELECTABLE :
@@ -219,6 +261,7 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
       options |= MediaGalleryAdapter.OPTION_CAMERA_AVAILABLE;
     }*/
     adapter = new MediaGalleryAdapter(context(), recyclerView, manager, this, options);
+    adapter.setGridStyle(gridSpacing, tileRadius);
     setLayoutManager(manager);
     setAdapter(adapter);
     addItemDecoration(decoration);
@@ -686,7 +729,8 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
 
   private View sectionHelperView;
   private RecyclerView sectionsView;
-  //private MediaBottomGalleryBucketAdapter sectionsAdapter;
+  private @Nullable org.thunderdog.challegram.widget.ChatGlassDrawable sectionsGlass;
+  private final android.graphics.Path sectionsClip = new android.graphics.Path();
 
   private void openSections () {
     if (gallery == null || gallery.isEmpty()) {
@@ -695,12 +739,23 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
     MediaBottomGalleryBucketAdapter sectionsAdapter = sectionsView != null ?
       (MediaBottomGalleryBucketAdapter) sectionsView.getAdapter() :
       new MediaBottomGalleryBucketAdapter(context(), this, gallery);
-    // int sectionsHeight = Math.round((Screen.dp(9f) + Screen.dp(9f) + Screen.dp(30f)) * 5.5f);
-    // TODO: update automatically on orientation change without reopening
-    int sectionsHeight = sectionsAdapter.measureHeight(recyclerView.getMeasuredHeight() + HeaderView.getSize(false) - Screen.dp(8f) * 2) + Screen.dp(8f) * 2;
-    FrameLayoutFix.LayoutParams params = FrameLayoutFix.newParams(Screen.dp(210f) + Screen.dp(8f), sectionsHeight, Gravity.TOP | Gravity.LEFT);
-    params.leftMargin = Screen.dp(50f);
-    params.topMargin = HeaderView.getTopOffset();
+    boolean floating = useFloatingCardChrome();
+    sectionsAdapter.setFloatingStyle(floating);
+    sectionsAdapter.setSelectedBucketId(currentBucket != null ? currentBucket.getId() : Long.MIN_VALUE);
+
+    int pad = Screen.dp(floating ? org.thunderdog.challegram.widget.GlassMenuStyle.PADDING_DP : 8f);
+    int maxSectionsH = Math.max(Screen.dp(180f), recyclerView.getMeasuredHeight() - Screen.dp(16f));
+    int sectionsHeight = sectionsAdapter.measureHeight(maxSectionsH) + pad * 2;
+    int menuWidth = floating ? Math.min(Screen.dp(264f), Screen.currentWidth() - Screen.dp(16f)) : Screen.dp(218f);
+    FrameLayoutFix.LayoutParams params = FrameLayoutFix.newParams(menuWidth, sectionsHeight, Gravity.TOP | (Lang.rtl() ? Gravity.RIGHT : Gravity.LEFT));
+    if (floating) {
+      int side = Screen.dp(org.thunderdog.challegram.widget.GlassStyle.SIDE_DP);
+      if (Lang.rtl()) params.rightMargin = side; else params.leftMargin = side;
+      params.topMargin = HeaderView.getSize(false) + HeaderView.getTopOffset() + Screen.dp(org.thunderdog.challegram.widget.GlassStyle.HEADER_OVERFLOW_DP + org.thunderdog.challegram.widget.GlassMenuStyle.GAP_DP);
+    } else {
+      params.leftMargin = Screen.dp(50f);
+      params.topMargin = HeaderView.getTopOffset();
+    }
 
     if (sectionsView == null) {
       sectionHelperView = new View(context()) {
@@ -715,23 +770,44 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
       };
       sectionHelperView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-      sectionsView = (RecyclerView) Views.inflate(context, R.layout.recycler, mediaLayout);
+      sectionsView = new RecyclerView(context()) {
+        @Override
+        protected void dispatchDraw (@NonNull android.graphics.Canvas canvas) {
+          if (floating) {
+            int save = canvas.save();
+            float r = Screen.dp(org.thunderdog.challegram.widget.GlassMenuStyle.RADIUS_DP);
+            sectionsClip.reset();
+            sectionsClip.addRoundRect(0f, 0f, getWidth(), getHeight(), r, r, android.graphics.Path.Direction.CW);
+            canvas.clipPath(sectionsClip);
+            super.dispatchDraw(canvas);
+            canvas.restoreToCount(save);
+          } else {
+            super.dispatchDraw(canvas);
+          }
+        }
+      };
       sectionsView.setLayoutParams(params);
-      sectionsView.setBackgroundResource(R.drawable.bg_popup_fixed);
+      sectionsView.setPadding(pad, pad, pad, pad);
+      sectionsView.setClipToPadding(false);
+      if (floating) {
+        sectionsGlass = new org.thunderdog.challegram.widget.ChatGlassDrawable(contentView, sectionsView, ColorId.filling, null);
+        sectionsGlass.setRadius(Screen.dp(org.thunderdog.challegram.widget.GlassMenuStyle.RADIUS_DP));
+        sectionsView.setBackground(sectionsGlass);
+      } else {
+        sectionsView.setBackgroundResource(R.drawable.bg_popup_fixed);
+      }
       sectionsView.setLayoutManager(new LinearLayoutManager(context(), RecyclerView.VERTICAL, false));
       sectionsView.setAdapter(sectionsAdapter);
       sectionsView.setOverScrollMode(View.OVER_SCROLL_NEVER);
       sectionsView.setAlpha(0f);
-      sectionsView.setScaleX(MenuMoreWrap.START_SCALE);
-      sectionsView.setScaleY(MenuMoreWrap.START_SCALE);
+      float startScale = floating ? .92f : MenuMoreWrap.START_SCALE;
+      sectionsView.setScaleX(startScale);
+      sectionsView.setScaleY(startScale);
     } else {
       sectionsView.setLayoutParams(params);
-    }
-
-    if (currentBucket != null) {
-      int i = gallery.indexOfBucket(currentBucket.getId());
-      if (i != -1) {
-        // ((LinearLayoutManager) sections.getLayoutManager()).scrollToPositionWithOffset(i, 0);
+      sectionsAdapter.notifyDataSetChanged();
+      if (sectionsGlass != null) {
+        sectionsGlass.invalidateBackdrop();
       }
     }
 
@@ -765,8 +841,8 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
     }
     animatingSections = true;
     sectionsAnimator = AnimatorUtils.simpleValueAnimator();
-    sectionsAnimator.setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR);
-    sectionsAnimator.setDuration(135);
+    sectionsAnimator.setInterpolator(useFloatingCardChrome() ? new androidx.interpolator.view.animation.FastOutSlowInInterpolator() : AnimatorUtils.DECELERATE_INTERPOLATOR);
+    sectionsAnimator.setDuration(useFloatingCardChrome() ? 185L : 135L);
 
     final float fromFactor = this.sectionsFactor;
     final float factorDiff = toFactor - fromFactor;
@@ -792,11 +868,19 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
     if (this.sectionsFactor != factor && animatingSections) {
       this.sectionsFactor = factor;
       sectionsView.setAlpha(factor);
-      float scale = MenuMoreWrap.START_SCALE + (1f - MenuMoreWrap.START_SCALE) * factor;
+      boolean floating = useFloatingCardChrome();
+      float startScale = floating ? .92f : MenuMoreWrap.START_SCALE;
+      float scale = startScale + (1f - startScale) * factor;
       sectionsView.setScaleX(scale);
       sectionsView.setScaleY(scale);
-      sectionsView.setPivotX(Screen.dp(17f));
-      sectionsView.setPivotY(Screen.dp(8f));
+      if (floating) {
+        sectionsView.setTranslationY(-Screen.dp(6f) * (1f - factor));
+        sectionsView.setPivotX(Lang.rtl() ? sectionsView.getWidth() - Screen.dp(32f) : Screen.dp(32f));
+        sectionsView.setPivotY(0f);
+      } else {
+        sectionsView.setPivotX(Screen.dp(17f));
+        sectionsView.setPivotY(Screen.dp(8f));
+      }
     }
   }
 
@@ -837,6 +921,10 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
   @Override
   public void destroy () {
     super.destroy();
+    if (sectionsGlass != null) {
+      sectionsGlass.release();
+      sectionsGlass = null;
+    }
     if (sectionsView != null) {
       Views.destroyRecyclerView(sectionsView);
     }

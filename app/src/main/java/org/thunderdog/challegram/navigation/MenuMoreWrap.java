@@ -101,6 +101,7 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
     glassController = glass != null ? new java.lang.ref.WeakReference<>(controller) : null;
     setBackground(glass != null ? glass : classicBackground);
     if (glass != null) {
+      glass.setAdaptiveForegroundListener(drawable -> applyAdaptiveMenuColors());
       int padding = Screen.dp(org.thunderdog.challegram.widget.GlassMenuStyle.PADDING_DP);
       setPadding(padding, padding, padding, padding);
       setMinimumWidth(0);
@@ -112,7 +113,7 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
   }
 
   private void styleTextItem (TextView item) {
-    int textColor = glass != null ? ColorId.glassIcon : ColorId.text;
+    int textColor = glass != null ? ColorId.glassText : ColorId.text;
     item.setTextColor(forcedTheme != null ? forcedTheme.getColor(textColor) : Theme.getColor(textColor));
     item.setTypeface(glass != null ? Fonts.getRobotoMedium() : Fonts.getRobotoRegular());
     item.setTextSize(TypedValue.COMPLEX_UNIT_DIP, glass != null ? 15f : 16f);
@@ -123,8 +124,15 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
       themeListeners.removeThemeListenerByTarget(item);
       themeListeners.addThemeColorListener(item, textColor);
     }
-    if (glass != null) item.setBackground(org.thunderdog.challegram.widget.GlassMenuStyle.rowBackground(false));
-    else RippleSupport.setTransparentSelector(item);
+    if (glass != null) {
+      item.setBackground(org.thunderdog.challegram.widget.GlassMenuStyle.rowBackground(false));
+      Drawable[] drawables = item.getCompoundDrawables();
+      for (int i = 0; i < drawables.length; i++) {
+        if (drawables[i] != null) drawables[i].setColorFilter(null);
+      }
+    } else {
+      RippleSupport.setTransparentSelector(item);
+    }
   }
 
   public void updateGlassPosition () {
@@ -144,19 +152,21 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
   }
 
   private void applyAdaptiveMenuColors () {
-    int ink = Theme.getColor(ColorId.glassIcon);
+    if (glass == null || forcedTheme != null) return;
+    int text = Theme.getColor(ColorId.glassText);
+    int icon = Theme.getColor(ColorId.glassIcon);
     int secondary = Theme.getColor(ColorId.glassTextSecondary);
     for (int i = 0; i < itemsLayout.getChildCount(); i++) {
       View item = itemsLayout.getChildAt(i);
       if (item.getVisibility() != VISIBLE) continue;
       if (item instanceof TextView) {
-        GlassAdaptiveForeground.applyMenuRow(glass, (TextView) item, ink, ink);
+        GlassAdaptiveForeground.applyMenuRow(glass, (TextView) item, text, icon);
       } else if (item instanceof ViewGroup) {
         ViewGroup group = (ViewGroup) item;
         for (int j = 0; j < group.getChildCount(); j++) {
           View child = group.getChildAt(j);
           if (child instanceof TextView) {
-            GlassAdaptiveForeground.applyLabel(glass, (TextView) child, j == 0 ? ink : secondary,
+            GlassAdaptiveForeground.applyLabel(glass, (TextView) child, j == 0 ? text : secondary,
               j == 0 ? GlassAdaptiveForeground.BRIGHT_INK : GlassAdaptiveForeground.BRIGHT_INK_DIMMED);
           }
         }
@@ -165,7 +175,7 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
   }
 
   @Override protected void dispatchDraw (Canvas canvas) {
-    if (glass != null && forcedTheme == null && canvas.isHardwareAccelerated()) applyAdaptiveMenuColors();
+    if (glass != null && forcedTheme == null) applyAdaptiveMenuColors();
     int save = canvas.save();
     if (glass != null) {
       surfaceClip.reset();
@@ -282,9 +292,14 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
     menuItem.setVisibility(View.VISIBLE);
     styleTextItem(menuItem);
     if (drawable != null) {
-      drawable.setColorFilter(Paints.getColorFilter(Theme.getColor(glassIconColorId())));
-      if (themeProvider != null) {
-        themeProvider.addThemeFilterListener(drawable, glassIconColorId());
+      if (glass != null && forcedTheme == null) {
+        drawable = drawable.mutate();
+        drawable.setColorFilter(null);
+      } else {
+        drawable.setColorFilter(Paints.getColorFilter(Theme.getColor(glassIconColorId())));
+        if (themeProvider != null) {
+          themeProvider.addThemeFilterListener(drawable, glassIconColorId());
+        }
       }
       if (Drawables.needMirror(icon)) {
         // TODO
@@ -293,6 +308,9 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
         menuItem.setCompoundDrawablesWithIntrinsicBounds(null, null, drawable, null);
       } else {
         menuItem.setCompoundDrawablesWithIntrinsicBounds(drawable, null, null, null);
+      }
+      if (glass != null && forcedTheme == null) {
+        androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(menuItem, android.content.res.ColorStateList.valueOf(Theme.getColor(ColorId.glassIcon)));
       }
     } else {
       menuItem.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
@@ -489,7 +507,10 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
     menuItem.setCompoundDrawablePadding(Screen.dp(18f));
     icon = iconRes != 0 ? Drawables.get(getResources(), iconRes) : icon;
     if (icon != null) {
-      if (forcedTheme != null) {
+      if (glass != null && forcedTheme == null) {
+        icon = icon.mutate();
+        icon.setColorFilter(null);
+      } else if (forcedTheme != null) {
         icon.setColorFilter(Paints.getColorFilter(forcedTheme.getColor(glassIconColorId())));
       } else {
         icon.setColorFilter(Paints.getColorFilter(Theme.getColor(glassIconColorId())));
@@ -504,6 +525,9 @@ public class MenuMoreWrap extends MenuMoreWrapAbstract implements Animated {
         menuItem.setCompoundDrawablesWithIntrinsicBounds(null, null, icon, null);
       } else {
         menuItem.setCompoundDrawablesWithIntrinsicBounds(icon, null, null, null);
+      }
+      if (glass != null && forcedTheme == null) {
+        androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(menuItem, android.content.res.ColorStateList.valueOf(Theme.getColor(ColorId.glassIcon)));
       }
     }
     Views.setClickable(menuItem);

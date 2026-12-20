@@ -32,6 +32,8 @@ public class MediaBottomGalleryBucketAdapter extends RecyclerView.Adapter<MediaB
   private final Context context;
   private final Callback callback;
   private final Media.Gallery gallery;
+  private boolean floatingStyle;
+  private long selectedBucketId;
 
   public MediaBottomGalleryBucketAdapter (Context context, Callback callback, Media.Gallery gallery) {
     this.context = context;
@@ -39,9 +41,17 @@ public class MediaBottomGalleryBucketAdapter extends RecyclerView.Adapter<MediaB
     this.gallery = gallery;
   }
 
+  public void setFloatingStyle (boolean floatingStyle) {
+    this.floatingStyle = floatingStyle;
+  }
+
+  public void setSelectedBucketId (long bucketId) {
+    this.selectedBucketId = bucketId;
+  }
+
   @Override
   public BucketViewHolder onCreateViewHolder (ViewGroup parent, int viewType) {
-    return BucketViewHolder.create(context, this);
+    return BucketViewHolder.create(context, floatingStyle, this);
   }
 
   @Override
@@ -56,12 +66,13 @@ public class MediaBottomGalleryBucketAdapter extends RecyclerView.Adapter<MediaB
 
   @Override
   public void onBindViewHolder (BucketViewHolder holder, int position) {
-    holder.setBucket(gallery.getBucketForIndex(position));
+    Media.GalleryBucket bucket = gallery.getBucketForIndex(position);
+    holder.setBucket(bucket, bucket != null && bucket.getId() == selectedBucketId);
   }
 
   @Override
   public int measureHeight (int maxHeight) {
-    int height = getItemCount() * Screen.dp(48f);
+    int height = getItemCount() * Screen.dp(floatingStyle ? 52f : 48f);
     return maxHeight == -1 || maxHeight >= height ? height : maxHeight;
   }
 
@@ -103,12 +114,12 @@ public class MediaBottomGalleryBucketAdapter extends RecyclerView.Adapter<MediaB
       ((MediaBottomGalleryBucketView) itemView).detach();
     }
 
-    public void setBucket (Media.GalleryBucket bucket) {
-      ((MediaBottomGalleryBucketView) itemView).setBucket(bucket);
+    public void setBucket (Media.GalleryBucket bucket, boolean selected) {
+      ((MediaBottomGalleryBucketView) itemView).setBucket(bucket, selected);
     }
 
-    public static BucketViewHolder create (Context context, View.OnClickListener onClickListener) {
-      MediaBottomGalleryBucketView view = new MediaBottomGalleryBucketView(context);
+    public static BucketViewHolder create (Context context, boolean floatingStyle, View.OnClickListener onClickListener) {
+      MediaBottomGalleryBucketView view = new MediaBottomGalleryBucketView(context, floatingStyle);
       view.setId(R.id.bucket);
       view.setOnClickListener(onClickListener);
       return new BucketViewHolder(view);

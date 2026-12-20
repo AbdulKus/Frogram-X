@@ -15,21 +15,36 @@
 package org.thunderdog.challegram.component.attach;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 
+import androidx.annotation.NonNull;
+
 import org.thunderdog.challegram.BaseActivity;
 import org.thunderdog.challegram.Log;
+import org.thunderdog.challegram.theme.ColorId;
+import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.Screen;
+import org.thunderdog.challegram.widget.GlassStyle;
 
 import me.vkryl.android.ViewUtils;
 import me.vkryl.android.widget.FrameLayoutFix;
+import me.vkryl.core.ColorUtils;
+import me.vkryl.core.MathUtils;
 
 public class MediaContentView extends FrameLayoutFix implements GestureDetector.OnGestureListener {
   private static final boolean TRACE_INTERCEPT = false;
   private static final boolean TRACE_TOUCHES = false;
 
   private MediaBottomBaseController<?> base;
+  private final Path cardPath = new Path();
+  private final RectF cardRect = new RectF();
+  private final Paint cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
   private final float touchSlop;
   private final GestureDetector flingDetector;
@@ -42,6 +57,49 @@ public class MediaContentView extends FrameLayoutFix implements GestureDetector.
 
   public void setBoundController (MediaBottomBaseController<?> controller) {
     this.base = controller;
+  }
+
+  @Override
+  protected void dispatchDraw (@NonNull Canvas canvas) {
+    if (base == null || !base.useFloatingCardChrome() || base.recyclerView == null) {
+      super.dispatchDraw(canvas);
+      return;
+    }
+    int width = getWidth();
+    int height = getHeight();
+    if (width <= 0 || height <= 0) {
+      super.dispatchDraw(canvas);
+      return;
+    }
+    float expand = MathUtils.clamp(base.getExpandFactor());
+    float side = Screen.dp(GlassStyle.SIDE_DP) * (1f - expand);
+    float radius = Screen.dp(GlassStyle.RADIUS_DP) * (1f - expand);
+    float top = Math.max(0f, base.getFloatingCardTop(height));
+    float bottomReserve = base.getFloatingCardBottomReserve() * (1f - expand);
+    float bottom = Math.max(top + 1f, height - bottomReserve);
+
+    cardRect.set(side, top, width - side, bottom);
+    cardPath.reset();
+    cardPath.addRoundRect(cardRect, radius, radius, Path.Direction.CW);
+
+    int bg = Theme.getColor(base.getRecyclerBackgroundColorId());
+    int save = canvas.save();
+    canvas.clipPath(cardPath);
+    cardPaint.setStyle(Paint.Style.FILL);
+    cardPaint.setColor(bg);
+    canvas.drawRect(cardRect, cardPaint);
+    super.dispatchDraw(canvas);
+    canvas.restoreToCount(save);
+
+    float strokeAlpha = (1f - expand) * (Theme.isDark() ? .13f : .09f);
+    if (strokeAlpha > .005f) {
+      cardPaint.setStyle(Paint.Style.STROKE);
+      cardPaint.setStrokeWidth(Math.max(1f, Screen.dp(.75f)));
+      int contourBase = Theme.isDark() ? Color.WHITE : Theme.getColor(ColorId.glassText);
+      cardPaint.setColor(ColorUtils.alphaColor(strokeAlpha, contourBase));
+      canvas.drawRoundRect(cardRect, radius, radius, cardPaint);
+      cardPaint.setStyle(Paint.Style.FILL);
+    }
   }
 
   private int lastMeasuredWidth;
