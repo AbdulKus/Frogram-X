@@ -41,6 +41,7 @@ import me.vkryl.core.StringUtils;
 
 public class PhotoGenerationInfo extends GenerationInfo {
   public static final int SIZE_LIMIT = 1280;
+  public static final int SIZE_LIMIT_HD = 2560;
 
   private int rotation; // 0, 90, 180 or 270
   private boolean isFiltered;
@@ -185,7 +186,8 @@ public class PhotoGenerationInfo extends GenerationInfo {
           regionRect.bottom = (int) Math.floor(bottom * (double) originalHeight);
 
           BitmapFactory.Options regionOptions = new BitmapFactory.Options();
-          regionOptions.inSampleSize = ImageReader.calculateInSampleSize(regionRect.width(), regionRect.height(), PhotoGenerationInfo.SIZE_LIMIT, PhotoGenerationInfo.SIZE_LIMIT);
+          int regionLimit = resolutionLimit != 0 ? resolutionLimit : PhotoGenerationInfo.SIZE_LIMIT;
+          regionOptions.inSampleSize = ImageReader.calculateInSampleSize(regionRect.width(), regionRect.height(), regionLimit, regionLimit);
 
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             decoder = BitmapRegionDecoder.newInstance(is);
@@ -457,6 +459,10 @@ public class PhotoGenerationInfo extends GenerationInfo {
       b.append(",").append(Math.round(Math.random() * Integer.MAX_VALUE));
     } else if (lastModifiedTime != 0) {
       b.append(",").append(lastModifiedTime);
+    }
+
+    if (file.isHighQuality()) {
+      b.append(",l:").append(SIZE_LIMIT_HD);
     }
 
     return b.toString();

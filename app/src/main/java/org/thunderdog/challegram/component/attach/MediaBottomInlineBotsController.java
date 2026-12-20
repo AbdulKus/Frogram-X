@@ -26,6 +26,7 @@ import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.component.user.SimpleUsersAdapter;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.data.TGUser;
+import org.thunderdog.challegram.tool.Screen;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -57,15 +58,15 @@ public class MediaBottomInlineBotsController extends MediaBottomBaseController<V
     } else {
       hideProgress(() -> {
         adapter.setUsers(users);
-        expandStartHeight(adapter);
+        updateStartHeight(adapter);
       });
     }
   }
 
-  /*@Override
+  @Override
   protected int getInitialContentHeight () {
-    return asdfScreen.dp(64);
-  }*/
+    return Screen.dp(120f);
+  }
 
   @Override
   public void onUserPicked (TGUser user) {

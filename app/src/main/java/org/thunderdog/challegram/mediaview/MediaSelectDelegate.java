@@ -27,4 +27,5 @@ public interface MediaSelectDelegate {
   boolean canDisableMarkdown ();
   // boolean canSendAsFile ();
   ArrayList<ImageFile> getSelectedMediaItems (boolean copy);
+  default boolean isDefaultHdEnabled () { return false; }
 }

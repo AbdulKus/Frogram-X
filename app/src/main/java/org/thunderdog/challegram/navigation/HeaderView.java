@@ -2415,6 +2415,11 @@ public class HeaderView extends FrameLayoutFix implements View.OnClickListener, 
     // TODO force exit search/etc modes
   }
 
+  public void clearMenu () {
+    menu.removeAllViews();
+    menu.setId(View.NO_ID);
+  }
+
   public void setTitle (ViewController<?> item) {
     if (isOwningStack) {
       stack.resetSilently(item);

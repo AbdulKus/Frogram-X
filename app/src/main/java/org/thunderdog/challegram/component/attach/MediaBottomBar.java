@@ -126,6 +126,7 @@ public class MediaBottomBar extends FrameLayoutFix implements GestureDetector.On
   private float morphFactor = 1f;
   private int morphFromHeight;
   private int floatingBottomMargin;
+  private int morphStartBottomMargin;
   private @Nullable ChatGlassDrawable capsuleGlass;
   private int pressedIndex = -1;
 
@@ -198,13 +199,27 @@ public class MediaBottomBar extends FrameLayoutFix implements GestureDetector.On
   }
 
   public void setComposerMorphGeometry (int fromHeightPx, int bottomMarginPx) {
+    setComposerMorphGeometry(fromHeightPx, bottomMarginPx, bottomMarginPx);
+  }
+
+  public void setComposerMorphGeometry (int fromHeightPx, int targetBottomMarginPx, int startBottomMarginPx) {
     if (!floatingStyle) return;
     this.morphFromHeight = Math.max(Screen.dp(49f), fromHeightPx);
-    this.floatingBottomMargin = Math.max(0, bottomMarginPx);
+    this.floatingBottomMargin = Math.max(0, targetBottomMarginPx);
+    this.morphStartBottomMargin = Math.max(this.floatingBottomMargin, startBottomMarginPx);
     int maxH = Math.max(barHeight, morphFromHeight);
     Views.setPaddingBottom(this, floatingBottomMargin);
     Views.setLayoutHeight(this, maxH + floatingBottomMargin);
     invalidate();
+  }
+
+  public float getMorphTranslationY (float factor) {
+    if (!floatingStyle || morphStartBottomMargin <= floatingBottomMargin) return 0f;
+    return -(morphStartBottomMargin - floatingBottomMargin) * (1f - MathUtils.clamp(factor));
+  }
+
+  public void clearMorphStartOffset () {
+    this.morphStartBottomMargin = this.floatingBottomMargin;
   }
 
   public void setMorphFactor (float factor) {

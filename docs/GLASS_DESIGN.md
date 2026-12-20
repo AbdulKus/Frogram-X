@@ -331,12 +331,20 @@ This is the reference for new and existing floating UI. Shared implementation:
   divider beneath the send bar, keeps symmetric map insets for the attribution
   and GPS button, and aligns its map cleanly with the rounded card top during
   expansion.
-  Floating Gallery omits the Bing search action, uses symmetric `12dp` outer
-  edge insets, `6dp` tile gaps and concentric `14dp` rounded media corners
-  matching the video duration pill and selection ring, smoothly scaling to
-  `8dp` full-screen edge margins on expand, and uses a floating `GlassMenuStyle`
-  bucket picker (`26dp` rounded glass card, `16dp` row pills, `36dp` rounded
-  album thumbnails, count subtitles and active checkmark). Empty, error and
+  Floating Gallery keeps an `HD` default toggle left of `⋮` (omitting the Bing
+  search action), uses symmetric `12dp` outer edge insets, `6dp` tile gaps and
+  concentric `14dp` rounded media corners matching the video duration pill and
+  selection ring, smoothly scaling to `8dp` full-screen edge margins on expand,
+  and uses a viewport-capped floating `GlassMenuStyle` bucket picker (`26dp`
+  rounded glass card, `16dp` row pills, `36dp` rounded album thumbnails, count
+  subtitles and active checkmark, clearing the system navigation bar). Fullscreen
+  media preview rounds only the top corners of the bottom editing block (no
+  contour or border) and places a round `HD` toggle (`2560px`) directly beneath
+  the selection circle for photos. Inline bots resize smoothly to fit small bot
+  counts. Attach panels drag freely up until roughly one-third of the screen
+  remains above the card before magnetically snapping to fullscreen, keep row 0
+  anchored below the floating header bar so a single downward swipe collapses,
+  and use theme-accented `fileAttach` circles on light themes. Empty, error and
   permission states size the floating card compactly to their centered message
   and optional `36dp` capsule action button (disabling upward expansion) rather
   than leaving tall blank slabs. Pressing Back on any

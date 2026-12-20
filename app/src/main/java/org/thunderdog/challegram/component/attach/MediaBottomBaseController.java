@@ -302,8 +302,13 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
       float top = getFloatingCardTop(height);
       if (useFloatingCardChrome()) {
         int wantTopPad = getFloatingCardBaseTopPadding() + getFloatingDynamicTopInset(top);
-        if (recyclerView.getPaddingTop() != wantTopPad) {
+        int oldTopPad = recyclerView.getPaddingTop();
+        if (oldTopPad != wantTopPad) {
+          boolean wasAtTop = isRecyclerAtTop();
           recyclerView.setPadding(recyclerView.getPaddingLeft(), wantTopPad, recyclerView.getPaddingRight(), recyclerView.getPaddingBottom());
+          if (wasAtTop && currentHeight >= startHeight) {
+            forceScrollRecyclerToTop();
+          }
         }
       }
       recyclerView.setTranslationY(top);
@@ -485,6 +490,17 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
 
   public void dispatchRecyclerTouchEvent (MotionEvent e) {
     recyclerView.processEvent(e);
+  }
+
+  private boolean isRecyclerAtTop () {
+    if (recyclerView == null) return true;
+    RecyclerView.LayoutManager manager = getLayoutManager();
+    if (!(manager instanceof LinearLayoutManager)) return false;
+    int firstPosition = ((LinearLayoutManager) manager).findFirstVisibleItemPosition();
+    if (firstPosition == RecyclerView.NO_POSITION) return true;
+    if (firstPosition != 0) return false;
+    View first = manager.findViewByPosition(0);
+    return first == null || first.getTop() >= recyclerView.getPaddingTop() - Screen.dp(2f);
   }
 
   public int getRecyclerScrollY () {
@@ -809,6 +825,29 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
     animator.start();
   }
 
+  protected void updateStartHeight (MeasuredAdapterDelegate adapter) {
+    this.contentHeight = adapter.measureHeight(-1);
+    int newStartHeight = getMaxStartHeight();
+
+    if (newStartHeight == startHeight) {
+      return;
+    }
+
+    if (isMoving || animatingHeight || currentHeight > startHeight) {
+      startHeight = newStartHeight;
+      return;
+    }
+
+    final float fromHeight = startHeight;
+    final float heightDiff = newStartHeight - startHeight;
+
+    ValueAnimator animator = AnimatorUtils.simpleValueAnimator();
+    animator.addUpdateListener(animation -> applyStartHeight(Math.round(fromHeight + heightDiff * AnimatorUtils.getFraction(animation))));
+    animator.setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR);
+    animator.setDuration(180l);
+    animator.start();
+  }
+
   private boolean lastIsExpanded;
 
   private void setCurrentHeight (int height, boolean updateMediaLayout) {
@@ -878,6 +917,9 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
       @Override
       public void onAnimationEnd (Animator animation) {
         animatingHeight = false;
+        if (useFloatingCardChrome() && toHeight == getMaxHeight() && isRecyclerAtTop()) {
+          forceScrollRecyclerToTop();
+        }
       }
     });
     heightAnimator.setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR);
@@ -939,7 +981,7 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
 
       mediaLayout.prepareHeader();
       if (toUp) {
-        if (canExpandHeight()) {
+        if (canExpandHeight() && (!useFloatingCardChrome() || shouldSnapToExpanded())) {
           animateCurrentHeight(getMaxHeight(), true);
         } else {
           animateCurrentHeight(startHeight, true);
@@ -958,13 +1000,22 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
     return false;
   }
 
+  private boolean shouldSnapToExpanded () {
+    if (!canExpandHeight()) return false;
+    int viewportH = contentView != null && contentView.getMeasuredHeight() > 0 ?
+      contentView.getMeasuredHeight() : context.getRootView().getMeasuredHeight();
+    if (viewportH <= 0) {
+      return getExpandFactor() >= .65f;
+    }
+    return getFloatingCardTop(viewportH) <= viewportH / 3f;
+  }
+
   public void onRecyclerMovementFinished () {
     if (isMoving) {
       isMoving = false;
       useBottomBarChange = false;
 
       float openFactor = currentHeight >= startHeight ? 1f : (float) currentHeight / (float) startHeight;
-      float expandFactor = currentHeight < startHeight ? 0f : 1f - (float) (getMaxHeight() - currentHeight) / (float) (getMaxHeight() - startHeight);
 
       mediaLayout.prepareHeader();
 
@@ -973,7 +1024,7 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
         barChangeFromHeight = currentHeight;
         barChangeHeightDiff = -currentHeight;
         mediaLayout.hideBottomBarAndDismiss();
-      } else if (expandFactor >= .35f && isHeightIncreasing) {
+      } else if (shouldSnapToExpanded()) {
         animateCurrentHeight(getMaxHeight(), true);
       } else {
         animateCurrentHeight(startHeight, false);
@@ -982,8 +1033,18 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
   }
 
   private boolean recyclerEverMoved;
+  private boolean lastMoveSnapped;
+
+  public boolean didLastMoveSnap () {
+    if (lastMoveSnapped) {
+      lastMoveSnapped = false;
+      return true;
+    }
+    return false;
+  }
 
   public boolean moveRecyclerView (float diffY) {
+    lastMoveSnapped = false;
     int maxHeight = canExpandHeight() ? getMaxHeight() : startHeight;
     int newHeight = Math.min(maxHeight, moveStartHeight - (int) diffY);
 
@@ -1004,6 +1065,14 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
       mediaLayout.prepareHeader();
     }
     setCurrentHeight(newHeight, true);
+
+    if (useFloatingCardChrome() && isMoving && isHeightIncreasing && canExpandHeight() && moveStartHeight < maxHeight && shouldSnapToExpanded()) {
+      isMoving = false;
+      lastMoveSnapped = true;
+      mediaLayout.prepareHeader();
+      animateCurrentHeight(maxHeight, false);
+      return false;
+    }
 
     return newHeight == maxHeight;
   }

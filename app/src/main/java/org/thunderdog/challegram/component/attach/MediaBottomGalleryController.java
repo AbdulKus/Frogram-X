@@ -102,9 +102,151 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
     return R.id.menu_more;
   }
 
+  private boolean defaultHdEnabled;
+  private @Nullable HdHeaderButton hdHeaderButton;
+
+  private static final class HdHeaderButton extends View implements me.vkryl.android.animator.FactorAnimator.Target {
+    private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Paint textPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.RectF pillRect = new android.graphics.RectF();
+    private final me.vkryl.android.animator.BoolAnimator activeAnimator = new me.vkryl.android.animator.BoolAnimator(0, this, AnimatorUtils.DECELERATE_INTERPOLATOR, 160l);
+    private int inactiveColor;
+    private int activeColor;
+    private int glassRippleColor;
+    private float darkBackdropFactor;
+
+    HdHeaderButton (Context context) {
+      super(context);
+      setId(R.id.menu_btn_hd);
+      setContentDescription("HD");
+      textPaint.setTypeface(org.thunderdog.challegram.tool.Fonts.getRobotoBold());
+      textPaint.setTextSize(Screen.dp(10.5f));
+      textPaint.setTextAlign(android.graphics.Paint.Align.CENTER);
+      org.thunderdog.challegram.tool.Views.setClickable(this);
+      inactiveColor = org.thunderdog.challegram.theme.Theme.getColor(ColorId.glassIcon);
+      activeColor = resolveActiveColor();
+      glassRippleColor = getGlassRippleColor();
+      setBackground(new org.thunderdog.challegram.widget.GlassRippleDrawable(glassRippleColor, true));
+    }
+
+    private static int getGlassRippleColor () {
+      return me.vkryl.core.ColorUtils.alphaColor(org.thunderdog.challegram.theme.Theme.isDark() ? .18f : .08f, org.thunderdog.challegram.theme.Theme.getColor(ColorId.glassActive));
+    }
+
+    private static int resolveActiveColor () {
+      if (org.thunderdog.challegram.theme.Theme.isDark()) {
+        int s = org.thunderdog.challegram.theme.Theme.getColor(ColorId.filling);
+        if (((s >> 16) & 255) == ((s >> 8) & 255) && ((s >> 8) & 255) == (s & 255)) {
+          return android.graphics.Color.WHITE;
+        }
+      }
+      return org.thunderdog.challegram.theme.Theme.getColor(ColorId.glassActive);
+    }
+
+    void setActive (boolean active, boolean animated) {
+      activeAnimator.setValue(active, animated);
+    }
+
+    void setAdaptiveColors (int baseIcon, int baseActive, float darkFactor) {
+      this.inactiveColor = baseIcon;
+      this.activeColor = baseActive;
+      this.darkBackdropFactor = darkFactor;
+      invalidate();
+    }
+
+    @Override
+    public void onFactorChanged (int id, float factor, float fraction, me.vkryl.android.animator.FactorAnimator callee) {
+      invalidate();
+    }
+
+    @Override
+    public void onFactorChangeFinished (int id, float finalFactor, me.vkryl.android.animator.FactorAnimator callee) {
+      invalidate();
+    }
+
+    @Override
+    protected void onDraw (@NonNull android.graphics.Canvas c) {
+      if (getBackground() instanceof org.thunderdog.challegram.widget.GlassRippleDrawable) {
+        int rippleColor = getGlassRippleColor();
+        if (glassRippleColor != rippleColor) {
+          glassRippleColor = rippleColor;
+          ((android.graphics.drawable.RippleDrawable) getBackground()).setColor(android.content.res.ColorStateList.valueOf(rippleColor));
+        }
+      }
+      float f = activeAnimator.getFloatValue();
+      int offColor = inactiveColor != 0 ? inactiveColor : org.thunderdog.challegram.theme.Theme.getColor(ColorId.glassIcon);
+      int onColor = activeColor != 0 ? activeColor : resolveActiveColor();
+      float cx = getWidth() * .5f;
+      float cy = getHeight() * .5f;
+      float pw = Screen.dp(27f);
+      float ph = Screen.dp(19f);
+      float r = Screen.dp(5.5f);
+      pillRect.set(cx - pw * .5f, cy - ph * .5f, cx + pw * .5f, cy + ph * .5f);
+
+      if (f > .005f) {
+        paint.setStyle(android.graphics.Paint.Style.FILL);
+        paint.setColor(me.vkryl.core.ColorUtils.alphaColor(f, onColor));
+        c.drawRoundRect(pillRect, r, r, paint);
+      }
+      paint.setStyle(android.graphics.Paint.Style.STROKE);
+      paint.setStrokeWidth(Screen.dp(1.5f));
+      paint.setColor(me.vkryl.core.ColorUtils.fromToArgb(offColor, onColor, f));
+      c.drawRoundRect(pillRect, r, r, paint);
+
+      int activeText = org.thunderdog.challegram.util.GlassPalette.luminance(onColor) > .5 ? 0xff141414 : android.graphics.Color.WHITE;
+      int textColor = me.vkryl.core.ColorUtils.fromToArgb(offColor, activeText, f);
+      textPaint.setColor(textColor);
+      android.graphics.Paint.FontMetrics fm = textPaint.getFontMetrics();
+      float baseline = cy - (fm.ascent + fm.descent) * .5f;
+      c.drawText("HD", cx, baseline, textPaint);
+    }
+  }
+
+  void applyHdHeaderAdaptive (int baseIcon, int baseActive, float darkFactor) {
+    if (hdHeaderButton != null) {
+      hdHeaderButton.setAdaptiveColors(baseIcon, baseActive, darkFactor);
+    }
+  }
+
+  @Override
+  public boolean isDefaultHdEnabled () {
+    return defaultHdEnabled;
+  }
+
+  private void toggleDefaultHd () {
+    defaultHdEnabled = !defaultHdEnabled;
+    if (hdHeaderButton != null) {
+      hdHeaderButton.setActive(defaultHdEnabled, true);
+    }
+    if (adapter != null) {
+      ArrayList<ImageFile> selected = adapter.getSelectedPhotosAndVideosAsList(false);
+      if (selected != null) {
+        for (ImageFile file : selected) {
+          if (file instanceof ImageGalleryFile && !((ImageGalleryFile) file).isVideo()) {
+            ((ImageGalleryFile) file).applyDefaultHighQuality(defaultHdEnabled);
+          }
+        }
+      }
+    }
+    UI.showToast(defaultHdEnabled ? "HD enabled by default" : "HD default disabled", android.widget.Toast.LENGTH_SHORT);
+  }
+
   @Override
   public void fillMenuItems (int id, HeaderView header, LinearLayout menu) {
     if (id == R.id.menu_more) {
+      if (hdHeaderButton == null && !inSingleMediaMode()) {
+        hdHeaderButton = new HdHeaderButton(context());
+        hdHeaderButton.setOnClickListener(v -> toggleDefaultHd());
+        hdHeaderButton.setActive(defaultHdEnabled, false);
+      }
+      if (hdHeaderButton != null && !inSingleMediaMode()) {
+        if (hdHeaderButton.getParent() instanceof ViewGroup) {
+          ((ViewGroup) hdHeaderButton.getParent()).removeView(hdHeaderButton);
+        }
+        hdHeaderButton.setActive(defaultHdEnabled, false);
+        hdHeaderButton.setLayoutParams(new LinearLayout.LayoutParams(Screen.dp(44f), ViewGroup.LayoutParams.MATCH_PARENT));
+        menu.addView(hdHeaderButton, Lang.rtl() ? 0 : -1);
+      }
       header.addMoreButton(menu, this);
     } else if (id == R.id.menu_clear) {
       header.addClearButton(menu, this);
@@ -176,10 +318,11 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
       headerCell = mediaLayout.getHeaderView().genToggleTitle(context(), this, this);
       FrameLayout.LayoutParams params = ((FrameLayout.LayoutParams) headerCell.getLayoutParams());
       params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+      int endMargin = Screen.dp(inSingleMediaMode() ? 49f : 93f);
       if (Lang.rtl()) {
-        params.leftMargin = Screen.dp(49f);
+        params.leftMargin = endMargin;
       } else {
-        params.rightMargin = Screen.dp(49f);
+        params.rightMargin = endMargin;
       }
       updateHeaderText();
     }
@@ -191,11 +334,12 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
     super.handleLanguageDirectionChange();
     if (Views.setGravity(headerCell, Gravity.TOP | (Lang.rtl() ? Gravity.RIGHT : Gravity.LEFT))) {
       FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) headerCell.getLayoutParams();
+      int endMargin = Screen.dp(inSingleMediaMode() ? 49f : 93f);
       if (Lang.rtl()) {
-        params.leftMargin = Screen.dp(49f);
+        params.leftMargin = endMargin;
         params.rightMargin = Screen.dp(68f);
       } else {
-        params.rightMargin = Screen.dp(49f);
+        params.rightMargin = endMargin;
         params.leftMargin = Screen.dp(68f);
       }
       Views.updateLayoutParams(headerCell);
@@ -518,21 +662,37 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
     mediaLayout.openCamera();
   }
 
+  private void applyDefaultHd (ImageFile image) {
+    if (image instanceof ImageGalleryFile && !((ImageGalleryFile) image).isVideo()) {
+      ((ImageGalleryFile) image).applyDefaultHighQuality(defaultHdEnabled);
+    }
+  }
+
+  private void applyDefaultHd (ArrayList<ImageFile> images) {
+    if (images == null) return;
+    for (ImageFile image : images) {
+      applyDefaultHd(image);
+    }
+  }
+
   @Override
   public void onPhotoOrVideoPicked (ImageFile image) {
+    applyDefaultHd(image);
     mediaLayout.sendImage(image, showingFoundImages);
   }
 
   @Override
   public void onPhotoOrVideoSelected (int selectedCount, ImageFile image, int selectionIndex) {
+    applyDefaultHd(image);
     hideSoftwareKeyboard();
     mediaLayout.setCounter(selectedCount);
   }
 
   @Override
   protected void onMultiSendPress (View view, @NonNull TdApi.MessageSendOptions options, boolean disableMarkdown) {
-    // TODO delete other
-    mediaLayout.sendPhotosOrVideos(view, adapter.getSelectedPhotosAndVideosAsList(true), showingFoundImages, options, disableMarkdown, false, false);
+    ArrayList<ImageFile> selected = adapter.getSelectedPhotosAndVideosAsList(true);
+    applyDefaultHd(selected);
+    mediaLayout.sendPhotosOrVideos(view, selected, showingFoundImages, options, disableMarkdown, false, false);
   }
 
   @Override
@@ -592,7 +752,7 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
 
   @Override
   public boolean sendSelectedItems (View view, ArrayList<ImageFile> images, TdApi.MessageSendOptions options, boolean disableMarkdown, boolean asFiles, boolean showCaptionAboveMedia, boolean hasSpoiler) {
-    // TODO delete other
+    applyDefaultHd(images);
     return mediaLayout.sendPhotosOrVideos(view, images, false, options, disableMarkdown, asFiles, true);
   }
 
@@ -629,6 +789,7 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
   @Override
   public boolean onPhotoOrVideoOpenRequested (ImageFile fromFile) {
     if (fromFile instanceof ImageGalleryFile && currentBucket != null) {
+      applyDefaultHd(fromFile);
       MediaStack stack = new MediaStack(context, tdlib);
       final List<ImageFile> files = currentBucket.getMedia();
       final long time = SystemClock.elapsedRealtime();
@@ -744,18 +905,23 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
     sectionsAdapter.setSelectedBucketId(currentBucket != null ? currentBucket.getId() : Long.MIN_VALUE);
 
     int pad = Screen.dp(floating ? org.thunderdog.challegram.widget.GlassMenuStyle.PADDING_DP : 8f);
-    int maxSectionsH = Math.max(Screen.dp(180f), recyclerView.getMeasuredHeight() - Screen.dp(16f));
-    int sectionsHeight = sectionsAdapter.measureHeight(maxSectionsH) + pad * 2;
+    int rootH = mediaLayout.getMeasuredHeight() > 0 ? mediaLayout.getMeasuredHeight() : Screen.currentHeight();
+    int bottomInset = context.getRootView().getSystemInsetsWithoutIme().bottom;
+    int topMargin = floating ?
+      HeaderView.getSize(false) + HeaderView.getTopOffset() + Screen.dp(org.thunderdog.challegram.widget.GlassStyle.HEADER_OVERFLOW_DP + org.thunderdog.challegram.widget.GlassMenuStyle.GAP_DP) :
+      HeaderView.getTopOffset();
+    int availableH = Math.max(Screen.dp(180f), rootH - topMargin - bottomInset - Screen.dp(floating ? org.thunderdog.challegram.widget.GlassMenuStyle.GAP_DP : 16f));
+    int maxListH = Math.max(Screen.dp(120f), availableH - pad * 2);
+    int sectionsHeight = sectionsAdapter.measureHeight(maxListH) + pad * 2;
     int menuWidth = floating ? Math.min(Screen.dp(264f), Screen.currentWidth() - Screen.dp(16f)) : Screen.dp(218f);
     FrameLayoutFix.LayoutParams params = FrameLayoutFix.newParams(menuWidth, sectionsHeight, Gravity.TOP | (Lang.rtl() ? Gravity.RIGHT : Gravity.LEFT));
     if (floating) {
       int side = Screen.dp(org.thunderdog.challegram.widget.GlassStyle.SIDE_DP);
       if (Lang.rtl()) params.rightMargin = side; else params.leftMargin = side;
-      params.topMargin = HeaderView.getSize(false) + HeaderView.getTopOffset() + Screen.dp(org.thunderdog.challegram.widget.GlassStyle.HEADER_OVERFLOW_DP + org.thunderdog.challegram.widget.GlassMenuStyle.GAP_DP);
     } else {
       params.leftMargin = Screen.dp(50f);
-      params.topMargin = HeaderView.getTopOffset();
     }
+    params.topMargin = topMargin;
 
     if (sectionsView == null) {
       sectionHelperView = new View(context()) {
@@ -806,6 +972,9 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
     } else {
       sectionsView.setLayoutParams(params);
       sectionsAdapter.notifyDataSetChanged();
+      if (sectionsView.getLayoutManager() instanceof LinearLayoutManager) {
+        ((LinearLayoutManager) sectionsView.getLayoutManager()).scrollToPositionWithOffset(0, 0);
+      }
       if (sectionsGlass != null) {
         sectionsGlass.invalidateBackdrop();
       }

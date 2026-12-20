@@ -56,6 +56,8 @@ public class ImageGalleryFile extends ImageFile implements Comparable<ImageGalle
   private int videoFrameRate;
 
   private boolean isFavorite;
+  private boolean highQuality;
+  private boolean highQualityExplicit;
 
   public ImageGalleryFile (long imageId, String path, long dateTaken, int width, int height, long bucketId, boolean needThumb) {
     super(null, TD.newFile(CURRENT_ID--, Integer.toString(CURRENT_ID), path, 1));
@@ -90,6 +92,8 @@ public class ImageGalleryFile extends ImageFile implements Comparable<ImageGalle
     this.mimeType = source.mimeType;
     // this.caption = source.caption;
     this.isFavorite = source.isFavorite;
+    this.highQuality = source.highQuality;
+    this.highQualityExplicit = source.highQualityExplicit;
     setSize(source.getSize());
   }
 
@@ -99,6 +103,21 @@ public class ImageGalleryFile extends ImageFile implements Comparable<ImageGalle
 
   public boolean isFavorite () {
     return isFavorite;
+  }
+
+  public boolean isHighQuality () {
+    return highQuality;
+  }
+
+  public void setHighQuality (boolean highQuality) {
+    this.highQuality = highQuality;
+    this.highQualityExplicit = true;
+  }
+
+  public void applyDefaultHighQuality (boolean defaultHighQuality) {
+    if (!highQualityExplicit) {
+      this.highQuality = defaultHighQuality;
+    }
   }
 
   @Override
@@ -357,7 +376,8 @@ public class ImageGalleryFile extends ImageFile implements Comparable<ImageGalle
       }
     }
 
-    float scale = Math.min((float) PhotoGenerationInfo.SIZE_LIMIT / outWidth, (float) PhotoGenerationInfo.SIZE_LIMIT / outHeight);
+    int maxSize = highQuality ? PhotoGenerationInfo.SIZE_LIMIT_HD : PhotoGenerationInfo.SIZE_LIMIT;
+    float scale = Math.min((float) maxSize / outWidth, (float) maxSize / outHeight);
     if (scale < 1.0f) {
       outWidth *= scale;
       outHeight *= scale;

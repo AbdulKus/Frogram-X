@@ -236,12 +236,19 @@ public class MediaContentView extends FrameLayoutFix implements GestureDetector.
             scrolling = true;
             scrollStartY = e.getY();
           }
+        } else if (base.didLastMoveSnap()) {
+          intercepting = false;
+          isAnimating = true;
+          ((BaseActivity) getContext()).setOrientationLockFlagEnabled(BaseActivity.ORIENTATION_FLAG_TOUCHING_MEDIA_LAYOUT, false);
+          return true;
         }
         break;
       }
 
+      case MotionEvent.ACTION_CANCEL:
       case MotionEvent.ACTION_UP: {
         intercepting = false;
+        isAnimating = false;
         base.dispatchRecyclerTouchEvent(e);
         base.onRecyclerMovementFinished();
         ((BaseActivity) getContext()).setOrientationLockFlagEnabled(BaseActivity.ORIENTATION_FLAG_TOUCHING_MEDIA_LAYOUT, false);

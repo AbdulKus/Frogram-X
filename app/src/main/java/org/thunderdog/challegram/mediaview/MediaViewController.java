@@ -1546,6 +1546,7 @@ public class MediaViewController extends ViewController<MediaViewController.Args
     switch (mode) {
       case MODE_GALLERY: {
         checkView.setChecked(selectDelegate != null && selectDelegate.isMediaItemSelected(index, currentItem));
+        updateHdButton(true);
         updateIconStates(true);
         updateVideoState(true);
         updateCaption(true);
@@ -3176,8 +3177,97 @@ public class MediaViewController extends ViewController<MediaViewController.Args
   private SecretTimerView secretView;
 
   private CheckView checkView;
+  private @Nullable HdToggleView hdButton;
   private CounterView counterView;
   private View overlayView;
+
+  private static final class HdToggleView extends View implements FactorAnimator.Target {
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final BoolAnimator activeAnimator = new BoolAnimator(0, this, AnimatorUtils.DECELERATE_INTERPOLATOR, 160l);
+
+    HdToggleView (Context context) {
+      super(context);
+      setId(R.id.btn_hd);
+      setContentDescription("HD");
+      textPaint.setTypeface(Fonts.getRobotoBold());
+      textPaint.setTextSize(Screen.dp(11.5f));
+      textPaint.setTextAlign(Paint.Align.CENTER);
+      Views.setClickable(this);
+    }
+
+    void setActive (boolean active, boolean animated) {
+      activeAnimator.setValue(active, animated);
+    }
+
+    @Override
+    public void onFactorChanged (int id, float factor, float fraction, FactorAnimator callee) {
+      invalidate();
+    }
+
+    @Override
+    public void onFactorChangeFinished (int id, float finalFactor, FactorAnimator callee) {
+      invalidate();
+    }
+
+    @Override
+    protected void onDraw (@NonNull Canvas c) {
+      float f = activeAnimator.getFloatValue();
+      float cx = getPaddingLeft() + Screen.dp(21f);
+      float cy = getPaddingTop() + Screen.dp(21f);
+      float radius = Screen.dp(20f);
+
+      paint.setStyle(Paint.Style.FILL);
+      paint.setColor(ColorUtils.fromToArgb(0x66000000, 0xffffffff, f));
+      c.drawCircle(cx, cy, radius, paint);
+
+      paint.setStyle(Paint.Style.STROKE);
+      paint.setStrokeWidth(Screen.dp(1.5f));
+      paint.setColor(ColorUtils.fromToArgb(0xe6ffffff, 0xffffffff, f));
+      c.drawCircle(cx, cy, radius - Screen.dp(.75f), paint);
+
+      textPaint.setColor(ColorUtils.fromToArgb(0xffffffff, 0xff141414, f));
+      Paint.FontMetrics fm = textPaint.getFontMetrics();
+      c.drawText("HD", cx, cy - (fm.ascent + fm.descent) * .5f, textPaint);
+    }
+  }
+
+  private static android.graphics.drawable.GradientDrawable roundedTopBackground (int color) {
+    float r = Screen.dp(20f);
+    android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+    d.setColor(color);
+    d.setCornerRadii(new float[] {r, r, r, r, 0f, 0f, 0f, 0f});
+    return d;
+  }
+
+  private void updateHdButton (boolean animated) {
+    if (hdButton == null) return;
+    MediaItem item = stack != null ? stack.getCurrent() : null;
+    boolean show = mode == MODE_GALLERY && item != null && !item.isVideo() && item.getSourceGalleryFile() != null && !inProfilePhotoEditMode();
+    if (show) {
+      ImageGalleryFile file = item.getSourceGalleryFile();
+      if (selectDelegate != null) {
+        file.applyDefaultHighQuality(selectDelegate.isDefaultHdEnabled());
+      }
+      hdButton.setVisibility(View.VISIBLE);
+      hdButton.setActive(file.isHighQuality(), animated);
+    } else {
+      hdButton.setVisibility(View.GONE);
+    }
+  }
+
+  private void toggleCurrentHd () {
+    MediaItem item = stack != null ? stack.getCurrent() : null;
+    if (item == null || item.isVideo() || item.getSourceGalleryFile() == null) {
+      return;
+    }
+    ImageGalleryFile file = item.getSourceGalleryFile();
+    boolean next = !file.isHighQuality();
+    file.setHighQuality(next);
+    if (hdButton != null) {
+      hdButton.setActive(next, true);
+    }
+  }
 
   private LinearLayout receiverView;
 
@@ -5438,6 +5528,9 @@ public class MediaViewController extends ViewController<MediaViewController.Args
       }
 
       Views.setTopMargin(checkView, Screen.dp(20f) - Screen.dp(9f) + topOffset / 2);
+      if (hdButton != null) {
+        Views.setTopMargin(hdButton, Screen.dp(20f) - Screen.dp(9f) + topOffset / 2 + Screen.dp(50f));
+      }
       Views.setTopMargin(counterView, Screen.dp(26f) + topOffset / 2);
     }
   }
@@ -5604,6 +5697,10 @@ public class MediaViewController extends ViewController<MediaViewController.Args
   private void setCheckAlpha (float alpha) {
     checkView.setAlpha(alpha);
     checkView.setEnabled(alpha == 1f);
+    if (hdButton != null) {
+      hdButton.setAlpha(alpha);
+      hdButton.setEnabled(alpha == 1f && hdButton.getVisibility() == View.VISIBLE);
+    }
     if (receiverView != null) {
       receiverView.setAlpha(alpha);
     }
@@ -6038,7 +6135,7 @@ public class MediaViewController extends ViewController<MediaViewController.Args
           });
           filtersView.setLayoutManager(manager);
           filtersView.setAdapter(filtersAdapter);
-          filtersView.setBackgroundColor(Theme.getColor(ColorId.transparentEditor));
+          filtersView.setBackground(roundedTopBackground(Theme.getColor(ColorId.transparentEditor)));
           filtersView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, getSectionHeight(SECTION_FILTERS), Gravity.BOTTOM));
           filtersView.setTranslationY(getSectionHeight(SECTION_FILTERS));
           filtersView.setAlpha(0f);
@@ -6058,7 +6155,7 @@ public class MediaViewController extends ViewController<MediaViewController.Args
           int infoHeight = Screen.dp(18f);
 
           qualityControlWrap = new FrameLayoutFix(context());
-          qualityControlWrap.setBackgroundColor(Theme.getColor(ColorId.transparentEditor));
+          qualityControlWrap.setBackground(roundedTopBackground(Theme.getColor(ColorId.transparentEditor)));
           qualityControlWrap.setAlpha(0f);
           qualityControlWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, totalHeight, Gravity.BOTTOM));
 
@@ -6125,7 +6222,7 @@ public class MediaViewController extends ViewController<MediaViewController.Args
 
           cropControlsWrap = new FrameLayoutFix(context());
           cropControlsWrap.setPadding(0, Screen.dp(CROP_PADDING_TOP), 0, 0);
-          cropControlsWrap.setBackgroundColor(Theme.getColor(ColorId.transparentEditor));
+          cropControlsWrap.setBackground(roundedTopBackground(Theme.getColor(ColorId.transparentEditor)));
           cropControlsWrap.setLayoutParams(params);
           cropControlsWrap.setAlpha(0f);
 
@@ -7929,6 +8026,8 @@ public class MediaViewController extends ViewController<MediaViewController.Args
       stack.getCurrent().performClick(v);
     } else if (viewId == R.id.btn_check) {
       toggleCheck();
+    } else if (viewId == R.id.btn_hd) {
+      toggleCurrentHd();
     } else if (viewId == R.id.btn_counter) {
       if (selectDelegate != null && (!selectDelegate.isMediaItemSelected(stack.getCurrentIndex(), stack.getCurrent()) || selectDelegate.getSelectedMediaCount() > 1)) {
         setShowOtherMedias(true);
@@ -8917,7 +9016,11 @@ public class MediaViewController extends ViewController<MediaViewController.Args
 
     mediaView.setOffsets(0, 0, 0, 0, 0); // Screen.dp(56f)
     editWrap = new FrameLayoutFix(context);
-    editWrap.setBackgroundColor(Theme.getColor(ColorId.transparentEditor));
+    if (inProfilePhotoEditMode) {
+      editWrap.setBackground(roundedTopBackground(Theme.getColor(ColorId.transparentEditor)));
+    } else {
+      editWrap.setBackgroundColor(Theme.getColor(ColorId.transparentEditor));
+    }
     editWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(56f), Gravity.BOTTOM));
     Views.setBottomMargin(editWrap, controlsMargin);
 
@@ -9217,7 +9320,7 @@ public class MediaViewController extends ViewController<MediaViewController.Args
       }
     };
     captionWrapView.setOrientation(LinearLayout.VERTICAL);
-    captionWrapView.setBackgroundColor(Theme.getColor(ColorId.transparentEditor));
+    captionWrapView.setBackground(roundedTopBackground(Theme.getColor(ColorId.transparentEditor)));
     captionWrapView.addView(captionView);
     captionWrapView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
     this.captionWrapView = captionWrapView;
@@ -9355,6 +9458,20 @@ public class MediaViewController extends ViewController<MediaViewController.Args
       contentView.addView(counterView);
       attachedViews.add(checkView);
       attachedViews.add(counterView);
+    }
+
+    if (!inProfilePhotoEditMode && !hideCheckViews) {
+      int hdSize = Screen.dp(42f) + innerPadding * 2;
+      FrameLayoutFix.LayoutParams hdParams = FrameLayoutFix.newParams(hdSize, hdSize, Gravity.TOP | Gravity.RIGHT);
+      hdParams.rightMargin = Screen.dp(20f) - innerPadding;
+      hdParams.topMargin = Screen.dp(20f) - innerPadding + topOffset / 2 + Screen.dp(50f);
+      hdButton = new HdToggleView(context);
+      hdButton.setPadding(innerPadding, innerPadding, 0, 0);
+      hdButton.setLayoutParams(hdParams);
+      hdButton.setOnClickListener(this);
+      contentView.addView(hdButton);
+      attachedViews.add(hdButton);
+      updateHdButton(false);
     }
 
     receiverView = buildReceiverRowView(chat);

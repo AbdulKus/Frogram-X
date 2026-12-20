@@ -69,6 +69,7 @@
   <item type="id" name="menu_btn_retry" />
   <item type="id" name="menu_btn_view" />
   <item type="id" name="menu_btn_more" />
+  <item type="id" name="menu_btn_hd" />
   <item type="id" name="menu_btn_lock" />
   <item type="id" name="menu_btn_search" />
   <item type="id" name="menu_btn_clear" />
@@ -523,6 +524,7 @@
   <item type="id" name="btn_proportion_3_2" />
   <item type="id" name="btn_proportion_16_9" />
   <item type="id" name="btn_check" />
+  <item type="id" name="btn_hd" />
   <item type="id" name="btn_counter" />
   <item type="id" name="btn_removePhoto" />
   <item type="id" name="btn_settings" />
