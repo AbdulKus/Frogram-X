@@ -672,8 +672,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
     factor = MathUtils.clamp(factor);
     if (this.attachMorphFactor == factor) return;
     this.attachMorphFactor = factor;
-    float contentAlpha = 1f - MathUtils.clamp(factor * 2.4f);
-    float glassAlpha = factor <= 0f ? 1f : 1f - MathUtils.clamp(factor * 4f);
+    float contentAlpha = MathUtils.clamp((.42f - factor) / .18f);
+    float glassAlpha = MathUtils.clamp((.42f - factor) / .08f);
     if (bottomWrap != null) bottomWrap.setAlpha(contentAlpha);
     if (replyBarView != null) replyBarView.setAlpha(contentAlpha);
     if (sendAsFileButton != null) sendAsFileButton.setAlpha(contentAlpha);

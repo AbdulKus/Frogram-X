@@ -265,7 +265,7 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
 
   @Override
   protected int getFloatingCardBaseBottomPadding () {
-    return 0;
+    return Screen.dp(6f);
   }
 
   @Override
@@ -279,13 +279,18 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
   }
 
   @Override
+  protected float getFloatingCardContentClipInset (float expand) {
+    return useFloatingCardChrome() ? Screen.dp(6f) * (1f - Math.max(0f, Math.min(1f, expand))) : 0f;
+  }
+
+  @Override
   protected void onExpandFactorChanged (float expand) {
     if (recyclerView == null) return;
     int width = recyclerView.getWidth();
     if (width <= 0) width = Screen.currentWidth();
     if (width <= Screen.dp(48f)) return;
     float fullGridWidth = width - Screen.dp(16f);
-    float cardGridWidth = width - Screen.dp(40f);
+    float cardGridWidth = width - Screen.dp(28f);
     float minScale = Math.max(.85f, Math.min(1f, cardGridWidth / fullGridWidth));
     float scale = minScale + (1f - minScale) * Math.max(0f, Math.min(1f, expand));
     recyclerView.setPivotX(width * .5f);
@@ -387,16 +392,15 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
 
     int spanCount = calculateSpanCount(Screen.currentWidth(), Screen.currentHeight());
     boolean floating = useFloatingCardChrome();
-    int gridSpacing = Screen.dp(floating ? 6f : 4f);
-    float tileRadius = floating ? Screen.dp(14f) : 0f;
+    int gridSpacing = Screen.dp(floating ? 2f : 4f);
+    float tileRadius = 0f;
     if (floating) {
-      int edgeExtraH = Screen.dp(2f); // + 6dp grid decoration = 8dp full-screen edge margins
-      int edgeExtraTop = Screen.dp(6f); // + 6dp grid decoration = 12dp card top margin
-      recyclerView.setPadding(edgeExtraH, edgeExtraTop, edgeExtraH, recyclerView.getPaddingBottom());
+      int sidePad = Screen.dp(org.thunderdog.challegram.widget.GlassStyle.SIDE_DP);
+      recyclerView.setPadding(sidePad, getFloatingCardBaseTopPadding(), sidePad, recyclerView.getPaddingBottom());
       onExpandFactorChanged(getExpandFactor());
     }
 
-    decoration = new GridSpacingItemDecoration(spanCount, gridSpacing, true, true, true);
+    decoration = new GridSpacingItemDecoration(spanCount, gridSpacing, !floating, true, true);
     GridLayoutManager manager = new RtlGridLayoutManager(context(), spanCount);
 
     int options = inSingleMediaMode() ? MediaGalleryAdapter.OPTION_NEVER_SELECTABLE :

@@ -475,6 +475,7 @@ public class MediaViewController extends ViewController<MediaViewController.Args
       case SECTION_CAPTION: {
         setBottomAlpha(alpha);
         setCheckAlpha(alpha * getAllowedCheckAlpha());
+        setHdAlpha(alpha * getAllowedHdAlpha());
         setCounterAlpha(alpha * getAllowedCounterAlpha());
         break;
       }
@@ -518,6 +519,7 @@ public class MediaViewController extends ViewController<MediaViewController.Args
 
   private void updateMainItemsAlpha () {
     setCheckAlpha(getAllowedCheckAlpha());
+    setHdAlpha(getAllowedHdAlpha());
     setCounterAlpha(getAllowedCounterAlpha());
   }
 
@@ -858,6 +860,10 @@ public class MediaViewController extends ViewController<MediaViewController.Args
 
   private float getAllowedCheckAlpha () {
     return (1f - otherFactor) * (1f - mainSectionDisappearFactor) * (1f - inCaptionFactor) * (1f - getCameraFactor()) * (selectDelegate != null ? 1f : 0f);
+  }
+
+  private float getAllowedHdAlpha () {
+    return (1f - otherFactor) * (1f - mainSectionDisappearFactor) * (1f - inCaptionFactor);
   }
 
   private float getCameraFactor () {
@@ -5775,6 +5781,7 @@ public class MediaViewController extends ViewController<MediaViewController.Args
       overlayView.setAlpha(alpha);
       othersView.setAlpha(alpha);
       setCheckAlpha(1f - alpha);
+      setHdAlpha(1f - alpha);
       setCounterAlpha((1f - alpha) * Math.max(0f, Math.min(1f, counterFactor)));
     }
   }
@@ -5787,12 +5794,15 @@ public class MediaViewController extends ViewController<MediaViewController.Args
   private void setCheckAlpha (float alpha) {
     checkView.setAlpha(alpha);
     checkView.setEnabled(alpha == 1f);
+    if (receiverView != null) {
+      receiverView.setAlpha(alpha);
+    }
+  }
+
+  private void setHdAlpha (float alpha) {
     if (hdButton != null) {
       hdButton.setAlpha(alpha);
       hdButton.setEnabled(alpha == 1f && hdButton.getVisibility() == View.VISIBLE);
-    }
-    if (receiverView != null) {
-      receiverView.setAlpha(alpha);
     }
   }
 
@@ -9543,7 +9553,8 @@ public class MediaViewController extends ViewController<MediaViewController.Args
     counterView.initCounter(Math.max(count, 1), false);
     forceCounterFactor(count == 0 ? 0f : 1f);
 
-    if (!inProfilePhotoEditMode && !hideCheckViews && !inSingleMediaMode()) {
+    boolean checkShown = !inProfilePhotoEditMode && !hideCheckViews && !inSingleMediaMode() && !isFromCamera;
+    if (checkShown) {
       contentView.addView(checkView);
       contentView.addView(counterView);
       attachedViews.add(checkView);
@@ -9554,7 +9565,7 @@ public class MediaViewController extends ViewController<MediaViewController.Args
       int hdSize = Screen.dp(42f) + innerPadding * 2;
       FrameLayoutFix.LayoutParams hdParams = FrameLayoutFix.newParams(hdSize, hdSize, Gravity.TOP | Gravity.RIGHT);
       hdParams.rightMargin = Screen.dp(20f) - innerPadding;
-      hdParams.topMargin = Screen.dp(20f) - innerPadding + topOffset / 2 + Screen.dp(50f);
+      hdParams.topMargin = Screen.dp(20f) - innerPadding + topOffset / 2 + (checkShown ? Screen.dp(50f) : 0);
       hdButton = new HdToggleView(context);
       hdButton.setPadding(innerPadding, innerPadding, 0, 0);
       hdButton.setLayoutParams(hdParams);

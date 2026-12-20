@@ -607,13 +607,19 @@ public class MediaBottomBar extends FrameLayoutFix implements GestureDetector.On
       float radius = Math.min(Screen.dp(FLOATING_RADIUS_DP), currentH * .5f);
       surfaceRect.set(side, top, width - side, bottom);
 
+      float surfaceAlpha = morphFactor >= .38f ? 1f : MathUtils.clamp(morphFactor / .38f);
+      if (surfaceAlpha <= .005f) {
+        return top;
+      }
+      int surfaceAlphaInt = Math.round(255f * surfaceAlpha);
+
       if (capsuleGlass != null) {
         int leftI = Math.round(surfaceRect.left);
         int topI = Math.round(surfaceRect.top);
         int rightI = Math.round(surfaceRect.right);
         capsuleGlass.setRadius(radius);
         capsuleGlass.setBounds(leftI, topI, rightI, bottom);
-        capsuleGlass.setAlpha(255);
+        capsuleGlass.setAlpha(surfaceAlphaInt);
         capsuleGlass.draw(canvas);
       } else {
         int base = ChatGlassDrawable.surfaceColor(ColorId.filling);
@@ -628,6 +634,7 @@ public class MediaBottomBar extends FrameLayoutFix implements GestureDetector.On
         }
         surface.setCornerRadius(radius);
         surface.setBounds(Math.round(surfaceRect.left), Math.round(surfaceRect.top), Math.round(surfaceRect.right), bottom);
+        surface.setAlpha(surfaceAlphaInt);
         surface.draw(canvas);
       }
       return top;
@@ -722,7 +729,7 @@ public class MediaBottomBar extends FrameLayoutFix implements GestureDetector.On
       if (floatingStyle) {
         float capsuleTop = drawFloatingSurface(c, barWidth, totalHeight);
         float capsuleBottom = totalHeight - getPaddingBottom();
-        float itemsAlpha = MathUtils.clamp((morphFactor - .24f) / .68f) * (1f - overlayFactor);
+        float itemsAlpha = MathUtils.clamp((morphFactor - .26f) / .56f) * (1f - overlayFactor);
         if (itemsAlpha <= .005f) return;
 
         float itemCenterBaseY = capsuleBottom - barHeight * .5f;

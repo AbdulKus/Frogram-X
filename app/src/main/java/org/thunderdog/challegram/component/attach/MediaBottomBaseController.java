@@ -360,6 +360,10 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
     return 0;
   }
 
+  protected float getFloatingCardContentClipInset (float expand) {
+    return 0f;
+  }
+
   int getFloatingHeaderBottomInset () {
     return HeaderView.getTopOffset() + HeaderView.getSize(false) + Screen.dp(org.thunderdog.challegram.widget.GlassStyle.HEADER_OVERFLOW_DP);
   }

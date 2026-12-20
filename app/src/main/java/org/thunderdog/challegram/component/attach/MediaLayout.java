@@ -1138,6 +1138,12 @@ public class MediaLayout extends FrameLayoutFix implements
     }
 
     ValueAnimator animator = AnimatorUtils.simpleValueAnimator();
+    if (floatingStyle && target != null) {
+      Rect latest = new Rect();
+      if (target.captureComposerGlassRect(latest)) {
+        setComposerMorphRect(latest);
+      }
+    }
     final float fromFactor = bottomBarFactor;
     final float factorDiff = -bottomBarFactor;
 
@@ -1147,7 +1153,10 @@ public class MediaLayout extends FrameLayoutFix implements
     final float fromHeadFactor = headerFactor;
     final float headFactorDiff = -headerFactor;
     final float fromMorph = revealMorphFactor;
-    animator.setDuration(floatingStyle ? (fromHeadFactor > 0f ? 290L : 250L) : REVEAL_DURATION);
+    final int viewH = getMeasuredHeight();
+    final float cardTop = floatingStyle ? getCurrentController().getFloatingCardTop(viewH) : 0f;
+    final float flyDistance = Math.max(Screen.dp(260f), viewH - cardTop + Screen.dp(28f));
+    animator.setDuration(floatingStyle ? (fromHeadFactor > 0f ? 320L : 290L) : REVEAL_DURATION);
     animator.addUpdateListener(animation -> {
       float factor = AnimatorUtils.getFraction(animation);
       if (floatingStyle) {
@@ -1162,10 +1171,8 @@ public class MediaLayout extends FrameLayoutFix implements
           bottomBar.setTranslationY(slideY + bottomBar.getMorphTranslationY(revealMorphFactor));
         }
         View v = getCurrentController().getValue();
-        float flyDistance = fromHeadFactor > 0f ? Math.max(Screen.dp(120f), getMeasuredHeight() * 0.28f) : Screen.dp(40f);
-        float alphaWindow = fromHeadFactor > 0f ? .78f : .72f;
         v.setTranslationY(flyDistance * factor);
-        v.setAlpha(MathUtils.clamp(inv / alphaWindow));
+        v.setAlpha(MathUtils.clamp(inv / .48f));
         if (fromHeadFactor > 0f) {
           setHeaderFactor(fromHeadFactor * MathUtils.clamp(1f - factor * 1.15f));
         }

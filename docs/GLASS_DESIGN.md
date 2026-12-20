@@ -332,22 +332,28 @@ This is the reference for new and existing floating UI. Shared implementation:
   and GPS button, and aligns its map cleanly with the rounded card top during
   expansion.
   Floating Gallery keeps an `HD` default toggle left of `⋮` (omitting the Bing
-  search action), uses symmetric `12dp` outer edge insets, `6dp` tile gaps and
-  concentric `14dp` rounded media corners matching the video duration pill and
-  selection ring, smoothly scaling to `8dp` full-screen edge margins on expand,
+  search action), uses symmetric `6dp` outer edge insets inside the `26dp`
+  floating card with a concentric `20dp` outer viewport clip (so only outer
+  corner media are rounded), thin `2dp` inter-tile gaps and straight `0dp` inner
+  corners, capsule video duration pills clear of the outer corner curve, and
+  smoothly scales to `8dp` full-screen edge margins on expand,
   and uses a viewport-capped floating `GlassMenuStyle` bucket picker (`26dp`
   rounded glass card, `16dp` row pills, `36dp` rounded album thumbnails, count
   subtitles and active checkmark, clearing the system navigation bar). Fullscreen
   media preview rounds only the top corners of the bottom editing block (no
   contour or border) and places a round `HD` toggle (`2560px`) directly beneath
-  the selection circle for photos, and fullscreen message photo viewing shows a
+  the selection circle for photos (or directly in the selection circle's top-right
+  slot in camera/single-media editing where the selection circle is hidden), and
+  fullscreen message photo viewing shows a
   compact rounded `HD` badge right of the header counter for high-resolution photos.
   Inline bots resize smoothly to fit small bot counts. Attach panels drag freely up
   until roughly one-third of the screen remains above the card before magnetically
   snapping to fullscreen, and releasing after any upward drag expands smoothly to
-  fullscreen. Dismissing from either collapsed or expanded states morphs the bottom
-  bar smoothly back into the composer capsule while the upper card and floating
-  header glide downward and fade out. Attach panels keep row 0
+  fullscreen. Dismissing from either collapsed or expanded states re-syncs the
+  composer capsule geometry, morphs the bottom bar back into the composer with
+  exact reverse timing and single-layer glass handoff (overlapping tab/composer
+  cross-fade), and slides the upper card completely down past the bottom edge of
+  the screen behind the bar. Attach panels keep row 0
   anchored below the floating header bar so a single downward swipe collapses,
   and use theme-accented `fileAttach` circles on light themes. Empty, error and
   permission states size the floating card compactly to their centered message

@@ -44,6 +44,8 @@ public class MediaContentView extends FrameLayoutFix implements GestureDetector.
   private MediaBottomBaseController<?> base;
   private final Path cardPath = new Path();
   private final RectF cardRect = new RectF();
+  private final Path contentClipPath = new Path();
+  private final RectF contentClipRect = new RectF();
   private final Paint cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
   private final float touchSlop;
@@ -88,7 +90,19 @@ public class MediaContentView extends FrameLayoutFix implements GestureDetector.
     cardPaint.setStyle(Paint.Style.FILL);
     cardPaint.setColor(bg);
     canvas.drawRect(cardRect, cardPaint);
-    super.dispatchDraw(canvas);
+    float contentInset = base.getFloatingCardContentClipInset(expand);
+    if (contentInset > .5f && cardRect.width() > contentInset * 2f && cardRect.height() > contentInset * 2f) {
+      contentClipRect.set(cardRect.left + contentInset, cardRect.top + contentInset, cardRect.right - contentInset, cardRect.bottom - contentInset);
+      float contentRadius = Math.max(0f, radius - contentInset);
+      contentClipPath.reset();
+      contentClipPath.addRoundRect(contentClipRect, contentRadius, contentRadius, Path.Direction.CW);
+      int contentSave = canvas.save();
+      canvas.clipPath(contentClipPath);
+      super.dispatchDraw(canvas);
+      canvas.restoreToCount(contentSave);
+    } else {
+      super.dispatchDraw(canvas);
+    }
     canvas.restoreToCount(save);
 
     float strokeAlpha = (1f - expand) * (Theme.isDark() ? .13f : .09f);

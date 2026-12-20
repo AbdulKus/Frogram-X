@@ -343,20 +343,20 @@ public class MediaGalleryImageView extends BaseView implements Destroyable, Fact
     receiver.draw(c);
     if (showFavorite) {
       Drawable drawable = getSparseDrawable(R.drawable.baseline_favorite_12, ColorId.white);
-      float inset = rounded ? Screen.dp(8f) : Screen.dp(6f);
+      float inset = Screen.dp(8f);
       Drawables.draw(c, drawable, receiver.getLeft() + inset, receiver.getBottom() - drawable.getMinimumHeight() - inset, PorterDuffPaint.get(ColorId.white, .95f));
     }
     if (duration != null && !duration.isEmpty()) {
-      float offsetX = rounded ? Screen.dp(8.5f) : Screen.dp(7f);
-      float offsetY = rounded ? Screen.dp(7f) : Screen.dp(5f);
+      float offsetX = Screen.dp(12f);
+      float offsetY = Screen.dp(10f);
       float textLeft = receiver.getLeft() + offsetX;
       float textTop = receiver.getTop() + offsetY;
       RectF rectF = Paints.getRectF();
-      float padH = rounded ? Screen.dp(5f) : Screen.dp(3f);
+      float padH = Screen.dp(5f);
       float rectTop = textTop - Screen.dp(2f);
       float rectBottom = textTop + Screen.dp(15f);
       rectF.set(textLeft - padH, rectTop, textLeft + durationWidth + padH, rectBottom);
-      float pillRadius = rounded ? (rectBottom - rectTop) * .5f : Screen.dp(4f);
+      float pillRadius = (rectBottom - rectTop) * .5f;
       c.drawRoundRect(rectF, pillRadius, pillRadius, Paints.fillingPaint(0x5c000000));
       c.drawText(duration, textLeft, textTop + Screen.dp(11f), Paints.whiteMediumPaint(12f, false, false));
     }
