@@ -101,6 +101,7 @@ public class RecordAudioVideoController implements
   private RecordScreenFlash screenFlash;
   private RecordControllerButton flashButton;
   private int flashRequest;
+  private boolean pendingFlashOn;
 
   private static final int MAX_ROUND_DURATION_MS = 59500;
 
@@ -704,9 +705,18 @@ public class RecordAudioVideoController implements
   @Override
   public void onCameraCompletelyReady (CameraController camera) {
     if (recordMode == RECORD_MODE_VIDEO) {
-      flashButton.setVisibility(camera.getLegacyManager().supportsRoundFlash() ? View.VISIBLE : View.INVISIBLE);
+      boolean supported = camera.getLegacyManager().supportsRoundFlash();
+      flashButton.setVisibility(supported ? View.VISIBLE : View.INVISIBLE);
+      if (!supported) {
+        pendingFlashOn = false;
+        flashButton.setActive(false, false);
+      }
       updateLockY();
       isCameraReady = true;
+      if (supported && pendingFlashOn) {
+        pendingFlashOn = false;
+        applyFlash(true);
+      }
       checkActualRecording(CLOSE_MODE_CANCEL);
     }
   }
@@ -936,13 +946,21 @@ public class RecordAudioVideoController implements
 
   @Override
   public void onCameraSwitched (boolean isForward, boolean toFrontFace) {
-    resetFlash();
+    resetFlash(false);
     switchCameraButton.spinAround(isForward, toFrontFace);
   }
 
   private void toggleFlash () {
-    if (recordMode != RECORD_MODE_VIDEO || ownedCamera == null || !isCameraReady) return;
-    boolean enabled = !flashButton.isActive();
+    if (recordMode != RECORD_MODE_VIDEO || ownedCamera == null) return;
+    if (!isCameraReady) {
+      pendingFlashOn = !pendingFlashOn;
+      flashButton.setActive(pendingFlashOn, true);
+      return;
+    }
+    applyFlash(!flashButton.isActive());
+  }
+
+  private void applyFlash (boolean enabled) {
     int request = ++flashRequest;
     flashButton.setActive(enabled, true);
     if (ownedCamera.getLegacyManager().roundCameraFacesFront()) {
@@ -955,9 +973,16 @@ public class RecordAudioVideoController implements
   }
 
   private void resetFlash () {
+    resetFlash(true);
+  }
+
+  private void resetFlash (boolean hideButton) {
     flashRequest++;
+    pendingFlashOn = false;
     screenFlash.reset();
-    flashButton.setVisibility(View.INVISIBLE);
+    if (hideButton) {
+      flashButton.setVisibility(View.INVISIBLE);
+    }
     flashButton.setActive(false, false);
     if (ownedCamera != null) ownedCamera.getLegacyManager().setRoundTorch(false, null);
     updateLockY();
@@ -1157,7 +1182,12 @@ public class RecordAudioVideoController implements
   }
 
   private void setRecordModeImpl (int mode) {
-    if (recordMode == RECORD_MODE_VIDEO && mode != RECORD_MODE_VIDEO) resetFlash();
+    if (recordMode == RECORD_MODE_VIDEO && mode != RECORD_MODE_VIDEO) {
+      resetFlash(true);
+    } else if (mode == RECORD_MODE_VIDEO && recordMode != RECORD_MODE_VIDEO) {
+      flashButton.setVisibility(View.VISIBLE);
+      updateLockY();
+    }
     this.recordMode = mode;
     syncRecordingUi();
     context.notifyBackPressAvailabilityChanged();
