@@ -981,7 +981,7 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
 
       mediaLayout.prepareHeader();
       if (toUp) {
-        if (canExpandHeight() && (!useFloatingCardChrome() || shouldSnapToExpanded())) {
+        if (canExpandHeight()) {
           animateCurrentHeight(getMaxHeight(), true);
         } else {
           animateCurrentHeight(startHeight, true);
@@ -1024,7 +1024,7 @@ public abstract class MediaBottomBaseController<T> extends ViewController<T> {
         barChangeFromHeight = currentHeight;
         barChangeHeightDiff = -currentHeight;
         mediaLayout.hideBottomBarAndDismiss();
-      } else if (shouldSnapToExpanded()) {
+      } else if (shouldSnapToExpanded() || (useFloatingCardChrome() && canExpandHeight() && isHeightIncreasing && currentHeight > startHeight + Screen.dp(8f))) {
         animateCurrentHeight(getMaxHeight(), true);
       } else {
         animateCurrentHeight(startHeight, false);

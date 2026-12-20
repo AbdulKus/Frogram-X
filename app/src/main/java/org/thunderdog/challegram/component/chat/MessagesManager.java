@@ -1304,7 +1304,7 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
           } else if (scrollPosition == 0) {
             scrollToPositionWithOffsetImpl(0, 0);
           } else {
-            manager.scrollToPosition(scrollPosition);
+            scrollToPositionWithOffsetImpl(scrollPosition, 0);
           }
         } else {
           scrollToMessage(scrollPosition, scrollMessage, highlightMode == HIGHLIGHT_MODE_NONE ? HIGHLIGHT_MODE_START : highlightMode, false, false);
@@ -3259,7 +3259,26 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
 
     final int targetMessageHeight = fullHeight;
     final boolean unread = highlightMode == HIGHLIGHT_MODE_UNREAD || highlightMode == HIGHLIGHT_MODE_UNREAD_NEXT;
-    scrollToViewportOffset(index, () -> ChatViewport.messageOffset(getTargetHeight(), targetMessageHeight, scrollMessage.findTopEdge(), unread), smooth, isPlayingRoundMessage);
+    scrollToViewportOffset(index, () -> {
+      int viewportHeight = getTargetHeight();
+      int offsetPixels = ChatViewport.messageOffset(viewportHeight, targetMessageHeight, scrollMessage.findTopEdge(), unread);
+      if (index > 0 && targetMessageHeight < viewportHeight) {
+        int newerHeight = 0;
+        for (int i = index - 1; i >= 0; i--) {
+          TGMessage newer = adapter.getMessage(i);
+          if (newer != null) {
+            newerHeight += newer.getHeight();
+            if (newerHeight + targetMessageHeight > viewportHeight) {
+              break;
+            }
+          }
+        }
+        if (newerHeight + targetMessageHeight <= viewportHeight && offsetPixels < newerHeight) {
+          offsetPixels = Math.min(viewportHeight - targetMessageHeight, newerHeight);
+        }
+      }
+      return offsetPixels;
+    }, smooth, isPlayingRoundMessage);
     if (unread || fullHeight + scrollMessage.findTopEdge() >= height) {
       wasScrollByUser = false;
     }

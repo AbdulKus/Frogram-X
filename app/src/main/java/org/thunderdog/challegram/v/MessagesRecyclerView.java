@@ -135,10 +135,16 @@ public class MessagesRecyclerView extends RecyclerView implements FactorAnimator
       MessagesLayoutManager messagesLayout = (MessagesLayoutManager) layout;
       View lastMessage = messagesLayout.findViewByPosition(0);
       if (!messagesLayout.hasPendingScroll()) {
-        if (lastMessage != null &&
-            Math.abs(messagesLayout.getDecoratedBottom(lastMessage) - (getHeight() - getPaddingBottom())) <= Screen.dp(2f)) {
-          anchorPosition = 0;
-        } else if (top != getPaddingTop() && bottom == getPaddingBottom() && !hasPendingAdapterUpdates()) {
+        if (lastMessage != null) {
+          int lastBottom = messagesLayout.getDecoratedBottom(lastMessage);
+          int oldBottomEdge = getHeight() - getPaddingBottom();
+          int newBottomEdge = getHeight() - bottom;
+          if (Math.abs(lastBottom - oldBottomEdge) <= Screen.dp(2f) ||
+              (bottom > getPaddingBottom() && lastBottom <= oldBottomEdge + Screen.dp(2f) && lastBottom > newBottomEdge)) {
+            anchorPosition = 0;
+          }
+        }
+        if (anchorPosition == RecyclerView.NO_POSITION && top != getPaddingTop() && bottom == getPaddingBottom() && !hasPendingAdapterUpdates()) {
           // Older messages must stay at the same screen position too. A reverse
           // layout otherwise adds the change in padded height to its end anchor.
           int position = messagesLayout.findFirstVisibleItemPosition();

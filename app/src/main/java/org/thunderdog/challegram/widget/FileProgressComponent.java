@@ -1069,7 +1069,7 @@ public class FileProgressComponent implements TdlibFilesManager.FileListener, Fa
         } else {
           setAlpha(0f, animated);
         }
-        if (animated) {
+        if (animated || oldState != state) {
           invalidateContent();
         }
         break;

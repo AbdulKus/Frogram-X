@@ -340,9 +340,14 @@ This is the reference for new and existing floating UI. Shared implementation:
   subtitles and active checkmark, clearing the system navigation bar). Fullscreen
   media preview rounds only the top corners of the bottom editing block (no
   contour or border) and places a round `HD` toggle (`2560px`) directly beneath
-  the selection circle for photos. Inline bots resize smoothly to fit small bot
-  counts. Attach panels drag freely up until roughly one-third of the screen
-  remains above the card before magnetically snapping to fullscreen, keep row 0
+  the selection circle for photos, and fullscreen message photo viewing shows a
+  compact rounded `HD` badge right of the header counter for high-resolution photos.
+  Inline bots resize smoothly to fit small bot counts. Attach panels drag freely up
+  until roughly one-third of the screen remains above the card before magnetically
+  snapping to fullscreen, and releasing after any upward drag expands smoothly to
+  fullscreen. Dismissing from either collapsed or expanded states morphs the bottom
+  bar smoothly back into the composer capsule while the upper card and floating
+  header glide downward and fade out. Attach panels keep row 0
   anchored below the floating header bar so a single downward swipe collapses,
   and use theme-accented `fileAttach` circles on light themes. Empty, error and
   permission states size the floating card compactly to their centered message

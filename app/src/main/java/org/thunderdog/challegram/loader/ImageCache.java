@@ -169,7 +169,16 @@ public class ImageCache {
 
   public void putBitmap (ImageFile file, Bitmap bitmap) {
     final String key = file.toString();
-    memcache.put(key, bitmap);
+    if (bitmap != null && !bitmap.isRecycled()) {
+      int byteCount = Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT ? bitmap.getAllocationByteCount() :
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.HONEYCOMB_MR1 ? bitmap.getByteCount() :
+        bitmap.getRowBytes() * bitmap.getHeight();
+      // Do not insert bitmaps larger than the cache itself; LruCache.put() would
+      // immediately evict and recycle them before the requesting ImageReceiver sees them.
+      if (byteCount <= memcache.maxSize()) {
+        memcache.put(key, bitmap);
+      }
+    }
     if (file.getRotation() != 0) {
       rotations.put(key, file.getRotation());
     }

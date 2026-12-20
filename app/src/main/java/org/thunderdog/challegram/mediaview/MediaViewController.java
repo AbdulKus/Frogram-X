@@ -2077,17 +2077,107 @@ public class MediaViewController extends ViewController<MediaViewController.Args
           headerCell.setTitle(Lang.getString(R.string.XofY, currentIndex, totalIndex));
         }
         headerCell.setSubtitle(genSubtitle());
+        updateHeaderHdBadge();
         break;
       }
       case MODE_PROFILE:
       case MODE_CHAT_PROFILE: {
         headerCell.setSubtitle(genSubtitle());
+        headerCell.setTitleIcon(null, false);
         break;
       }
     }
     if (!itemCountChanged) {
       checkNeedThumbs();
     }
+  }
+
+  private Drawable hdBadgeDrawable;
+
+  private void updateHeaderHdBadge () {
+    if (headerCell == null) return;
+    MediaItem current = stack != null ? stack.getCurrent() : null;
+    boolean showHd = (mode == MODE_MESSAGES || mode == MODE_SIMPLE) && current != null && current.isHdPhoto();
+    if (showHd) {
+      if (hdBadgeDrawable == null) {
+        hdBadgeDrawable = createHdBadgeDrawable();
+      }
+      headerCell.setTitleIcon(hdBadgeDrawable, false);
+    } else {
+      headerCell.setTitleIcon(null, false);
+    }
+  }
+
+  private static Drawable createHdBadgeDrawable () {
+    final String label = "HD";
+    final android.graphics.Paint textPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    textPaint.setTypeface(Fonts.getRobotoBold());
+    textPaint.setTextSize(Screen.dp(10f));
+    textPaint.setColor(0xffffffff);
+    textPaint.setTextAlign(android.graphics.Paint.Align.CENTER);
+    final android.graphics.Paint strokePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    strokePaint.setStyle(android.graphics.Paint.Style.STROKE);
+    strokePaint.setStrokeWidth(Math.max(1f, Screen.dp(1f)));
+    strokePaint.setColor(0xb8ffffff);
+    final android.graphics.Paint fillPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    fillPaint.setStyle(android.graphics.Paint.Style.FILL);
+    fillPaint.setColor(0x28ffffff);
+    final int w = Math.round(textPaint.measureText(label)) + Screen.dp(10f);
+    final int h = Screen.dp(16f);
+    final float r = Screen.dp(4.5f);
+    final android.graphics.RectF rect = new android.graphics.RectF();
+    return new Drawable() {
+      @Override
+      public void draw (@NonNull android.graphics.Canvas canvas) {
+        android.graphics.Rect b = getBounds();
+        float inset = strokePaint.getStrokeWidth() * .5f;
+        rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset);
+        canvas.drawRoundRect(rect, r, r, fillPaint);
+        canvas.drawRoundRect(rect, r, r, strokePaint);
+        android.graphics.Paint.FontMetrics fm = textPaint.getFontMetrics();
+        float baseline = rect.centerY() - (fm.ascent + fm.descent) * .5f;
+        canvas.drawText(label, rect.centerX(), baseline, textPaint);
+      }
+
+      @Override
+      public int getIntrinsicWidth () {
+        return w;
+      }
+
+      @Override
+      public int getIntrinsicHeight () {
+        return h;
+      }
+
+      @Override
+      public int getMinimumWidth () {
+        return w;
+      }
+
+      @Override
+      public int getMinimumHeight () {
+        return h;
+      }
+
+      @Override
+      public void setAlpha (int alpha) {
+        textPaint.setAlpha(alpha);
+        strokePaint.setAlpha(Math.round(alpha * (0xb8 / 255f)));
+        fillPaint.setAlpha(Math.round(alpha * (0x28 / 255f)));
+      }
+
+      @Override
+      public void setColorFilter (@Nullable android.graphics.ColorFilter colorFilter) {
+        textPaint.setColorFilter(colorFilter);
+        strokePaint.setColorFilter(colorFilter);
+        fillPaint.setColorFilter(colorFilter);
+      }
+
+      @Override
+      public int getOpacity () {
+        return android.graphics.PixelFormat.TRANSLUCENT;
+      }
+    };
   }
 
   private String getXofY () {

@@ -1098,6 +1098,12 @@ public class MediaLayout extends FrameLayoutFix implements
     Animator.AnimatorListener endListener = new AnimatorListenerAdapter() {
       @Override
       public void onAnimationEnd (Animator animation) {
+        if (floatingStyle) {
+          setHeaderFactor(0f);
+          if (target != null) {
+            target.setAttachMorphFactor(0f);
+          }
+        }
         getCurrentController().onBottomBarAnimationComplete();
         if (pendingPopup != null) {
           pendingPopup.onCustomHideAnimationComplete();
@@ -1132,7 +1138,6 @@ public class MediaLayout extends FrameLayoutFix implements
     }
 
     ValueAnimator animator = AnimatorUtils.simpleValueAnimator();
-    animator.setDuration(floatingStyle ? 250L : REVEAL_DURATION);
     final float fromFactor = bottomBarFactor;
     final float factorDiff = -bottomBarFactor;
 
@@ -1142,20 +1147,28 @@ public class MediaLayout extends FrameLayoutFix implements
     final float fromHeadFactor = headerFactor;
     final float headFactorDiff = -headerFactor;
     final float fromMorph = revealMorphFactor;
+    animator.setDuration(floatingStyle ? (fromHeadFactor > 0f ? 290L : 250L) : REVEAL_DURATION);
     animator.addUpdateListener(animation -> {
       float factor = AnimatorUtils.getFraction(animation);
-      if (floatingStyle && fromHeadFactor == 0f) {
+      if (floatingStyle) {
         float inv = 1f - factor;
         revealMorphFactor = fromMorph * inv;
         if (target != null) {
           target.setAttachMorphFactor(revealMorphFactor);
         }
         if (bottomBar != null) {
+          float slideY = fromHeadFactor > 0f ? (1f - fromFactor) * (bottomBar.getFloatingCapsuleHeight() + bottomBar.getFloatingBottomMargin() + Screen.dp(12f)) * inv : 0f;
           bottomBar.setMorphFactor(revealMorphFactor);
+          bottomBar.setTranslationY(slideY + bottomBar.getMorphTranslationY(revealMorphFactor));
         }
         View v = getCurrentController().getValue();
-        v.setTranslationY(Screen.dp(40f) * factor);
-        v.setAlpha(MathUtils.clamp(inv / .72f));
+        float flyDistance = fromHeadFactor > 0f ? Math.max(Screen.dp(120f), getMeasuredHeight() * 0.28f) : Screen.dp(40f);
+        float alphaWindow = fromHeadFactor > 0f ? .78f : .72f;
+        v.setTranslationY(flyDistance * factor);
+        v.setAlpha(MathUtils.clamp(inv / alphaWindow));
+        if (fromHeadFactor > 0f) {
+          setHeaderFactor(fromHeadFactor * MathUtils.clamp(1f - factor * 1.15f));
+        }
         if (fromCounterFactor != 0f) {
           __setCounterFactor(fromCounterFactor + counterFactorDiff * factor);
         }
@@ -1168,15 +1181,14 @@ public class MediaLayout extends FrameLayoutFix implements
       }
       updateBarPosition();
       setHeaderFactor(fromHeadFactor + headFactorDiff * factor);
-      if (floatingStyle && target != null) {
-        target.setAttachMorphFactor(Math.max(0f, 1f - factor));
-      }
       getCurrentController().onBottomBarAnimationFraction(factor);
       pendingPopup.setRevealFactor(1f - factor);
     });
     animator.addListener(endListener);
     animator.setInterpolator(floatingStyle ? MORPH_INTERPOLATOR : AnimatorUtils.DECELERATE_INTERPOLATOR);
-    getCurrentController().onBottomBarAnimationStart(true);
+    if (!floatingStyle) {
+      getCurrentController().onBottomBarAnimationStart(true);
+    }
     return animator;
   }
 

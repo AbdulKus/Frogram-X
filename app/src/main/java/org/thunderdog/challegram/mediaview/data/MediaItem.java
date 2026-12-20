@@ -1647,6 +1647,18 @@ public class MediaItem implements MessageSourceProvider, InvalidateContentProvid
     return sourceDocument;
   }
 
+  public boolean isHdPhoto () {
+    if (type != TYPE_PHOTO || isVideo() || isGif() || sourcePhoto == null || sourcePhoto.sizes == null) {
+      return false;
+    }
+    TdApi.PhotoSize biggest = Td.findBiggest(sourcePhoto);
+    if (biggest == null) {
+      return false;
+    }
+    int maxDim = Math.max(biggest.width, biggest.height);
+    return maxDim >= 2000 || (TD.PHOTO_SIZE_W.equals(biggest.type) && maxDim > PhotoGenerationInfo.SIZE_LIMIT);
+  }
+
   // Files-related stuff
 
   public void download (boolean force) {

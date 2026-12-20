@@ -578,8 +578,14 @@ public class MediaWrapper implements FileProgressComponent.SimpleListener, FileP
       if (TD.isFileLoadedAndExists(photoSize.photo))
         biggestLoadedSize = photoSize;
     }
-    if (biggestLoadedSize != null && Td.findSmallest(sizes).photo.id != biggestLoadedSize.photo.id)
-      return biggestLoadedSize;
+    if (biggestLoadedSize != null && Td.findSmallest(sizes).photo.id != biggestLoadedSize.photo.id) {
+      int maxWidth = TGMessage.getEstimatedContentMaxWidth();
+      int maxHeight = (int) ((float) maxWidth * MAX_HEIGHT_FACTOR);
+      TdApi.PhotoSize idealSize = TD.findPhotoSize(sizes, maxWidth, maxHeight, previewSize != null ? previewSize.photo.id : 0, "i");
+      if (idealSize == null || Math.max(biggestLoadedSize.width, biggestLoadedSize.height) >= Math.max(idealSize.width, idealSize.height)) {
+        return biggestLoadedSize;
+      }
+    }
     int maxWidth = TGMessage.getEstimatedContentMaxWidth();
     int maxHeight = (int) ((float) maxWidth * MAX_HEIGHT_FACTOR);
     return TD.findPhotoSize(sizes, maxWidth, maxHeight, previewSize != null ? previewSize.photo.id : 0, "i");
@@ -659,7 +665,7 @@ public class MediaWrapper implements FileProgressComponent.SimpleListener, FileP
       this.previewSize.height = previewSize.height;
       previewSize = this.previewSize;
     }
-    if (this.targetSize != null & targetSize != null && isSameContent(this.targetSize.photo, targetSize.photo)) {
+    if (this.targetSize != null && targetSize != null && isSameContent(this.targetSize.photo, targetSize.photo)) {
       this.targetSize.width = targetSize.width;
       this.targetSize.height = targetSize.height;
       targetSize = this.targetSize;
@@ -676,6 +682,7 @@ public class MediaWrapper implements FileProgressComponent.SimpleListener, FileP
       return false;
     }
     if (targetSize != null) {
+      this.targetSize = targetSize;
       this.targetFile = targetSize.photo;
       this.targetImageFile = new ImageFile(tdlib, targetSize.photo);
       this.targetImageFile.setScaleType(ImageFile.CENTER_CROP);
@@ -685,6 +692,8 @@ public class MediaWrapper implements FileProgressComponent.SimpleListener, FileP
       }
       MediaWrapper.applyMaxSize(targetImageFile, targetSize);
     } else {
+      this.targetSize = null;
+      this.targetFile = null;
       this.targetImageFile = null;
     }
     return true;
@@ -961,7 +970,7 @@ public class MediaWrapper implements FileProgressComponent.SimpleListener, FileP
   }
 
   public boolean setImageScaling (int size) {
-    size = Math.min(MAX_BITMAP_SIZE, size);
+    size = size <= 0 ? MAX_BITMAP_SIZE : Math.min(MAX_BITMAP_SIZE, size);
     if (targetImageFile != null && targetImageFile.getSize() != size) {
       targetImageFile.setSize(size);
       return showImage();

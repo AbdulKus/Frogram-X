@@ -366,7 +366,7 @@ public class MosaicWrapper implements FactorAnimator.Target, ComplexReceiver.Key
       info.position = POSITION_LEFT | POSITION_TOP | POSITION_RIGHT | POSITION_BOTTOM;
 
       info.target.buildContent(width, height);
-      info.target.setImageScaling(0);
+      info.target.setImageScaling(MediaWrapper.MAX_BITMAP_SIZE);
       info.target.setNeedRound(info.needTopLeftRounding(), info.needTopRightRounding(), info.needBottomRightRounding(), info.needBottomLeftRounding());
 
       return setMosaic(width, height, new MosaicItemInfo[] {info}, fitMode, animateChanges, false);

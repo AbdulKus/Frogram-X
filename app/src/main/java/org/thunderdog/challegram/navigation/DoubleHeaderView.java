@@ -50,6 +50,7 @@ public class DoubleHeaderView extends FrameLayoutFix implements RtlCheckListener
   private final EmojiTextView titleView, subtitleView;
 
   private @Nullable Drawable titleIcon;
+  private boolean titleIconTint = true;
 
   public DoubleHeaderView (Context context) {
     super(context);
@@ -63,12 +64,24 @@ public class DoubleHeaderView extends FrameLayoutFix implements RtlCheckListener
       @Override
       protected void onDraw (Canvas canvas) {
         super.onDraw(canvas);
-        if (titleIcon != null && titleIcon.getMinimumWidth() > 0 && titleIcon.getMinimumHeight() > 0) {
-          Layout layout = getLayout();
-          float left = getPaddingLeft() + (layout != null ? U.getWidth(layout) + Screen.dp(1f) : 0);
-          if (left + titleIcon.getMinimumWidth() <= getWidth() - getPaddingRight()) {
-            float top = getPaddingTop() + (getHeight() - getPaddingTop() - getPaddingBottom()) / 2f - titleIcon.getMinimumHeight() / 2f;
-            Drawables.draw(canvas, titleIcon, left, top, Paints.getIconGrayPorterDuffPaint());
+        if (titleIcon != null) {
+          int iconW = titleIcon.getIntrinsicWidth() > 0 ? titleIcon.getIntrinsicWidth() : titleIcon.getMinimumWidth();
+          int iconH = titleIcon.getIntrinsicHeight() > 0 ? titleIcon.getIntrinsicHeight() : titleIcon.getMinimumHeight();
+          if (iconW > 0 && iconH > 0) {
+            Layout layout = getLayout();
+            int gap = titleIconTint ? Screen.dp(1f) : Screen.dp(6f);
+            float left = getPaddingLeft() + (layout != null ? U.getWidth(layout) + gap : 0);
+            if (left + iconW <= getWidth() - getPaddingRight()) {
+              float top = getPaddingTop() + (getHeight() - getPaddingTop() - getPaddingBottom()) / 2f - iconH / 2f;
+              if (titleIconTint) {
+                Drawables.draw(canvas, titleIcon, left, top, Paints.getIconGrayPorterDuffPaint());
+              } else {
+                int l = Math.round(left);
+                int t = Math.round(top);
+                titleIcon.setBounds(l, t, l + iconW, t + iconH);
+                titleIcon.draw(canvas);
+              }
+            }
           }
         }
       }
@@ -187,9 +200,13 @@ public class DoubleHeaderView extends FrameLayoutFix implements RtlCheckListener
   }
 
   public void setTitleIcon (@DrawableRes int iconRes) {
-    Drawable icon = iconRes != 0 ? Drawables.get(iconRes) : null;
-    if (titleIcon != icon) {
+    setTitleIcon(iconRes != 0 ? Drawables.get(iconRes) : null, true);
+  }
+
+  public void setTitleIcon (@Nullable Drawable icon, boolean tint) {
+    if (titleIcon != icon || titleIconTint != tint) {
       titleIcon = icon;
+      titleIconTint = tint;
       titleView.invalidate();
     }
   }
