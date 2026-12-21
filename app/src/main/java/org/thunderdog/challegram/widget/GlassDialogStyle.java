@@ -2,9 +2,11 @@
 package org.thunderdog.challegram.widget;
 
 import android.app.AlertDialog;
+import android.app.DatePickerDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Outline;
@@ -177,6 +179,7 @@ public final class GlassDialogStyle {
       glassLabels.put(message, messageColor);
     }
 
+    boolean calendar = dialog instanceof DatePickerDialog;
     int[] fallbackIds = {android.R.id.button1, android.R.id.button2, android.R.id.button3};
     ViewGroup buttonBar = null;
     for (int i = 0; i < ALERT_BUTTONS.length; i++) {
@@ -187,7 +190,11 @@ public final class GlassDialogStyle {
       TextView button = (TextView) buttonView;
       int color = which == DialogInterface.BUTTON_POSITIVE ? positiveColor : secondaryColor;
       styleButton(button, color, false);
-      button.setMinWidth(Screen.dp(64));
+      button.setMinWidth(Screen.dp(calendar ? 48 : 64));
+      if (calendar) {
+        button.setPadding(Screen.dp(8), Screen.dp(6), Screen.dp(8), Screen.dp(6));
+        button.setMinHeight(Screen.dp(48));
+      }
       glassLabels.put(button, color);
       if (buttonBar == null && button.getParent() instanceof ViewGroup) {
         buttonBar = (ViewGroup) button.getParent();
@@ -200,7 +207,7 @@ public final class GlassDialogStyle {
         if (child.getVisibility() != View.VISIBLE || !(child instanceof TextView)) continue;
         if (hasVisibleBefore && child.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
           ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) child.getLayoutParams();
-          params.setMarginStart(Screen.dp(8));
+          params.setMarginStart(Screen.dp(calendar ? 4 : 8));
           child.setLayoutParams(params);
         }
         hasVisibleBefore = true;
@@ -210,7 +217,12 @@ public final class GlassDialogStyle {
     Resources res = context.getResources();
     View buttonPanel = dialog.findViewById(res.getIdentifier("buttonPanel", "id", "android"));
     if (buttonPanel != null) {
-      buttonPanel.setPadding(Screen.dp(16), Screen.dp(8), Screen.dp(16), Screen.dp(16));
+      if (calendar) {
+        int pad = Screen.dp(8);
+        buttonPanel.setPadding(pad, pad, pad, pad);
+      } else {
+        buttonPanel.setPadding(Screen.dp(16), Screen.dp(8), Screen.dp(16), Screen.dp(16));
+      }
     }
 
     ListView listView = dialog.getListView();
@@ -221,7 +233,12 @@ public final class GlassDialogStyle {
     View parentPanel = dialog.findViewById(res.getIdentifier("parentPanel", "id", "android"));
     if (parentPanel != null) {
       styleWindow(window, DIM_REGULAR);
-      window.setLayout(dialogWidth(context, 400f, 48f), ViewGroup.LayoutParams.WRAP_CONTENT);
+      // Landscape date pickers lay out the selected date beside the month.
+      // The standard alert width squeezes the grid and stacks all three actions.
+      boolean landscape = res.getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+      int width = calendar ? dialogWidth(context, landscape ? 560f : 344f, GlassStyle.SIDE_DP * 2f)
+        : dialogWidth(context, 400f, 48f);
+      window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
       BaseActivity activity = UI.getContext(context);
       Window backdropWindow = !isForced && activity != null ? activity.getWindow() : null;
       if (backdropWindow != null) {

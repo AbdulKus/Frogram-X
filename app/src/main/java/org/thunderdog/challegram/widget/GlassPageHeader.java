@@ -20,8 +20,12 @@ public final class GlassPageHeader {
   private int lastBackground, lastHeight = -1, lastInset = -1, lastFade;
 
   public GlassPageHeader (View content, View host) {
+    this(content, host, null);
+  }
+
+  public GlassPageHeader (View content, View host, ChatGlassDrawable.VideoLayer backdrop) {
     this.content = content; this.host = host;
-    glass = createSurface();
+    glass = backdrop == null ? createSurface() : new ChatGlassDrawable(content, host, ColorId.filling, backdrop);
     glass.setAdaptiveForegroundListener(drawable -> adaptiveForeground.apply(drawable, host));
   }
 
@@ -71,6 +75,8 @@ public final class GlassPageHeader {
     player.setBounds(side, top, Math.max(side, width - side), Math.max(top, bottom));
     return player;
   }
+
+  public void invalidateBackdrop (View changed) { glass.invalidateBackdrop(changed); }
 
   public void invalidateBackdrop () { glass.invalidateBackdrop(); if (player != null) player.invalidateBackdrop(); }
 

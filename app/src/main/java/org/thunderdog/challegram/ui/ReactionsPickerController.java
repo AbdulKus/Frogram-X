@@ -22,10 +22,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
-import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.drinkless.tdlib.Client;
@@ -49,7 +47,6 @@ import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.telegram.TdlibUi;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.ColorState;
-import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.Paints;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.UI;
@@ -57,7 +54,8 @@ import org.thunderdog.challegram.tool.Views;
 import org.thunderdog.challegram.util.StickerSetsDataProvider;
 import org.thunderdog.challegram.v.CustomRecyclerView;
 import org.thunderdog.challegram.widget.EmojiLayout;
-import org.thunderdog.challegram.widget.ShadowView;
+import org.thunderdog.challegram.widget.GlassPageHeader;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.emoji.EmojiLayoutRecyclerController;
 import org.thunderdog.challegram.widget.emoji.header.EmojiCategoriesRecyclerView;
 import org.thunderdog.challegram.widget.emoji.header.EmojiHeaderView;
@@ -199,10 +197,6 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
 
   public int getItemHeight () {
     return Screen.dp(45);
-  }
-
-  public float getTopHeaderVisibility () {
-    return topHeaderVisibility.getFloatValue();
   }
 
   public CustomRecyclerView getRecyclerView () {
@@ -400,8 +394,18 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
   }
 
   @Override
+  public boolean hasFloatingHeader () {
+    return true;
+  }
+
+  @Override
+  public int getHeaderControlsInset () {
+    return Screen.dp(GlassStyle.HEADER_CONTROL_INSET_DP);
+  }
+
+  @Override
   protected int getHeaderTextColorId () {
-    return ColorId.text;
+    return ColorId.glassText;
   }
 
   @Override
@@ -411,7 +415,7 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
 
   @Override
   protected int getHeaderIconColorId () {
-    return ColorId.icon;
+    return ColorId.glassIcon;
   }
 
   @Override
@@ -428,6 +432,8 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
   @Override
   public void destroy () {
     super.destroy();
+    recyclerView.setBackdropRegionInvalidationListener(null);
+    topGlass.release();
     reactionsController.destroy();
   }
 
@@ -604,9 +610,10 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
     super.onThemeColorsChanged(areTemp, state);
     if (headerView != null) {
       headerView.resetColors(this, null);
+      topGlass.invalidateBackdrop();
     }
     if (bottomHeaderView != null) {
-      bottomHeaderView.resetColors(this, null);
+      bottomHeaderView.resetColors(fakeControllerForBottomHeader, null);
     }
   }
 
@@ -648,64 +655,69 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
 
   /* Top Header */
 
-  private LinearLayout topHeaderViewGroup;
+  private GlassPageHeader topGlass;
 
   public HeaderView getTopHeaderView () {
     return headerView;
   }
 
-  public ViewGroup getTopHeaderViewGroup () {
-    return topHeaderViewGroup;
+  public void setTopHeaderFactor (float factor) {
+    headerView.setVisibility(factor > 0f ? View.VISIBLE : View.INVISIBLE);
+    headerView.setAlpha(factor);
+    if (factor > 0f) topGlass.invalidateBackdrop();
   }
 
-  private boolean topHeaderVisibilityValue;
-
-  public void setTopHeaderVisibility (boolean isVisible) {
-    if (topHeaderVisibilityValue == isVisible) {
-      return;
+  private void drawPickerBackdrop (Canvas canvas) {
+    // Only replay tiles in the blur sample. The header is a sibling of the grid.
+    for (int i = 0; i < recyclerView.getChildCount(); i++) {
+      View tile = recyclerView.getChildAt(i);
+      if (tile.getVisibility() != View.VISIBLE || tile.getAlpha() <= 0f ||
+          canvas.quickReject(tile.getLeft(), tile.getTop(), tile.getRight(), tile.getBottom(), Canvas.EdgeType.AA)) continue;
+      int save = canvas.save();
+      canvas.translate(tile.getLeft(), tile.getTop());
+      canvas.concat(tile.getMatrix());
+      tile.draw(canvas);
+      canvas.restoreToCount(save);
     }
-    topHeaderVisibilityValue = isVisible;
-    UI.post(() -> {
-      topHeaderViewGroup.setVisibility(View.VISIBLE);
-      topHeaderVisibility.setValue(isVisible, true);
-    });
   }
-
-
 
   private void genTopHeader () {
     headerView = new HeaderView(context) {
+      @Override
+      public int getCurrentHeaderOffset () {
+        // The title and close button must agree before the first inset callback.
+        return getEffectiveTopOffset();
+      }
+
+      @Override
+      protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
+        // Standalone HeaderView normally reserves only the legacy 3dp shadow.
+        int height = getSize() + Screen.dp(GlassStyle.HEADER_OVERFLOW_DP);
+        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+      }
+
+      @Override
+      protected void dispatchDraw (Canvas canvas) {
+        topGlass.draw(canvas, getWidth(), getSize(), getEffectiveTopOffset());
+        super.dispatchDraw(canvas);
+      }
+
       @Override
       public boolean onTouchEvent (MotionEvent e) {
         super.onTouchEvent(e);
         return true;
       }
     };
-    headerView.initWithSingleController(this, false);
-    headerView.setBackgroundHeight(Screen.dp(56));
+    headerView.initWithSingleController(this, true);
+    headerView.setBackground(null);
+    headerView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT,
+      HeaderView.getSize(true) + Screen.dp(GlassStyle.HEADER_OVERFLOW_DP), Gravity.TOP));
     headerView.getBackButton().setIsReverse(true);
+    topGlass = new GlassPageHeader(recyclerView, headerView, this::drawPickerBackdrop);
+    recyclerView.setBackdropRegionInvalidationListener(topGlass::invalidateBackdrop);
     addThemeInvalidateListener(headerView);
-
-    View lickView = new View(context) {
-      @Override
-      protected void dispatchDraw (Canvas canvas) {
-        canvas.drawRect(0, 0, getMeasuredWidth(), getMeasuredHeight(),
-          Paints.fillingPaint(ColorUtils.compositeColors(Theme.getColor(ColorId.statusBar), Theme.getColor(ColorId.headerLightBackground))));
-      }
-    };
-    lickView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, HeaderView.getTopOffset()));
-    addThemeInvalidateListener(lickView);
-
-    topHeaderViewGroup = new LinearLayout(context);
-    topHeaderViewGroup.setOrientation(LinearLayout.VERTICAL);
-    topHeaderViewGroup.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, HeaderView.getSize(true) + ShadowView.simpleBottomShadowHeight()));
-    topHeaderViewGroup.addView(lickView);
-    topHeaderViewGroup.addView(headerView);
-    topHeaderViewGroup.setVisibility(View.GONE);
-    topHeaderViewGroup.setAlpha(0f);
+    setTopHeaderFactor(0f);
   }
-
-
 
   /* Bottom Header */
 
@@ -994,18 +1006,13 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
   /* Animations */
 
   private static final int BOTTOM_HEADER_IN_SEARCH_MODE = 0;
-  private static final int TOP_HEADER_IS_VISIBILITY = 1;
 
   private final BoolAnimator bottomHeaderSearchModeVisibility = new BoolAnimator(BOTTOM_HEADER_IN_SEARCH_MODE, this, AnimatorUtils.DECELERATE_INTERPOLATOR, 220L, false);
-  private final BoolAnimator topHeaderVisibility = new BoolAnimator(TOP_HEADER_IS_VISIBILITY, this, AnimatorUtils.DECELERATE_INTERPOLATOR, 220L, false);
 
   @Override
   public void onFactorChanged (int id, float factor, float fraction, FactorAnimator callee) {
     if (id == BOTTOM_HEADER_IN_SEARCH_MODE) {
       emojiTypesRecyclerView.setAlpha(factor);
-    } else if (id == TOP_HEADER_IS_VISIBILITY) {
-      topHeaderViewGroup.setTranslationY(-HeaderView.getSize(true) * (1f - factor));
-      topHeaderViewGroup.setAlpha(factor);
     }
   }
 
@@ -1014,10 +1021,6 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
     if (id == BOTTOM_HEADER_IN_SEARCH_MODE) {
       if (finalFactor == 0) {
         emojiTypesRecyclerView.setVisibility(View.GONE);
-      }
-    } else if (id == TOP_HEADER_IS_VISIBILITY) {
-      if (finalFactor == 0) {
-        topHeaderViewGroup.setVisibility(View.GONE);
       }
     }
   }

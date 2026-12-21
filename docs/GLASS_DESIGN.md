@@ -229,6 +229,12 @@ This is the reference for new and existing floating UI. Shared implementation:
 - Expand the message reaction grid at a stable column count. Keep the
   rounded reveal aligned with the compact strip and its action buttons.
   Opening the Premium picker must not rebind all installed emoji packs.
+  Use one continuous sheet fill through expansion, ending at the same
+  `filling` colour as the emoji section bar. Swiping the reaction grid to
+  full height reveals the gallery-style glass header with a 26dp radius,
+  8dp side insets, adaptive glass title and close button, and a neutral
+  status fade. The sheet extends behind the header. Reverse the reveal
+  with the scroll position, including partial drags.
 - Profile media tabs use a separate glass island, semantic glass colours and
   capsule selection/press feedback. Dates such as Today/Yesterday/month/year
   remain visible below the tabs from the initial view. Reserve space for the
@@ -396,6 +402,9 @@ This is the reference for new and existing floating UI. Shared implementation:
   dimmed disabled states, and WCAG-checked action colour contrast. The update
   dialog keeps its scrollable changelog, separate progress and actions, accent
   icon in a softly tinted circle and a single 10%-glass-text hairline rule.
+- The chat-search calendar reserves a full month grid and room for all three
+  actions. Use the wider two-column layout in landscape, 8dp minimum side
+  clearance, and let the picker scroll vertically in short windows.
 - Confirmation sheets keep the title and options on one continuous card fill
   with a thin separator. Light-theme floating group calls use the header
   accent over a 12% tint of the same colour.

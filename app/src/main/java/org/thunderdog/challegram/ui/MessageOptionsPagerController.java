@@ -64,7 +64,6 @@ import org.thunderdog.challegram.util.text.Counter;
 import org.thunderdog.challegram.util.text.TextColorSet;
 import org.thunderdog.challegram.v.CustomRecyclerView;
 import org.thunderdog.challegram.widget.CustomTextView;
-import org.thunderdog.challegram.widget.EmojiLayout;
 import org.thunderdog.challegram.widget.GlassMenuStyle;
 import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.PopupLayout;
@@ -281,8 +280,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
         }
 
         private boolean needIgnoreTouchEvent (MotionEvent ev) {
-          return (ev.getAction() == MotionEvent.ACTION_DOWN && !between(ev.getY(), getPickerTop()
-            - HeaderView.getSize(true) * reactionsPickerController.getTopHeaderVisibility() * reactionsPickerVisibility.getFloatValue(),
+          return (ev.getAction() == MotionEvent.ACTION_DOWN && !between(ev.getY(), getPickerTop(),
             getPickerBottom()));
         }
 
@@ -313,11 +311,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
             } else {
               canvas.clipRect(0, top, getMeasuredWidth(), bottom);
             }
-            canvas.drawRect(0, top, getMeasuredWidth(), bottom, Paints.fillingPaint(Theme.backgroundColor()));
-          } else if (floating < .999f) {
-            canvas.clipRect(0, top, getMeasuredWidth(), bottom);
-            int blended = ColorUtils.blendARGB(Theme.backgroundColor(), ProfileCardBackground.fillingColor(), floating);
-            canvas.drawRect(0, top, getMeasuredWidth(), bottom, Paints.fillingPaint(blended));
+            canvas.drawRect(0, top, getMeasuredWidth(), bottom, Paints.fillingPaint(Theme.getColor(getBackgroundColorId())));
           } else {
             canvas.clipRect(0, top, getMeasuredWidth(), bottom);
           }
@@ -346,6 +340,14 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
   private int appliedFloatingSideMargin = -1;
   private float lastFloatingFactor = -1f;
 
+  @Override
+  protected int getBackgroundColorId () {
+    // Match the emoji section bar. During expansion the parent paints the entire
+    // card, so the grid and the departing options cannot diverge in colour.
+    return reactionsPickerVisibility != null && reactionsPickerVisibility.getFloatValue() > 0f
+      ? ColorId.filling : super.getBackgroundColorId();
+  }
+
   private int currentHeaderCardFillColor () {
     float floating = getFloatingCardFactor();
     if (floating <= 0f) {
@@ -353,7 +355,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
     }
     return floating >= .999f
       ? ProfileCardBackground.fillingColor()
-      : ColorUtils.blendARGB(Theme.backgroundColor(), ProfileCardBackground.fillingColor(), floating);
+      : ColorUtils.blendARGB(Theme.getColor(getBackgroundColorId()), ProfileCardBackground.fillingColor(), floating);
   }
 
   private void setSideMargins (View view, int sideMargin) {
@@ -752,6 +754,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
     if (wrapView != null) {
       wrapView.invalidate();
     }
+    invalidatePickerWrapper();
   }
 
   @Override
@@ -903,7 +906,10 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
       }
     });
     reactionsPickerRecyclerView.addOnScrollListener(reactionsPickerScrollListener = new PickerOpenerScrollListener());
-    reactionsPickerRecyclerView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> invalidatePickerWrapper());
+    reactionsPickerRecyclerView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+      invalidatePickerWrapper();
+      checkReactionPickerHeaderTopVisibility();
+    });
 
     return reactionsPickerRecyclerView;
   }
@@ -922,7 +928,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
       if (state.needShowCustomEmojiInsidePicker) {
         wrapView.addView(reactionsPickerBottomHeaderView);
       }
-      wrapView.addView(reactionsPickerController.getTopHeaderViewGroup());
+      wrapView.addView(reactionsPickerController.getTopHeaderView());
       reactionsPickerController.prepareToShow();
     }
 
@@ -1022,7 +1028,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
 
   @Override
   protected int getTopEdge () {
-    return Math.max(0, (int) (getPickerTop() - HeaderView.getTopOffset() - HeaderView.getSize(true) * (reactionsPickerController != null ? reactionsPickerController.getTopHeaderVisibility() * reactionsPickerVisibility.getFloatValue() : 0f)));
+    return Math.max(0, (int) (getPickerTop() - HeaderView.getTopOffset()));
   }
 
   @Override
@@ -1103,7 +1109,11 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
     }
 
     float top = Views.getRecyclerViewElementTop(reactionsPickerRecyclerView, 1) + reactionsPickerRecyclerView.getTranslationY() - getPickerTopPadding();
-    return MathUtils.fromTo(Math.min(top, headerTranslationY), top, reactionsPickerVisibility.getFloatValue());
+    // Fill the space behind the glass as the first row reaches the header.
+    // Keep this edge shared by drawing, hit testing and the popup dim layer.
+    float height = HeaderView.getSize(true);
+    float expandedTop = Math.max(0f, top - MathUtils.clamp((2f * height - top) / height) * height);
+    return MathUtils.fromTo(Math.min(top, headerTranslationY), expandedTop, reactionsPickerVisibility.getFloatValue());
   }
 
   private float getPickerBottom () {
@@ -1145,7 +1155,8 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
 
   private void checkReactionPickerHeaderTopVisibility () {
     if (reactionsPickerController != null) {
-      reactionsPickerController.setTopHeaderVisibility(reactionsPickerVisibility.getValue() && Views.getRecyclerViewElementTop(reactionsPickerRecyclerView, 1) <= HeaderView.getSize(true) + EmojiLayout.getHeaderPadding());
+      float factor = MathUtils.clamp(1f - getPickerTop() / HeaderView.getSize(true));
+      reactionsPickerController.setTopHeaderFactor(factor * reactionsPickerVisibility.getFloatValue());
     }
   }
 

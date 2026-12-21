@@ -18,16 +18,16 @@ import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.content.Context;
 import android.content.DialogInterface;
-import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Path;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
-import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.DatePicker;
 import android.widget.FrameLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.DrawableRes;
@@ -35,7 +35,6 @@ import androidx.annotation.Nullable;
 
 import org.thunderdog.challegram.BaseActivity;
 import org.thunderdog.challegram.FillingDrawable;
-import org.thunderdog.challegram.Log;
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.navigation.ViewController;
@@ -44,8 +43,6 @@ import org.thunderdog.challegram.theme.ThemeDelegate;
 import org.thunderdog.challegram.theme.ThemeManager;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.Views;
-
-import java.lang.reflect.Field;
 
 import me.vkryl.android.ViewUtils;
 import me.vkryl.core.ColorUtils;
@@ -93,54 +90,26 @@ public class ViewSupport {
   }
 
   public static void showDatePicker (final DatePickerDialog dialog) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-      dialog.setOnShowListener(ignored -> {
-        final DatePicker datePicker = dialog.getDatePicker();
-        try {
-          Field mDatePickerField;
-          mDatePickerField = DatePickerDialog.class.getDeclaredField("mDatePicker");
-          mDatePickerField.setAccessible(true);
-          final DatePicker mDatePicker = (DatePicker) mDatePickerField.get(dialog);
-
-          int viewId = Resources.getSystem().getIdentifier("day_picker_selector_layout", "id", "android");
-          if (viewId == 0) {
-            viewId = Resources.getSystem().getIdentifier("date_picker_header", "id", "android");
-          }
-          ThemeDelegate theme = ThemeManager.instance().currentTheme(false);
-          final View header = mDatePicker.findViewById(viewId);
-          if (header != null) {
-            final int bgColor = ColorUtils.compositeColor(theme.getColor(ColorId.headerBackground), theme.getColor(ColorId.headerPickerBackground));
-            final int textColor = ColorUtils.compositeColor(theme.getColor(ColorId.headerText), theme.getColor(ColorId.headerPickerText));
-            header.setBackgroundColor(bgColor);
-            viewId = Resources.getSystem().getIdentifier("date_picker_header_year", "id", "android");
-            if (viewId != 0) {
-              View view = header.findViewById(viewId);
-              if (view instanceof TextView)
-                ((TextView) view).setTextColor(textColor);
-            }
-            viewId = Resources.getSystem().getIdentifier("date_picker_header_date", "id", "android");
-            if (viewId != 0) {
-              View view = header.findViewById(viewId);
-              if (view instanceof TextView)
-                ((TextView) view).setTextColor(textColor);
-            }
-          }
-
-        } catch (Throwable t) {
-          Log.i(t);
-        }
-        try {
-          View view = Views.tryFindAndroidView(dialog.getContext(), dialog, "date_picker_day_picker");
-          if (view != null && view.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.getLayoutParams();
-            params.gravity = Gravity.CENTER_HORIZONTAL;
-            view.setLayoutParams(params);
-          }
-        } catch (Throwable t) {
-          Log.i(t);
-        }
-      });
+    // Material embeds its action bar inside the picker. Let the whole picker
+    // measure at its natural height, even with stacked actions or a short window.
+    DatePicker picker = dialog.getDatePicker();
+    if (picker.getParent() == null) {
+      ScrollView viewport = new ScrollView(dialog.getContext());
+      viewport.addView(picker, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      dialog.setView(viewport);
     }
+    dialog.setOnShowListener(ignored -> {
+      View header = Views.tryFindAndroidView(dialog.getContext(), dialog, "date_picker_header");
+      if (header != null) {
+        ThemeDelegate theme = ThemeManager.instance().currentTheme(false);
+        header.setBackgroundColor(ColorUtils.compositeColor(theme.getColor(ColorId.headerBackground), theme.getColor(ColorId.headerPickerBackground)));
+        int textColor = ColorUtils.compositeColor(theme.getColor(ColorId.headerText), theme.getColor(ColorId.headerPickerText));
+        for (String name : new String[] {"date_picker_header_year", "date_picker_header_date"}) {
+          View label = Views.tryFindAndroidView(dialog.getContext(), dialog, name);
+          if (label instanceof TextView) ((TextView) label).setTextColor(textColor);
+        }
+      }
+    });
     dialog.setButton(DialogInterface.BUTTON_POSITIVE, Lang.getString(R.string.OK), dialog);
     dialog.setButton(DialogInterface.BUTTON_NEGATIVE, Lang.getString(R.string.Cancel), dialog);
     dialog.show();
