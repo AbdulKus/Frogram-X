@@ -121,7 +121,6 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
 
     recyclerView = onCreateRecyclerView();
     Views.applyBottomInset(recyclerView, extraBottomInsetWithoutIme);
-    recyclerView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> reactionsController.invalidateStickerObjModifiers());
     recyclerView.setItemAnimator(null);
     recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
       @Override
@@ -159,7 +158,14 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
           ((StickerSmallView) holder.itemView).setChosen(stickerObj != null && state.chosenReactions != null && stickerObj.getReactionType() != null && state.chosenReactions.contains(TD.makeReactionKey(stickerObj.getReactionType())));
         }
 
-        holder.itemView.setVisibility(position <= reactionsController.getSpanCount() || isFullyVisible ? View.VISIBLE: View.INVISIBLE);
+        holder.itemView.setVisibility(position <= reactionsController.getSpanCount() || isFullyVisible ? View.VISIBLE : View.INVISIBLE);
+      }
+
+      @Override
+      public void onViewAttachedToWindow (StickerHolder holder) {
+        super.onViewAttachedToWindow(holder);
+        // Cached holders can reattach without another bind.
+        if (isFullyVisible) holder.itemView.setVisibility(View.VISIBLE);
       }
     };
 
@@ -290,7 +296,12 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
     if (recyclerView.getItemAnimator() == null) {
       recyclerView.setItemAnimator(new CustomItemAnimator(AnimatorUtils.DECELERATE_INTERPOLATOR, 180L));
     }
-    setIsFullyVisible(true);
+    isFullyVisible = true;
+    // The wrapper clips the reveal. Rebinding every installed Premium pack here
+    // also starts item change animations underneath the sheet animation.
+    for (int i = 0; i < recyclerView.getChildCount(); i++) {
+      recyclerView.getChildAt(i).setVisibility(View.VISIBLE);
+    }
   }
 
   private boolean loadingStickers;
@@ -634,22 +645,6 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
   /* Visibility control */
 
   private boolean isFullyVisible = false;
-
-  public void setIsFullyVisible (boolean isFullyVisible) {
-    if (this.isFullyVisible == isFullyVisible) {
-      return;
-    }
-
-    this.isFullyVisible = isFullyVisible;
-
-    int itemsCount = adapter.getItemCount();
-    int start = reactionsController.getSpanCount() + 1;
-    if (itemsCount > start) {
-      adapter.notifyItemRangeChanged(start, itemsCount - start);
-    }
-  }
-
-
 
   /* Top Header */
 

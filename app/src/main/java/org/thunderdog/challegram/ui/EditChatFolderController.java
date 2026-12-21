@@ -905,8 +905,17 @@ public class EditChatFolderController extends EditBaseController<EditChatFolderC
     }
   }
 
+  private long archiveAfterCreation;
+
+  public void setArchiveAfterCreation (long chatId) {
+    archiveAfterCreation = chatId;
+  }
+
   private void createChatFolder (TdApi.ChatFolder chatFolder, Runnable after) {
-    executeWithProgress(new TdApi.CreateChatFolder(chatFolder), after);
+    executeWithProgress(new TdApi.CreateChatFolder(chatFolder), () -> {
+      tdlib.ui().archiveAfterFolderSave(chatFolder, archiveAfterCreation);
+      after.run();
+    });
   }
 
   private void editChatFolder (int chatFolderId, TdApi.ChatFolder chatFolder, Runnable after) {

@@ -5631,6 +5631,12 @@ public class TdlibUi extends Handler {
 
     TdApi.ChatFolderInfo[] chatFolders = tdlib.chatFolders();
     List<ListItem> items = new ArrayList<>(chatFolders.length + 1);
+    TdApi.Chat singleChat = chatIds.length == 1 ? tdlib.chat(chatIds[0]) : null;
+    ListItem archive = new ListItem(ListItem.TYPE_CHECKBOX_OPTION, R.id.btn_archiveChat, 0,
+      Lang.getString(R.string.ArchiveChat), R.id.btn_archiveChat, false);
+    if (singleChat != null && tdlib.canArchiveOrUnarchiveChat(singleChat) && !tdlib.chatArchived(singleChat)) {
+      items.add(archive);
+    }
     for (TdApi.ChatFolderInfo chatFolderInfo : chatFolders) {
       items.add(new ListItem(ListItem.TYPE_SETTING, R.id.chatFolder, TD.findFolderIcon(chatFolderInfo.icon, R.drawable.baseline_folder_24), TD.toCharSequence(chatFolderInfo.name)).setIntValue(chatFolderInfo.id));
     }
@@ -5648,13 +5654,17 @@ public class TdlibUi extends Handler {
         view.setIconColorId(item.getId() == R.id.btn_createNewFolder ? ColorId.inlineIcon : ColorId.NONE);
       })
       .setOnSettingItemClick((view, id, item, done, adapter, window) -> {
+        if (item == archive) return;
         settings[0].window.hideWindow(true);
+        long archiveChatId = archive.isSelected() ? chatIds[0] : 0;
         if (item.getId() == R.id.btn_createNewFolder) {
           TdApi.ChatFolder chatFolder = TD.newChatFolder(chatIds);
-          context.context().navigation().navigateTo(EditChatFolderController.newFolder(context.context(), tdlib, chatFolder));
+          EditChatFolderController editor = EditChatFolderController.newFolder(context.context(), tdlib, chatFolder);
+          editor.setArchiveAfterCreation(archiveChatId);
+          context.context().navigation().navigateTo(editor);
         } else {
           int chatFolderId = item.getIntValue();
-          addChatsToChatFolder(context, chatFolderId, chatIds);
+          addChatsToChatFolder(context, chatFolderId, chatIds, archiveChatId);
         }
         if (after != null) {
           after.run();
@@ -5694,20 +5704,20 @@ public class TdlibUi extends Handler {
     context.showConfirm(Lang.getMarkdownString(context, infoRes), Lang.getString(actionRes), R.drawable.baseline_delete_24, ViewController.OptionColor.RED, after);
   }
 
-  public void addChatsToChatFolder (TdlibDelegate delegate, int chatFolderId, long[] chatIds) {
+  private void addChatsToChatFolder (TdlibDelegate delegate, int chatFolderId, long[] chatIds, long archiveChatId) {
     if (chatIds.length == 0) {
       return;
     }
     tdlib.send(new TdApi.GetChatFolder(chatFolderId), (chatFolder, error) -> {
       if (error != null) {
-        UI.showError(chatFolder);
+        UI.showError(error);
       } else {
-        addChatsToChatFolderImpl(delegate, chatFolderId, chatFolder, chatIds);
+        addChatsToChatFolderImpl(delegate, chatFolderId, chatFolder, chatIds, archiveChatId);
       }
     });
   }
 
-  public void addChatsToChatFolderImpl (TdlibDelegate delegate, int chatFolderId, TdApi.ChatFolder chatFolder, long[] chatIds) {
+  private void addChatsToChatFolderImpl (TdlibDelegate delegate, int chatFolderId, TdApi.ChatFolder chatFolder, long[] chatIds, long archiveChatId) {
     if (chatIds.length == 0) {
       return;
     }
@@ -5720,6 +5730,7 @@ public class TdlibUi extends Handler {
       includedChatIds.add(chatId);
     }
     if (includedChatIds.size() == chatFolder.includedChatIds.length) {
+      archiveAfterFolderSave(chatFolder, archiveChatId);
       return;
     }
     int chatCount = pinnedChatIds.size() + includedChatIds.size();
@@ -5750,8 +5761,20 @@ public class TdlibUi extends Handler {
     tdlib.send(new TdApi.EditChatFolder(chatFolderId, chatFolder), (chatFolderInfo, error) -> {
       if (error != null) {
         UI.showError(error);
+      } else {
+        archiveAfterFolderSave(chatFolder, archiveChatId);
       }
     });
+  }
+
+  public void archiveAfterFolderSave (TdApi.ChatFolder folder, long chatId) {
+    if (chatId == 0 || !(ArrayUtils.contains(folder.includedChatIds, chatId) || ArrayUtils.contains(folder.pinnedChatIds, chatId))) {
+      return;
+    }
+    TdApi.Chat chat = tdlib.chat(chatId);
+    if (chat != null && tdlib.canArchiveOrUnarchiveChat(chat) && !tdlib.chatArchived(chat)) {
+      tdlib.send(new TdApi.AddChatToList(chatId, ChatPosition.CHAT_LIST_ARCHIVE), tdlib.typedOkHandler());
+    }
   }
 
   public void showArchiveHint (TdApi.ChatList chatList, int chatsCount, boolean isUnarchive) {
@@ -5921,6 +5944,12 @@ public class TdlibUi extends Handler {
           ids.append(R.id.btn_archiveUnarchiveChat);
           strings.append(isArchived ? R.string.Unarchive : R.string.Archive);
           icons.append(isArchived ? R.drawable.baseline_unarchive_24 : R.drawable.baseline_archive_24);
+        }
+
+        if (messageThread == null && Settings.instance().chatFoldersEnabled()) {
+          ids.append(R.id.btn_addChatToFolder);
+          strings.append(R.string.AddToFolder);
+          icons.append(R.drawable.templarian_baseline_folder_plus_24);
         }
 
         ids.append(R.id.btn_removeChatFromListOrClearHistory);

@@ -156,6 +156,12 @@ This is the reference for new and existing floating UI. Shared implementation:
   horizontal margins, `44dp` footer pills, and `20dp` concentric `48dp` commit
   buttons in `ColumnDataPicker`), and aligned `ProfileCardBackground` list rows
   inside expandable settings sheets.
+  Long-press chat previews use a single clipped 26dp card with 8dp side
+  clearance. The header and 56dp quick-action bar share the profile card
+  surface. Keep circular feedback under the finger and the capsule label
+  inside the card. Offer Add to Folder alongside Archive. The single-chat
+  folder picker offers an unchecked archive option for eligible chats.
+  Archive only after confirming membership in the saved folder.
   Draggable bottom sheets (`BottomSheetViewController` and `StickerSetWrap`)
   round their top edge up to `26dp` when floating below `HeaderView.getTopOffset()`,
   stroke the light-theme `0.75dp` (`9% glassText`) top contour, and transition
@@ -220,6 +226,9 @@ This is the reference for new and existing floating UI. Shared implementation:
   retaining their original 56dp circle, 4dp outer padding and progress states.
   Software backdrop capture draws the row's stable filling without executing its
   live RippleDrawable, preserving the RenderThread press animation.
+- Expand the message reaction grid at a stable column count. Keep the
+  rounded reveal aligned with the compact strip and its action buttons.
+  Opening the Premium picker must not rebind all installed emoji packs.
 - Profile media tabs use a separate glass island, semantic glass colours and
   capsule selection/press feedback. Dates such as Today/Yesterday/month/year
   remain visible below the tabs from the initial view. Reserve space for the
@@ -306,7 +315,10 @@ This is the reference for new and existing floating UI. Shared implementation:
   the capsule without hiding it. Active emoji/sticker/GIF sections use the
   shared glass pill selection halo and semantic `glassIcon`/`glassActive` roles
   (white/dimmed-white on neutral black themes), cross-fading smoothly with a
-  subtle shift and scale between emoji and stickers/GIFs.
+  subtle shift and scale between emoji and stickers/GIFs. Follow both top
+  arcs with the fade on all three pages. Saved GIFs share the attachment
+  gallery geometry with 6dp side insets, 2dp gaps, square internal seams
+  and a single 20dp outer clip that follows the visible grid.
 - The chat attach menu (`MediaLayout` + `MediaBottomBar`) morphs directly out
   of the floating chat composer capsule (`8dp` side margins, pinned `24.5dp`
   corner curvature, live `createGlassSurface` backdrop sampling messages,

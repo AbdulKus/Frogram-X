@@ -122,9 +122,9 @@ public class ForceTouchView extends FrameLayoutFix implements
     void onPrepareForceTouchContext (ForceTouchContext context);
   }
 
-  public static final float FOOTER_HEIGHT = 48f; // 56f
+  public static final float FOOTER_HEIGHT = 56f;
   public static final float HEADER_HEIGHT = 56f;
-  private static final float RADIUS = 4f;
+  private static final float RADIUS = GlassStyle.RADIUS_DP;
 
   // private static TextPaint hintTextPaint;
 
@@ -190,7 +190,7 @@ public class ForceTouchView extends FrameLayoutFix implements
 
       @Override
       public void draw (Canvas c) {
-        final boolean needClip = !forceTouchContext.needHeader || forceTouchContext.animationType == ForceTouchContext.ANIMATION_TYPE_EXPAND_VERTICALLY;
+        final boolean needClip = path != null;
         final int saveCount = needClip ? ViewSupport.clipPath(c, path) : Integer.MIN_VALUE;
         super.draw(c);
         if (needClip) {
@@ -215,7 +215,7 @@ public class ForceTouchView extends FrameLayoutFix implements
     ViewUtils.setBackground(contentWrap, new Drawable() {
       @Override
       public void draw (@NonNull Canvas c) {
-        c.drawRoundRect(drawingRect, Screen.dp(RADIUS), Screen.dp(RADIUS), Paints.fillingPaint(Theme.fillingColor()));
+        c.drawRoundRect(drawingRect, Screen.dp(RADIUS), Screen.dp(RADIUS), Paints.fillingPaint(ProfileCardBackground.fillingColor()));
       }
 
       @Override
@@ -272,8 +272,6 @@ public class ForceTouchView extends FrameLayoutFix implements
   private @Nullable StateListener listener;
   private ComplexHeaderView headerView;
   private @Nullable View targetHeaderView;
-  private @Nullable ShadowView headerShadowView;
-  private @Nullable ShadowView footerShadowView;
   private @Nullable PopupWrapView popupWrapView;
 
   private LinearLayout buttonsList;
@@ -321,7 +319,7 @@ public class ForceTouchView extends FrameLayoutFix implements
         headerView.setId(R.id.forceTouch_header);
         headerView.setIgnoreCustomHeight();
         headerView.setInnerMargins(Screen.dp(8f), Screen.dp(8f));
-        headerView.setTextColors(Theme.textAccentColor(), Theme.textDecentColor());
+        headerView.setTextColors(Theme.getColor(ColorId.glassText), Theme.getColor(ColorId.glassTextSecondary));
         if (context.boundDataType != 0 && (context.boundDataId != 0 || context.boundDataType == DataType.ACCOUNT)) {
           switch (context.boundDataType) {
             case DataType.CHAT:
@@ -350,59 +348,16 @@ public class ForceTouchView extends FrameLayoutFix implements
         contentWrap.addView(targetHeaderView = headerView);
       } else {
         DoubleHeaderView headerView = new DoubleHeaderView(getContext());
+        headerView.setPadding(Screen.dp(16f), 0, Screen.dp(16f), 0);
         headerView.setId(R.id.forceTouch_header);
         headerView.setTitle(context.title);
         headerView.setSubtitle(context.subtitle);
-        headerView.setTextColors(Theme.textAccentColor(), Theme.textDecentColor());
+        headerView.setTextColors(Theme.getColor(ColorId.glassText), Theme.getColor(ColorId.glassTextSecondary));
         headerView.setLayoutParams(params);
         contentWrap.addView(targetHeaderView = headerView);
       }
-      ViewUtils.setBackground(targetHeaderView, new Drawable() {
-        @Override
-        public void draw (@NonNull Canvas canvas) {
-          Rect bounds = getBounds();
-          int radius = Screen.dp(RADIUS);
-          Path path = Paints.getPath();
-          path.reset();
-          path.moveTo(bounds.right, bounds.top + radius);
-          path.rQuadTo(0, -radius, -radius, -radius);
-          path.rLineTo(-(bounds.width() - radius * 2), 0);
-          path.rQuadTo(-radius, 0, -radius, radius);
-          path.rLineTo(0, bounds.height() - radius);
-          path.rLineTo(bounds.width(), 0);
-          path.rLineTo(0, -(bounds.height() - radius));
-          path.close();
-          canvas.drawPath(path, Paints.fillingPaint(Theme.fillingColor()));
-        }
-
-        @Override
-        public void setAlpha (int alpha) {
-
-        }
-
-        @Override
-        public void setColorFilter (@Nullable ColorFilter colorFilter) {
-
-        }
-
-        @Override
-        @SuppressWarnings("deprecation")
-        public int getOpacity () {
-          return PixelFormat.UNKNOWN;
-        }
-      });
-      themeListenerList.addThemeDoubleTextColorListener(targetHeaderView, ColorId.text, ColorId.textLight);
-
-      params = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(7f));
-      params.addRule(RelativeLayout.ALIGN_LEFT, R.id.forceTouch_content);
-      params.addRule(RelativeLayout.ALIGN_RIGHT, R.id.forceTouch_content);
-      params.addRule(RelativeLayout.ALIGN_TOP, R.id.forceTouch_content);
-
-      headerShadowView = new ShadowView(getContext());
-      headerShadowView.setSimpleBottomTransparentShadow(true);
-      headerShadowView.setLayoutParams(params);
-      contentWrap.addView(headerShadowView);
-      themeListenerList.addThemeInvalidateListener(headerShadowView);
+      ViewUtils.setBackground(targetHeaderView, new ProfileCardBackground());
+      themeListenerList.addThemeDoubleTextColorListener(targetHeaderView, ColorId.glassText, ColorId.glassTextSecondary);
     }
 
     if (context.hasFooter()) {
@@ -422,44 +377,12 @@ public class ForceTouchView extends FrameLayoutFix implements
       buttonsList.setGravity(Gravity.CENTER_HORIZONTAL);
       buttonsList.setLayoutParams(params);
 
-      ViewUtils.setBackground(buttonsList, new Drawable() {
-        @Override
-        public void draw (@NonNull Canvas canvas) {
-          Rect bounds = getBounds();
-          int radius = Screen.dp(RADIUS);
-          Path path = Paints.getPath();
-          path.reset();
-          path.moveTo(bounds.right, bounds.top);
-          path.rLineTo(-bounds.width(), 0);
-          path.rLineTo(0, bounds.height() - radius);
-          path.rQuadTo(0, radius, radius, radius);
-          path.rLineTo(bounds.width() - radius * 2, 0);
-          path.rQuadTo(radius, 0, radius, -radius);
-          path.rLineTo(0, -(bounds.height() - radius));
-          path.close();
-          canvas.drawPath(path, Paints.fillingPaint(Theme.fillingColor()));
-        }
-
-        @Override
-        public void setAlpha (int alpha) {
-
-        }
-
-        @Override
-        public void setColorFilter (@Nullable ColorFilter colorFilter) {
-
-        }
-
-        @Override
-        @SuppressWarnings("deprecation")
-        public int getOpacity () {
-          return PixelFormat.UNKNOWN;
-        }
-      });
+      ViewUtils.setBackground(buttonsList, new ProfileCardBackground());
+      themeListenerList.addThemeInvalidateListener(buttonsList);
 
       View offsetView;
 
-      final int offsetWeight = context.shrunkenFooter ? 4 : 1;
+      final float offsetWeight = context.shrunkenFooter ? 4f : context.actionItems.size() >= 6 ? .25f : 1f;
 
       if (context.actionItems.size() > 1) {
         offsetView = new View(getContext());
@@ -521,10 +444,13 @@ public class ForceTouchView extends FrameLayoutFix implements
         PopupContext popupContext = new PopupContext(popupWrapView, view, actionItem.title);
         view.setTag(popupContexts[i] = popupContext);
         view.setScaleType(ImageView.ScaleType.CENTER);
-        themeListenerList.addThemeFilterListener(view, ColorId.icon);
+        int ink = buttonId == R.id.btn_removeChatFromListOrClearHistory ? ColorId.textNegative : ColorId.glassIcon;
+        themeListenerList.addThemeFilterListener(view, ink);
+        view.setContentDescription(actionItem.title);
+        view.setBackground(new GlassRippleDrawable(ColorUtils.alphaColor(.14f, Theme.getColor(ColorId.glassActive)), true));
         if (actionItem.iconRes != 0) {
           view.setImageResource(actionItem.iconRes);
-          view.setColorFilter(Theme.iconColor());
+          view.setColorFilter(Theme.getColor(ink));
         }
         view.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2f));
 
@@ -542,16 +468,6 @@ public class ForceTouchView extends FrameLayoutFix implements
       contentWrap.addView(buttonsList);
       contentWrap.addView(popupWrapView);
 
-      params = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(6f));
-      params.addRule(RelativeLayout.ALIGN_LEFT, R.id.forceTouch_content);
-      params.addRule(RelativeLayout.ALIGN_RIGHT, R.id.forceTouch_content);
-      params.addRule(RelativeLayout.ALIGN_BOTTOM, R.id.forceTouch_content);
-
-      footerShadowView = new ShadowView(getContext());
-      footerShadowView.setSimpleTopShadow(true);
-      footerShadowView.setLayoutParams(params);
-      contentWrap.addView(footerShadowView);
-      themeListenerList.addThemeInvalidateListener(footerShadowView);
     }
 
     revealFactor = 1f;
@@ -705,17 +621,11 @@ public class ForceTouchView extends FrameLayoutFix implements
         if (targetHeaderView != null) {
           targetHeaderView.setTranslationY(drawingRect.top);
         }
-        if (headerShadowView != null) {
-          headerShadowView.setTranslationY(drawingRect.top);
-        }
         if (buttonsList != null) {
           buttonsList.setTranslationY(drawingRect.bottom - targetRect.bottom);
         }
         if (popupWrapView != null) {
           popupWrapView.setTranslationY(drawingRect.bottom - targetRect.bottom);
-        }
-        if (footerShadowView != null) {
-          footerShadowView.setTranslationY(drawingRect.bottom - targetRect.bottom);
         }
         contentWrap.invalidate();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -829,6 +739,8 @@ public class ForceTouchView extends FrameLayoutFix implements
         int startY = parent.getMeasuredHeight();
 
         final int paddingHorizontal = Screen.dp(8f);
+        int half = width / 2 + paddingHorizontal + Screen.dp(GlassStyle.SIDE_DP);
+        centerX = Math.max(half, Math.min(centerX, parent.getWidth() - half));
         final int marginBottom = Screen.dp(8f);
 
         final int rectHeight = Screen.dp(28f);
@@ -840,8 +752,8 @@ public class ForceTouchView extends FrameLayoutFix implements
         rectF.set(centerX - width / 2 - paddingHorizontal, rectTop, centerX + width / 2 + paddingHorizontal, rectTop + rectHeight);
 
         float alpha = MathUtils.clamp(factor);
-        c.drawRoundRect(rectF, Screen.dp(4f), Screen.dp(4f), Paints.fillingPaint(ColorUtils.alphaColor(alpha, 0x7c000000)));
-        int color = ColorUtils.alphaColor(alpha, 0xffffffff);
+        c.drawRoundRect(rectF, rectHeight / 2f, rectHeight / 2f, Paints.fillingPaint(ColorUtils.alphaColor(alpha, ProfileCardBackground.fillingColor())));
+        int color = ColorUtils.alphaColor(alpha, Theme.getColor(ColorId.glassText));
         c.drawText(text, centerX - width / 2, rectF.top + Screen.dp(18f), Paints.getMediumTextPaint(12f, color, fakeBold));
       }
     }
@@ -853,6 +765,7 @@ public class ForceTouchView extends FrameLayoutFix implements
     public void setIsVisible (boolean isVisible) {
       if (this.isVisible != isVisible) {
         this.isVisible = isVisible;
+        target.setPressed(isVisible);
         animateFactor(isVisible ? 1f : 0f);
         if (isVisible) {
           UI.forceVibrate(target, false);
@@ -1014,7 +927,7 @@ public class ForceTouchView extends FrameLayoutFix implements
   }
 
   public static int getMatchParentHorizontalMargin () {
-    return Device.NEED_LESS_PREVIEW_MARGINS ? Screen.dp(16f) : Screen.dp(26f);
+    return Screen.dp(GlassStyle.SIDE_DP);
   }
 
   private static final float MAXIMIZE_FACTOR = 1.3f;

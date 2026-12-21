@@ -250,6 +250,13 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
     if (state.needShowReactionsPopupPicker) {
       reactionsPickerWrapper = new FrameLayoutFix(context) {
         @Override
+        protected void onSizeChanged (int w, int h, int oldw, int oldh) {
+          super.onSizeChanged(w, h, oldw, oldh);
+          state.pickerGridWidth = w;
+          updatePickerWidth(getFloatingCardFactor());
+        }
+
+        @Override
         public boolean dispatchTouchEvent (MotionEvent ev) {
           if (needIgnoreTouchEvent(ev)) {
             return false;
@@ -361,14 +368,22 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
     }
   }
 
+  private void updatePickerWidth (float floating) {
+    // Keep one span count throughout the reveal, even at a column breakpoint.
+    if (reactionsPickerWrapper != null && reactionsPickerWrapper.getWidth() > 0) {
+      reactionsPickerWrapper.setScaleX(1f - 2f * Screen.dp(GlassStyle.SIDE_DP) * floating / reactionsPickerWrapper.getWidth());
+    }
+  }
+
   private void updateFloatingLayout () {
     float floating = getFloatingCardFactor();
-    int sideMargin = state.needShowMessageOptions ? Math.round(Screen.dp(GlassStyle.SIDE_DP) * floating) : 0;
+    updatePickerWidth(floating);
+    // The options and header leave the screen at their original layout width.
+    int sideMargin = Math.round(Screen.dp(GlassStyle.SIDE_DP) * getOptionsCardFactor());
     if (appliedFloatingSideMargin != sideMargin) {
       appliedFloatingSideMargin = sideMargin;
       setSideMargins(contentView, sideMargin);
       setSideMargins(headerView, sideMargin);
-      setSideMargins(reactionsPickerWrapper, sideMargin);
     }
     if (fixView != null) {
       int desiredVis = (floating > 0f || (reactionsPickerVisibility != null && reactionsPickerVisibility.getValue())) ? View.GONE : View.VISIBLE;
@@ -392,13 +407,17 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
 
   @Override
   protected float getFloatingCardFactor () {
+    float pickerClosed = reactionsPickerVisibility != null ? Math.max(0f, 1f - reactionsPickerVisibility.getFloatValue()) : 1f;
+    return getOptionsCardFactor() * pickerClosed;
+  }
+
+  private float getOptionsCardFactor () {
     if (!state.needShowMessageOptions) {
       return 0f;
     }
     float page0 = currentMediaPosition == 0 ? Math.max(0f, 1f - currentPositionOffset) : 0f;
-    float pickerClosed = reactionsPickerVisibility != null ? Math.max(0f, 1f - reactionsPickerVisibility.getFloatValue()) : 1f;
     float topClearance = MathUtils.clamp((headerTranslationY - HeaderView.getTopOffset() - Screen.dp(12f)) / Screen.dp(24f));
-    return page0 * pickerClosed * topClearance;
+    return page0 * topClearance;
   }
 
   @Override
@@ -942,7 +961,14 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
     float y = MathUtils.fromTo(0, Math.min(getReactionPickerOffsetTopDefault() - getReactionPickerOffsetTopReal(), 0), reactionsPickerVisibility.getFloatValue());
     boolean isNotInScroll = reactionsPickerRecyclerView.getScrollState() == RecyclerView.SCROLL_STATE_IDLE;
     if (isNotInScroll && !doNotUpdateScrollReactionPicker) {
-      ((LinearLayoutManager) reactionsPickerRecyclerView.getLayoutManager()).scrollToPositionWithOffset(0, (int) y);
+      LinearLayoutManager manager = (LinearLayoutManager) reactionsPickerRecyclerView.getLayoutManager();
+      View first = manager.findViewByPosition(0);
+      if (first == null) {
+        manager.scrollToPositionWithOffset(0, Math.round(y));
+      } else if (!reactionsPickerRecyclerView.isComputingLayout()) {
+        int dy = manager.getDecoratedTop(first) - reactionsPickerRecyclerView.getPaddingTop() - Math.round(y);
+        if (dy != 0) reactionsPickerRecyclerView.scrollBy(0, dy);
+      }
     }
 
     reactionsPickerRecyclerView.setTranslationY((headerTranslationY - Math.max(getHeaderHeight(), getContentOffset()) - HeaderView.getTopOffset())
@@ -1130,11 +1156,14 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
   public static float getReactionsPickerRightHiddenWidth (State state, int containerWidth) {
     int buttonsWidth = state.getRightViewsWidth();
 
-    int emojiPickerWidthWithoutPadding = containerWidth - Screen.dp(ReactionsPickerController.RECYCLER_VIEW_LEFT_RIGHT_PADDING * 2);
+    int gridWidth = Math.max(containerWidth, state.pickerGridWidth);
+    float scale = (float) containerWidth / gridWidth;
+    int padding = Screen.dp(ReactionsPickerController.RECYCLER_VIEW_LEFT_RIGHT_PADDING);
+    int emojiPickerWidthWithoutPadding = gridWidth - 2 * padding;
     int emojiPickerSpanCount = EmojiLayoutRecyclerController.calculateSpanCount(emojiPickerWidthWithoutPadding, 9, Screen.dp(38));
-    float emojiPickerItemSize = (float) emojiPickerWidthWithoutPadding / emojiPickerSpanCount;
+    float emojiPickerItemSize = scale * emojiPickerWidthWithoutPadding / emojiPickerSpanCount;
     return (float) Math.ceil(((float) buttonsWidth - Screen.dp(12)) / emojiPickerItemSize)
-      * emojiPickerItemSize + Screen.dp(ReactionsPickerController.RECYCLER_VIEW_LEFT_RIGHT_PADDING) + Screen.dp(1);
+      * emojiPickerItemSize + padding * scale + Screen.dp(1);
   }
 
   private class PickerOpenerScrollListener extends RecyclerView.OnScrollListener {
@@ -1180,6 +1209,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
   /*  */
 
   public static class State {
+    private int pickerGridWidth;
     public final Tdlib tdlib;
     public final Options options;
     public final TGMessage message;

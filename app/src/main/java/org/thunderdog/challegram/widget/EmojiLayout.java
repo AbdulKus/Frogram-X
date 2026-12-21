@@ -18,6 +18,9 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.ComposeShader;
+import android.graphics.PorterDuff;
+import android.graphics.RadialGradient;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Shader;
@@ -129,11 +132,10 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
 
   private ShadowView shadowView;
   private View headerFadeView;
-  private View topEdgeFadeView;
   private @Nullable ChatGlassDrawable headerGlass;
-  private int headerFadeColor, topEdgeFadeColor;
-  private @Nullable LinearGradient headerFadeShader, topEdgeFadeShader;
-  private int headerFadeHeight, topEdgeFadeHeight;
+  private int headerFadeColor;
+  private @Nullable LinearGradient headerFadeShader;
+  private int headerFadeHeight;
   private final android.graphics.Paint topContourPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
   private final android.graphics.Path topContourPath = new android.graphics.Path();
   private final android.graphics.RectF topContourRect = new android.graphics.RectF();
@@ -341,6 +343,7 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
     int pillTop = Screen.dp(6f);
     int pillSide = Screen.dp(GlassStyle.SIDE_DP);
     headerFadeView = new View(getContext()) {
+      private final Paint cornerPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
       private final Paint fadePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
       @Override
       protected void onDraw (@NonNull Canvas canvas) {
@@ -359,17 +362,26 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
             },
             new float[] {0f, .20f, .64f, 1f}, Shader.TileMode.CLAMP);
           fadePaint.setShader(headerFadeShader);
+          float r = getTopCornerRadius();
+          Shader arc = new RadialGradient(r, r, r,
+            new int[] {ColorUtils.alphaColor(0f, bg), ColorUtils.alphaColor(.55f, bg), bg, bg},
+            new float[] {0f, .58f, .88f, 1f}, Shader.TileMode.CLAMP);
+          Shader taper = new LinearGradient(.31f * r, .31f * r, .5f * r, .5f * r,
+            Color.WHITE, Color.TRANSPARENT, Shader.TileMode.CLAMP);
+          cornerPaint.setShader(new ComposeShader(arc, taper, PorterDuff.Mode.DST_IN));
         }
         canvas.drawRect(0, 0, getWidth(), h, fadePaint);
+        // Follow both arcs, tapering to zero at the sides below the corners.
+        float r = getTopCornerRadius();
+        int save = canvas.save();
+        canvas.drawRect(0, 0, r, r, cornerPaint);
+        canvas.scale(-1f, 1f, getWidth() * .5f, 0f);
+        canvas.drawRect(0, 0, r, r, cornerPaint);
+        canvas.restoreToCount(save);
       }
     };
     headerFadeView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     headerFadeView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(66f)));
-
-    topEdgeFadeView = new View(getContext());
-    topEdgeFadeView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    topEdgeFadeView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
-    topEdgeFadeView.setVisibility(View.GONE);
 
     headerView = new FrameLayoutFix(getContext()) {
       @Override
@@ -433,7 +445,6 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
     if (themeProvider != null) {
       themeProvider.addThemeInvalidateListener(shadowView);
       themeProvider.addThemeInvalidateListener(headerFadeView);
-      themeProvider.addThemeInvalidateListener(topEdgeFadeView);
       themeProvider.addThemeInvalidateListener(headerView);
     }
     shadowView.setSimpleBottomTransparentShadow(true);
@@ -475,7 +486,6 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
 
     addView(pager);
     addView(headerFadeView);
-    addView(topEdgeFadeView);
     addView(headerView);
     addView(shadowView);
     addView(circleButton);
@@ -572,7 +582,6 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
     }
     updateHeaderSurface();
     if (headerFadeView != null) headerFadeView.invalidate();
-    if (topEdgeFadeView != null) topEdgeFadeView.invalidate();
   }
 
   public void setAllowPremiumFeatures (boolean allowPremiumFeatures) {
@@ -631,7 +640,6 @@ public class EmojiLayout extends FrameLayoutFix implements ViewPager.OnPageChang
     int visibility = needOptimize ? GONE : VISIBLE;
     if (headerView != null) headerView.setVisibility(needOptimize ? INVISIBLE : VISIBLE);
     if (headerFadeView != null) headerFadeView.setVisibility(needOptimize ? INVISIBLE : VISIBLE);
-    if (topEdgeFadeView != null) topEdgeFadeView.setVisibility(GONE);
     if (shadowView != null) shadowView.setVisibility(GONE);
     if (pager != null) pager.setVisibility(visibility);
     if (circleButton != null) circleButton.setVisibility(visibility);

@@ -15,7 +15,10 @@
 package org.thunderdog.challegram.ui;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -58,6 +61,7 @@ import org.thunderdog.challegram.util.StickerSetsDataProvider;
 import org.thunderdog.challegram.util.StringList;
 import org.thunderdog.challegram.v.NewFlowLayoutManager;
 import org.thunderdog.challegram.widget.EmojiLayout;
+import org.thunderdog.challegram.widget.GlassStyle;
 import org.thunderdog.challegram.widget.ForceTouchView;
 import org.thunderdog.challegram.widget.emoji.EmojiLayoutRecyclerController;
 import org.thunderdog.challegram.widget.emoji.EmojiLayoutSectionPager;
@@ -406,9 +410,33 @@ public class EmojiMediaListController extends ViewController<EmojiLayout> implem
         }
       });
 
-      gifsView = new RecyclerView(context()); // (RecyclerView) Views.inflate(R.layout.recycler, contentView);
+      gifsView = new RecyclerView(context()) {
+        private final Path clip = new Path();
+        private final RectF bounds = new RectF();
+
+        @Override
+        protected void dispatchDraw (@NonNull Canvas canvas) {
+          if (getChildCount() == 0) return;
+          // Clip the whole grid, following short rows and the scrolling first/last rows.
+          bounds.setEmpty();
+          for (int i = 0; i < getChildCount(); i++) {
+            View tile = getChildAt(i);
+            bounds.union(tile.getLeft(), tile.getTop(), tile.getRight(), tile.getBottom());
+          }
+          bounds.top = Math.max(bounds.top, getPaddingTop());
+          bounds.bottom = Math.min(bounds.bottom, getHeight() - getPaddingBottom());
+          if (bounds.isEmpty()) return;
+          float radius = Screen.dp(GlassStyle.RADIUS_DP) - getPaddingLeft();
+          clip.rewind();
+          clip.addRoundRect(bounds, radius, radius, Path.Direction.CW);
+          int save = canvas.save();
+          canvas.clipPath(clip);
+          super.dispatchDraw(canvas);
+          canvas.restoreToCount(save);
+        }
+      };
       gifsView.setItemAnimator(null);
-      int sidePadding = Screen.dp(8f);
+      int sidePadding = EmojiLayout.getHorizontalPadding();
       gifsView.setPadding(sidePadding, 0, sidePadding, 0);
       Views.applyBottomInset(gifsView, extraBottomInset);
       gifsView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -437,8 +465,8 @@ public class EmojiMediaListController extends ViewController<EmojiLayout> implem
         public void getItemOffsets (@NonNull Rect outRect, @NonNull View view, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
           int position = parent.getChildAdapterPosition(view);
           if (position == RecyclerView.NO_POSITION) return;
-          int spacing = Screen.dp(6f);
-          outRect.top = manager.isFirstRow(position) ? EmojiLayout.getHeaderSize() + spacing : 0;
+          int spacing = Screen.dp(2f);
+          outRect.top = manager.isFirstRow(position) ? EmojiLayout.getHeaderSize() + sidePadding : 0;
           if (!manager.isLastInRow(position)) {
             if (parent.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) outRect.left = spacing;
             else outRect.right = spacing;
