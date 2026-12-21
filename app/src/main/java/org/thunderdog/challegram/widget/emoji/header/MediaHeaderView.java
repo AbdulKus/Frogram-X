@@ -15,6 +15,13 @@
 package org.thunderdog.challegram.widget.emoji.header;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.Shader;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -47,19 +54,49 @@ public class MediaHeaderView extends RecyclerView {
 
   private MediaAdapter mediaAdapter;
   private EmojiLayout emojiLayout;
+  private final Paint fadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final int fadeWidth = Screen.dp(22f);
+  private LinearGradient leftFade, rightFade;
   
   public MediaHeaderView (@NonNull Context context) {
     super(context);
+    fadePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
     
     setHasFixedSize(true);
     setItemAnimator(new CustomItemAnimator(AnimatorUtils.DECELERATE_INTERPOLATOR, 180));
     setOverScrollMode(Config.HAS_NICE_OVER_SCROLL_EFFECT ? OVER_SCROLL_IF_CONTENT_SCROLLS :OVER_SCROLL_NEVER);
-    setHorizontalFadingEdgeEnabled(true);
-    setFadingEdgeLength(Screen.dp(20f));
     setLayoutManager(new LinearLayoutManager(getContext(), LinearLayoutManager.HORIZONTAL, Lang.rtl()));
     setPadding(EmojiLayout.getHorizontalPadding(), 0, EmojiLayout.getHorizontalPadding(), 0);
     setClipToPadding(false);
     setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+  }
+
+  @Override
+  protected void dispatchDraw (Canvas c) {
+    boolean fadeLeft = canScrollHorizontally(-1);
+    boolean fadeRight = canScrollHorizontally(1);
+    int w = getWidth(), h = getHeight();
+    if ((fadeLeft || fadeRight) && w > 0 && h > 0) {
+      int save = c.saveLayer(0, 0, w, h, null);
+      super.dispatchDraw(c);
+      int fw = Math.min(fadeWidth, w / 2);
+      if (fadeLeft) {
+        if (leftFade == null) leftFade = new LinearGradient(0, 0, fw, 0, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP);
+        fadePaint.setShader(leftFade);
+        c.drawRect(0, 0, fw, h, fadePaint);
+      }
+      if (fadeRight) {
+        if (rightFade == null) rightFade = new LinearGradient(0, 0, fw, 0, Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP);
+        fadePaint.setShader(rightFade);
+        c.save();
+        c.translate(w - fw, 0);
+        c.drawRect(0, 0, fw, h, fadePaint);
+        c.restore();
+      }
+      c.restoreToCount(save);
+    } else {
+      super.dispatchDraw(c);
+    }
   }
   
   public void init (EmojiLayout emojiLayout, ViewController<?> themeProvider, View.OnClickListener onClickListener) {
@@ -128,7 +165,8 @@ public class MediaHeaderView extends RecyclerView {
     int first = ((LinearLayoutManager) getLayoutManager()).findFirstVisibleItemPosition();
     int last = ((LinearLayoutManager) getLayoutManager()).findLastVisibleItemPosition();
     int itemWidth = Screen.dp(44);
-    float sectionsCount = (float) Screen.currentWidth() / itemWidth;
+    int viewWidth = getMeasuredWidth() > 0 ? getMeasuredWidth() : Screen.currentWidth();
+    float sectionsCount = (float) viewWidth / itemWidth;
 
     if (first != -1) {
       int scrollX = first * itemWidth;

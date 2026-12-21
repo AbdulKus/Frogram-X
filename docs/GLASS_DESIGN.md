@@ -228,6 +228,8 @@ This is the reference for new and existing floating UI. Shared implementation:
   live RippleDrawable, preserving the RenderThread press animation.
 - Expand the message reaction grid at a stable column count. Keep the
   rounded reveal aligned with the compact strip and its action buttons.
+  Clip the grid at the expand control and reveal it with the opening factor.
+  The arrow has circular press feedback and no separately painted colour block.
   Opening the Premium picker must not rebind all installed emoji packs.
   Use one continuous sheet fill through expansion, ending at the same
   `filling` colour as the emoji section bar. Swiping the reaction grid to
@@ -321,7 +323,13 @@ This is the reference for new and existing floating UI. Shared implementation:
   the capsule without hiding it. Active emoji/sticker/GIF sections use the
   shared glass pill selection halo and semantic `glassIcon`/`glassActive` roles
   (white/dimmed-white on neutral black themes), cross-fading smoothly with a
-  subtle shift and scale between emoji and stickers/GIFs. Follow both top
+  subtle shift and scale between emoji and stickers/GIFs. Keep the Premium
+  emoji pack list bounded before the trailing stickers/GIF toggle (`48dp` end
+  clearance) and mask overflowing horizontal strip edges with a `DST_OUT`
+  alpha fade on both emoji and media headers so icons never overlap or clip
+  hard against the capsule arcs. Defer showing the panel until IME dismissal
+  completes and size it using `extraBottomInsetWithoutIme` so it never stacks
+  above the soft keyboard. Follow both top
   arcs with the fade on all three pages. Saved GIFs share the attachment
   gallery geometry with 6dp side insets, 2dp gaps, square internal seams
   and a single 20dp outer clip that follows the visible grid.
@@ -402,9 +410,18 @@ This is the reference for new and existing floating UI. Shared implementation:
   dimmed disabled states, and WCAG-checked action colour contrast. The update
   dialog keeps its scrollable changelog, separate progress and actions, accent
   icon in a softly tinted circle and a single 10%-glass-text hairline rule.
+- Chat search reuses the composer glass, 8dp side gutters and bottom clearance.
+  Collapse multiline drafts to the 49dp capsule while exchanging controls in
+  both directions. Use separate round glass arrows for result navigation and
+  an anchored sender menu above the bar. Short lists wrap their rows and long
+  lists scroll within the available space above the keyboard.
 - The chat-search calendar reserves a full month grid and room for all three
   actions. Use the wider two-column layout in landscape, 8dp minimum side
-  clearance, and let the picker scroll vertically in short windows.
+  clearance, and let the picker scroll vertically in short windows. Use `14dp`
+  rounded pill buttons matching `GlassDialogStyle` (`48dp` height) with crisp
+  `glassText` secondary actions and contrasting ink on a solid accent
+  confirmation pill (white fill on neutral black themes, never grey). Reserve
+  dim text for disabled controls.
 - Confirmation sheets keep the title and options on one continuous card fill
   with a thin separator. Light-theme floating group calls use the header
   accent over a 12% tint of the same colour.

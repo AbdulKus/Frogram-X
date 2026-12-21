@@ -76,6 +76,10 @@ public class CircleCounterBadgeView extends FrameLayout implements FactorAnimato
     circleButton.init(icon, size, padding, backgroundColorId, iconColorId);
   }
 
+  public void setGlassSurface (org.thunderdog.challegram.ui.MessagesController controller) {
+    circleButton.setGlassSurface(controller);
+  }
+
   public void setInProgress (boolean inProgress) {
     circleButton.setInProgress(inProgress);
   }

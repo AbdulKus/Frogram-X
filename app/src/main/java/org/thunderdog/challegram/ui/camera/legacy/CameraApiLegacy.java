@@ -284,7 +284,9 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
     exposureIndex = params.getExposureCompensation();
 
     if (features.has(CameraFeatures.FEATURE_FOCUS_ANY)) {
-      if (features.has(CameraFeatures.FEATURE_FOCUS_CONTINUOUS_PICTURE)) {
+      if (manager.useRoundRender() && features.has(CameraFeatures.FEATURE_FOCUS_CONTINUOUS_VIDEO)) {
+        params.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO);
+      } else if (features.has(CameraFeatures.FEATURE_FOCUS_CONTINUOUS_PICTURE)) {
         params.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
       } else if (features.has(CameraFeatures.FEATURE_FOCUS_CONTINUOUS_VIDEO)) {
         params.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO);
@@ -308,21 +310,40 @@ public class CameraApiLegacy extends CameraApi implements Camera.PreviewCallback
     setupCameraSizes(params);
 
     roundFrameRate = 30;
-    if (manager.useRoundRender() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-      int[] range = RoundCapture.bestRange(params.getSupportedPreviewFpsRange(), Settings.instance().prefer60FpsRoundVideos());
-      if (range != null) {
-        int[] original = new int[2];
-        params.getPreviewFpsRange(original);
-        params.setPreviewFpsRange(range[0], range[1]);
+    if (manager.useRoundRender()) {
+      boolean supportsStabilization = params.isVideoStabilizationSupported();
+      boolean prefer60Fps = Settings.instance().prefer60FpsRoundVideos();
+      int[] original = new int[2];
+      params.getPreviewFpsRange(original);
+      int[] range = Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
+        ? RoundCapture.bestRange(params.getSupportedPreviewFpsRange(), prefer60Fps)
+        : null;
+      boolean applied = false;
+      int[][] attempts = range != null
+        ? (supportsStabilization
+          ? (prefer60Fps
+            ? new int[][] {{range[0], range[1], 1}, {range[0], range[1], 0}, {original[0], original[1], 1}, {original[0], original[1], 0}}
+            : new int[][] {{range[0], range[1], 1}, {original[0], original[1], 1}, {range[0], range[1], 0}, {original[0], original[1], 0}})
+          : new int[][] {{range[0], range[1], 0}, {original[0], original[1], 0}})
+        : (supportsStabilization
+          ? new int[][] {{original[0], original[1], 1}, {original[0], original[1], 0}}
+          : new int[][] {{original[0], original[1], 0}});
+      for (int[] attempt : attempts) {
+        params.setPreviewFpsRange(attempt[0], attempt[1]);
+        if (supportsStabilization) {
+          params.setVideoStabilization(attempt[2] == 1);
+        }
         try {
           camera.setParameters(params);
-          roundFrameRate = range[1] / 1000;
-          return;
+          roundFrameRate = attempt[1] / 1000;
+          Log.i(Log.TAG_CAMERA, "round video params: fps=%d, stabilization=%b", roundFrameRate, supportsStabilization && attempt[2] == 1);
+          applied = true;
+          break;
         } catch (RuntimeException unsupportedCombination) {
-          // Camera1 reports ranges independently of the selected preview size.
-          params.setPreviewFpsRange(original[0], original[1]);
+          // Camera1 reports ranges and stabilization independently of the selected preview size.
         }
       }
+      if (applied) return;
     }
     camera.setParameters(params);
   }

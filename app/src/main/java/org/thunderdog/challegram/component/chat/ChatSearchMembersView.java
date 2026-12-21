@@ -3,7 +3,6 @@ package org.thunderdog.challegram.component.chat;
 import android.content.Context;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -20,11 +19,18 @@ import org.thunderdog.challegram.component.attach.CustomItemAnimator;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.DoubleTextWrapper;
 import org.thunderdog.challegram.data.TD;
-import org.thunderdog.challegram.support.ViewSupport;
+import org.thunderdog.challegram.widget.ChatGlassDrawable;
+import org.thunderdog.challegram.widget.GlassAdaptiveForeground;
+import org.thunderdog.challegram.widget.GlassDialogStyle;
+import org.thunderdog.challegram.widget.GlassMenuStyle;
+import org.thunderdog.challegram.widget.GlassStyle;
+import me.vkryl.core.ColorUtils;
 import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.telegram.TdlibCache;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
+import org.thunderdog.challegram.theme.ThemeInvalidateListener;
+import org.thunderdog.challegram.theme.ThemeManager;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.tool.Views;
@@ -46,8 +52,13 @@ import me.vkryl.core.StringUtils;
 import me.vkryl.core.lambda.CancellableRunnable;
 import tgx.td.Td;
 
-public class ChatSearchMembersView extends FrameLayout implements TdlibCache.BasicGroupDataChangeListener {
+public class ChatSearchMembersView extends FrameLayout implements TdlibCache.BasicGroupDataChangeListener, ThemeInvalidateListener {
   private final MessagesController controller;
+  private final FrameLayout menu;
+  private final View footerDivider;
+  private final TextView[] footerButtons = new TextView[2];
+  private final GlassAdaptiveForeground adaptiveForeground = new GlassAdaptiveForeground();
+  private final @Nullable ChatGlassDrawable menuGlass;
   private final CustomRecyclerView usersRecyclerView;
   private final SettingsAdapter adapter;
   private final Tdlib tdlib;
@@ -74,12 +85,36 @@ public class ChatSearchMembersView extends FrameLayout implements TdlibCache.Bas
     this.membersSearcher = new ChatMembersSearcher(tdlib);
 
     setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    setOnClickListener(v -> {
+      if (delegate != null) delegate.onClose();
+    });
+    menu = new FrameLayout(context) {
+      @Override protected void onMeasure (int widthSpec, int heightSpec) {
+        int width = Math.min(MeasureSpec.getSize(widthSpec), Screen.dp(320f));
+        int height = Math.min(MeasureSpec.getSize(heightSpec), Screen.dp(356f));
+        super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+          MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
+      }
+    };
+    menu.setClickable(true);
+    int pad = Screen.dp(GlassMenuStyle.PADDING_DP);
+    menu.setPadding(pad, pad, pad, pad);
+    menuGlass = controller.createMenuGlassSurface(menu);
+    if (menuGlass != null) {
+      menuGlass.setAdaptiveForegroundListener(drawable ->
+        adaptiveForeground.apply(drawable, footerButtons[0], footerButtons[1]));
+      menu.setBackground(menuGlass);
+    }
+    GlassDialogStyle.clipRoundRect(menu, GlassMenuStyle.RADIUS_DP);
+    addView(menu, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START));
     adapter = new SettingsAdapter(controller, this::onClickUserItem, controller) {
       @Override
       protected void modifyChatView (ListItem item, SmallChatView chatView, @Nullable CheckBoxView checkBox, boolean isUpdate) {
         if (item.getViewType() == ListItem.TYPE_CHAT_SMALL) {
           TdApi.MessageSender sender = chatView.getSenderId();
-          chatView.setCheckboxIconVisible(Td.getSenderId(sender) == Td.getSenderId(selectedSender));
+          boolean selected = Td.getSenderId(sender) == Td.getSenderId(selectedSender);
+          chatView.setCheckboxIconVisible(selected);
+          chatView.setBackground(GlassMenuStyle.rowBackground(selected));
         }
       }
     };
@@ -87,9 +122,9 @@ public class ChatSearchMembersView extends FrameLayout implements TdlibCache.Bas
 
     CustomItemAnimator itemAnimator = new CustomItemAnimator(null, 180L);
     usersRecyclerView = (CustomRecyclerView) Views.inflate(context, R.layout.recycler_custom, this);
-    usersRecyclerView.setBackgroundColor(Theme.backgroundColor());
+    usersRecyclerView.setBackground(null);
     usersRecyclerView.setLayoutManager(new LinearLayoutManager(context, RecyclerView.VERTICAL, false));
-    usersRecyclerView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP, 0, 0, 0, Screen.dp(56)));
+    usersRecyclerView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP, 0, 0, 0, Screen.dp(50)));
     usersRecyclerView.setAdapter(adapter);
     usersRecyclerView.setItemAnimator(itemAnimator);
     usersRecyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -105,45 +140,74 @@ public class ChatSearchMembersView extends FrameLayout implements TdlibCache.Bas
         }
       }
     });
-    controller.addThemeBackgroundColorListener(usersRecyclerView, ColorId.background);
+    usersRecyclerView.setMinimumHeight(Screen.dp(56f));
     Views.setScrollBarPosition(usersRecyclerView);
-    addView(usersRecyclerView);
+    menu.addView(usersRecyclerView);
 
-    FrameLayoutFix footerView = new FrameLayoutFix(context) {
-      @Override
-      public boolean onTouchEvent (MotionEvent event) {
-        super.onTouchEvent(event);
-        return true;
-      }
-    };
-    ViewSupport.setThemedBackground(footerView, ColorId.filling, controller);
-    footerView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(56f), Gravity.BOTTOM));
-    addView(footerView);
+    footerDivider = new View(context);
+    footerDivider.setBackgroundColor(ColorUtils.alphaColor(.10f, Theme.getColor(ColorId.glassText)));
+    LayoutParams dividerParams = new LayoutParams(LayoutParams.MATCH_PARENT, Math.max(1, Screen.dp(.75f)), Gravity.BOTTOM);
+    dividerParams.leftMargin = dividerParams.rightMargin = Screen.dp(10f);
+    dividerParams.bottomMargin = Screen.dp(49f);
+    menu.addView(footerDivider, dividerParams);
 
+    android.widget.LinearLayout footer = new android.widget.LinearLayout(context);
+    menu.addView(footer, new LayoutParams(LayoutParams.MATCH_PARENT, Screen.dp(44f), Gravity.BOTTOM));
     for (int i = 0; i < 2; i++) {
       TextView button = new NoScrollTextView(context);
-      int colorId = ColorId.textNeutral;
-      button.setTextColor(Theme.getColor(colorId));
-      controller.addThemeTextColorListener(button, colorId);
-      button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f);
+      int colorId = i == 0 ? ColorId.glassText : ColorId.glassActive;
+      button.setTextColor(i == 0 ? Theme.getColor(colorId) : GlassDialogStyle.actionColor(ThemeManager.instance().currentTheme(false)));
+      if (i == 0) controller.addThemeTextColorListener(button, colorId);
+      button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f);
+      // Avoid setSingleLine(true), which can create a VERY_WIDE layout that centers text offscreen.
+      button.setMaxLines(1);
+      button.setHorizontallyScrolling(false);
+      button.setEllipsize(android.text.TextUtils.TruncateAt.END);
+      button.setPadding(Screen.dp(8f), 0, Screen.dp(8f), 0);
       button.setOnClickListener(this::onClickControlButtons);
-      button.setBackgroundResource(R.drawable.bg_btn_header);
+      button.setBackground(GlassMenuStyle.rowBackground(false));
       button.setGravity(Gravity.CENTER);
-      button.setPadding(Screen.dp(16f), 0, Screen.dp(16f), 0);
-      CharSequence text;
-      if (i == 0) {
-        button.setId(R.id.btn_cancel);
-        button.setText(text = Lang.getString(R.string.Cancel).toUpperCase());
-        button.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(55f), (Lang.rtl() ? Gravity.RIGHT : Gravity.LEFT) | Gravity.BOTTOM));
-      } else {
-        button.setId(R.id.btn_clear);
-        button.setText(text = Lang.getString(R.string.Clear).toUpperCase());
-        button.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(55f), (Lang.rtl() ? Gravity.LEFT : Gravity.RIGHT) | Gravity.BOTTOM));
-      }
-      Views.updateMediumTypeface(button, text);
-      Views.setClickable(button);
-      footerView.addView(button);
+      button.setId(i == 0 ? R.id.btn_cancel : R.id.btn_clear);
+      button.setText(Lang.getString(i == 0 ? R.string.Cancel : R.string.Clear));
+      Views.updateMediumTypeface(button, button.getText());
+      android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f);
+      if (i == 1) lp.setMarginStart(Screen.dp(4f));
+      footer.addView(button, lp);
+      footerButtons[i] = button;
     }
+    controller.addThemeInvalidateListener(this);
+  }
+
+  @Override
+  public void onThemeInvalidate (boolean isTempUpdate) {
+    adaptiveForeground.resetTargets();
+    footerDivider.setBackgroundColor(ColorUtils.alphaColor(.10f, Theme.getColor(ColorId.glassText)));
+    for (int i = 0; i < footerButtons.length; i++) {
+      TextView button = footerButtons[i];
+      if (button != null) {
+        button.setBackground(GlassMenuStyle.rowBackground(false));
+        if (i == 1) button.setTextColor(GlassDialogStyle.actionColor(ThemeManager.instance().currentTheme(false)));
+      }
+    }
+    if (menuGlass != null) {
+      menuGlass.invalidateBackdrop();
+      menuGlass.invalidateForeground();
+    }
+    invalidate();
+  }
+
+  public void setMenuInsets (int top, int bottom) {
+    int side = Screen.dp(GlassStyle.SIDE_DP);
+    setPadding(side, top + side, side, bottom + Screen.dp(GlassMenuStyle.GAP_DP));
+  }
+
+  public void setReveal (float factor) {
+    menu.setAlpha(factor);
+    menu.setTranslationY(Screen.dp(12f) * (1f - factor));
+    menu.setPivotX(Screen.dp(72f));
+    menu.setPivotY(menu.getHeight());
+    menu.setScaleX(.94f + .06f * factor);
+    menu.setScaleY(.94f + .06f * factor);
   }
 
   public void setDelegate (Delegate delegate) {
@@ -341,10 +405,7 @@ public class ChatSearchMembersView extends FrameLayout implements TdlibCache.Bas
       if (offset == 0 && i == 0) {
         if (useGlobalSearch) {
           reuse.add(new ListItem(ListItem.TYPE_HEADER, 0, 0, Lang.getString(R.string.Global), false));
-          reuse.add(new ListItem(ListItem.TYPE_SHADOW_TOP, R.id.shadowTop));
         }
-      } else {
-        reuse.add(new ListItem(ListItem.TYPE_SEPARATOR));
       }
       reuse.add(new ListItem(ListItem.TYPE_CHAT_SMALL).setData(item).setLongId(Td.getSenderId(item.getSenderId())));
     }
@@ -429,33 +490,17 @@ public class ChatSearchMembersView extends FrameLayout implements TdlibCache.Bas
     if (!array.isEmpty() && tdlib.isSelfUserId(array.get(0).getUserId())) {
       newIndex++;
     }
-    if (fromIndex != -1) {
-      if (fromIndex > newIndex) {
-        DoubleTextWrapper wrapper = array.remove(fromIndex);
-        array.add(newIndex, wrapper);
-        final int headerItemCount = getHeaderItemCount();
-        ListItem contentItem, separatorItem;
-        if (fromIndex == 0) {
-          contentItem = adapter.getItems().remove(headerItemCount);
-          separatorItem = adapter.getItems().remove(headerItemCount);
-          adapter.notifyItemRangeRemoved(headerItemCount, 2);
-        } else {
-          int startIndex = headerItemCount + fromIndex * 2;
-          contentItem = adapter.getItems().remove(startIndex);
-          separatorItem = adapter.getItems().remove(startIndex - 1);
-          adapter.notifyItemRangeRemoved(startIndex - 1, 2);
-        }
-
-        if (newIndex == 0) {
-          adapter.getItems().add(headerItemCount, separatorItem);
-          adapter.getItems().add(headerItemCount, contentItem);
-          adapter.notifyItemRangeInserted(headerItemCount, 2);
-        } else {
-          int startIndex = headerItemCount + newIndex * 2 - 1;
-          adapter.getItems().add(startIndex, contentItem);
-          adapter.getItems().add(startIndex, separatorItem);
-          adapter.notifyItemRangeInserted(startIndex, 2);
-        }
+    if (fromIndex != -1 && fromIndex > newIndex) {
+      DoubleTextWrapper wrapper = array.remove(fromIndex);
+      array.add(newIndex, wrapper);
+      int fromAdapter = adapter.indexOfViewByLongId(Td.getSenderId(memberId));
+      int toAdapter = adapter.indexOfViewByLongId(Td.getSenderId(array.get(newIndex == 0 ? 1 : 0).getSenderId()));
+      if (newIndex > 0 && toAdapter != -1) toAdapter++;
+      if (fromAdapter != -1 && toAdapter != -1 && fromAdapter != toAdapter && toAdapter < adapter.getItems().size()) {
+        ListItem contentItem = adapter.getItems().remove(fromAdapter);
+        if (toAdapter > fromAdapter) toAdapter--;
+        adapter.getItems().add(toAdapter, contentItem);
+        adapter.notifyItemMoved(fromAdapter, toAdapter);
       }
     }
   }

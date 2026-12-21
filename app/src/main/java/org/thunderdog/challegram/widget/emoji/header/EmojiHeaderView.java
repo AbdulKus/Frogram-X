@@ -17,8 +17,11 @@ package org.thunderdog.challegram.widget.emoji.header;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Shader;
 import android.view.Gravity;
 import android.view.View;
@@ -77,18 +80,49 @@ public class EmojiHeaderView extends FrameLayout implements FactorAnimator.Targe
     adapter = new EmojiLayoutEmojiHeaderAdapter(manager, themeProvider, emojiSections, expandableSections);
 
     recyclerView = new RecyclerView(context) {
+      private final Paint fadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+      private final int fadeWidth = Screen.dp(20f);
+      private LinearGradient leftFade, rightFade;
+      {
+        fadePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+      }
       @Override
       protected void onLayout (boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed, l, t, r, b);
         checkShadow();
       }
+      @Override
+      protected void dispatchDraw (Canvas c) {
+        boolean fadeLeft = canScrollHorizontally(-1);
+        boolean fadeRight = canScrollHorizontally(1);
+        int w = getWidth(), h = getHeight();
+        if ((fadeLeft || fadeRight) && w > 0 && h > 0) {
+          int save = c.saveLayer(0, 0, w, h, null);
+          super.dispatchDraw(c);
+          int fw = Math.min(fadeWidth, w / 2);
+          if (fadeLeft) {
+            if (leftFade == null) leftFade = new LinearGradient(0, 0, fw, 0, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP);
+            fadePaint.setShader(leftFade);
+            c.drawRect(0, 0, fw, h, fadePaint);
+          }
+          if (fadeRight) {
+            if (rightFade == null) rightFade = new LinearGradient(0, 0, fw, 0, Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP);
+            fadePaint.setShader(rightFade);
+            c.save();
+            c.translate(w - fw, 0);
+            c.drawRect(0, 0, fw, h, fadePaint);
+            c.restore();
+          }
+          c.restoreToCount(save);
+        } else {
+          super.dispatchDraw(c);
+        }
+      }
     };
     recyclerView.setItemAnimator(new CustomItemAnimator(AnimatorUtils.DECELERATE_INTERPOLATOR, 180));
     recyclerView.setOverScrollMode(Config.HAS_NICE_OVER_SCROLL_EFFECT ? OVER_SCROLL_IF_CONTENT_SCROLLS : OVER_SCROLL_NEVER);
-    recyclerView.setHorizontalFadingEdgeEnabled(true);
-    recyclerView.setFadingEdgeLength(Screen.dp(20f));
     recyclerView.setLayoutManager(manager);
-    recyclerView.setPadding(Screen.dp(DEFAULT_PADDING), 0, Screen.dp(DEFAULT_PADDING + 44), 0);
+    recyclerView.setPadding(Screen.dp(DEFAULT_PADDING), 0, Screen.dp(DEFAULT_PADDING), 0);
     recyclerView.setClipToPadding(false);
     recyclerView.setAdapter(adapter);
     recyclerView.setVisibility(GONE);
@@ -102,15 +136,17 @@ public class EmojiHeaderView extends FrameLayout implements FactorAnimator.Targe
 
     goToMediaPageSection = new EmojiSectionView(context);
     goToMediaPageSection.setSection(new EmojiSection(emojiLayout, EmojiSection.SECTION_SWITCH_TO_MEDIA, R.drawable.deproko_baseline_stickers_24, 0).setActiveDisabled());
-    goToMediaPageSection.setForceWidth(Screen.dp(48));
+    goToMediaPageSection.setForceWidth(Screen.dp(44));
     goToMediaPageSection.setId(R.id.btn_section);
-    checkAllowMedia();
     if (themeProvider != null) {
       themeProvider.addThemeInvalidateListener(goToMediaPageSection);
       themeProvider.addThemeInvalidateListener(this);
     }
 
-    addView(goToMediaPageSection, FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT));
+    FrameLayoutFix.LayoutParams mediaBtnParams = FrameLayoutFix.newParams(Screen.dp(44), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
+    mediaBtnParams.setMarginEnd(Screen.dp(4));
+    addView(goToMediaPageSection, mediaBtnParams);
+    checkAllowMedia();
 
     emojiHeaderViewNonPremium = new EmojiHeaderViewNonPremium(context);
     emojiHeaderViewNonPremium.init(emojiLayout, themeProvider, allowMedia);
@@ -131,8 +167,17 @@ public class EmojiHeaderView extends FrameLayout implements FactorAnimator.Targe
   }
 
   private void checkAllowMedia () {
-    goToMediaPageSection.setVisibility(allowMedia && mediaMustBeVisibility ? VISIBLE : GONE);
-    recyclerView.setPadding(Screen.dp(DEFAULT_PADDING), 0, Screen.dp(DEFAULT_PADDING + (allowMedia ? 44 : 0)), 0);
+    boolean showMediaButton = allowMedia && mediaMustBeVisibility;
+    goToMediaPageSection.setVisibility(showMediaButton ? VISIBLE : GONE);
+    int endMargin = showMediaButton ? Screen.dp(48) : 0;
+    ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) recyclerView.getLayoutParams();
+    if (lp != null && lp.getMarginEnd() != endMargin) {
+      lp.setMarginEnd(endMargin);
+      recyclerView.setLayoutParams(lp);
+    }
+    int startPad = Screen.dp(DEFAULT_PADDING);
+    int endPad = showMediaButton ? Screen.dp(2) : Screen.dp(DEFAULT_PADDING);
+    recyclerView.setPaddingRelative(startPad, 0, endPad, 0);
   }
 
   public void setSectionsOnClickListener (OnClickListener onClickListener) {
@@ -167,7 +212,8 @@ public class EmojiHeaderView extends FrameLayout implements FactorAnimator.Targe
     int first = adapter.manager.findFirstVisibleItemPosition();
     int last = adapter.manager.findLastVisibleItemPosition();
     int itemWidth = Screen.dp(44);
-    float sectionsCount = (float) Screen.currentWidth() / itemWidth;
+    int viewWidth = recyclerView.getMeasuredWidth() > 0 ? recyclerView.getMeasuredWidth() : Screen.currentWidth();
+    float sectionsCount = (float) viewWidth / itemWidth;
 
     if (first != -1) {
       int scrollX = first * itemWidth;

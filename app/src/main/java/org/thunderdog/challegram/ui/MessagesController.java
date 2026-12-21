@@ -255,7 +255,7 @@ import org.thunderdog.challegram.widget.KeyboardFrameLayout;
 import org.thunderdog.challegram.widget.NoScrollTextView;
 import org.thunderdog.challegram.widget.PopupLayout;
 import org.thunderdog.challegram.widget.ProgressComponentView;
-import org.thunderdog.challegram.widget.RippleRevealView;
+import org.thunderdog.challegram.widget.GlassRippleDrawable;
 import org.thunderdog.challegram.widget.SendAsFileButton;
 import org.thunderdog.challegram.widget.SendButton;
 import org.thunderdog.challegram.widget.SeparatorView;
@@ -578,7 +578,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
       child == goToNextFoundMessageButtonBadge || child == goToPrevFoundMessageButtonBadge || child == bottomBar;
     boolean composer = newChatInput && (child == composerGlassView || child == bottomWrap || child == replyBarView ||
       child == emojiButton || child == sendAsFileButton || child == attachButtons || child == sendButton || child == messageSenderButton);
-    return action || composer ? 1f - recordingUiHidden.getFloatValue() : 1f;
+    float alpha = action || composer ? 1f - recordingUiHidden.getFloatValue() : 1f;
+    if (composer && child != composerGlassView && searchControlsFactor > 0f) {
+      alpha *= MathUtils.clamp(1f - searchControlsFactor * 2f);
+    }
+    return alpha;
   }
 
   private float floatingPlayerOffset;
@@ -727,14 +731,18 @@ public class MessagesController extends ViewController<MessagesController.Argume
           wrapParams != null ? wrapParams.bottomMargin : 0, inputTop, shown, getReplyOffset(), getKeyboardOffset(), getAttachedFilesOffset(), Screen.dp(6f));
       }
     }
-    // Channel search controls can cover the list even when there is no composer.
-    return Math.max(bottom, Math.round(getSearchControlsOffset()));
+    return Math.round(MathUtils.fromTo(bottom, extraBottomInset + searchBarInset(), MathUtils.clamp(searchControlsFactor)));
   }
 
   private void applyComposerAdaptiveForeground (ChatGlassDrawable drawable) {
     adaptiveForeground.apply(
       drawable, inputView, replyBarView, emojiButton, mediaButton, cameraButton, scheduleButton, commandButton,
       sendAsFileButton, sendButton, recordButton, messageSenderButton);
+    if (searchControlsFactor > 0f) {
+      adaptiveForeground.apply(drawable, searchJumpToDateButton, searchByButton, searchCounterView,
+        searchMessagesFilterIndex == 0 ? searchSetTypeFilterButton : null,
+        !searchMessagesFilterMode ? searchShowOnlyFoundButton : null);
+    }
   }
 
   private boolean syncFloatingLayout () {
@@ -763,14 +771,32 @@ public class MessagesController extends ViewController<MessagesController.Argume
     int bottom = calculateFloatingBottomInset();
     View composer = getComposerContent();
     boolean hasComposer = composer != null && composer.getHeight() > 0;
-    if (composerGlassView != null) composerGlassView.setVisibility(newChatInput && bottomWrap.getVisibility() == View.VISIBLE && hasComposer ? View.VISIBLE : View.GONE);
-    if (newChatInput && bottomWrap.getVisibility() == View.VISIBLE && hasComposer) {
+    float search = MathUtils.clamp(searchControlsFactor);
+    boolean showComposer = bottomWrap.getVisibility() == View.VISIBLE && hasComposer;
+    if (composerGlassView != null) composerGlassView.setVisibility(newChatInput && (showComposer || search > 0f) ? View.VISIBLE : View.GONE);
+    if (newChatInput && (showComposer || search > 0f)) {
       float top = bottomWrap.getY() + composer.getTop();
       if (getReplyOffset() > 0f && replyBarView != null) top = Math.min(top, replyBarView.getY());
       // Reserve the reply row once; animate the drawable inset, never the View height.
       float inputTop = bottomWrap.getY() + composer.getTop();
       int reserve = replyBarView != null ? replyBarView.getLayoutParams().height + Math.max(0, composer.getTop()) : 0;
       int height = composer.getHeight() + reserve;
+      float origin = inputTop - reserve;
+      if (search > 0f && searchControlsLayout != null) {
+        // Keep one backdrop capture, shrinking multiline drafts towards the bottom edge.
+        int targetHeight = searchControlsLayout.getHeight() > 0 ? searchControlsLayout.getHeight() : Screen.dp(49f);
+        float targetBottom = searchControlsLayout.getHeight() > 0
+          ? searchControlsLayout.getBottom()
+          : contentView.getHeight() - extraBottomInset - Screen.dp(6f) - getFloatingBottomClearance();
+        float targetTop = searchControlsLayout.getHeight() > 0 ? searchControlsLayout.getTop() : targetBottom - targetHeight;
+        float morph = showComposer ? search : 1f;
+        height = showComposer ? Math.max(height, targetHeight) : targetHeight;
+        origin = MathUtils.fromTo(inputTop + composer.getHeight(), targetBottom, morph) - height;
+        top = MathUtils.fromTo(top, targetTop, morph);
+        composerGlassView.setAlpha(showComposer ? 1f : search);
+      } else {
+        composerGlassView.setAlpha(1f);
+      }
       // This decorative sibling follows the laid-out text in the same frame.
       // Requesting a new layout here draws the new top with the old height first.
       if (composerGlassView.getHeight() != height) {
@@ -778,9 +804,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
           composerGlassView.getRight(), composerGlassView.getTop() + height);
         if (inputGlass != null) inputGlass.setBounds(0, 0, composerGlassView.getWidth(), height);
       }
-      composerGlassView.setTranslationY(inputTop - reserve);
+      composerGlassView.setTranslationY(origin);
       if (inputGlass != null) {
-        inputGlass.setTopInset(Math.max(0f, top - (inputTop - reserve)));
+        inputGlass.setTopInset(Math.max(0f, top - origin));
       }
       // Use the same geometry as measurement; stale child coordinates during an
       // IME resize must not change the padding after a jump has been laid out.
@@ -1357,25 +1383,18 @@ public class MessagesController extends ViewController<MessagesController.Argume
     checkScrollButtonOffsets();
     updateMessagesViewInset();
     onMessagesFrameChanged();
-    if (searchControlsForChannel) {
-      Views.setLayoutHeight(searchControlsLayout, Screen.dp(48f) + extraBottomInset);
-    }
-    Views.setPaddingBottom(searchControlsReveal, extraBottomInset);
-    if (searchControlsLayout != null && needSearchControlsTranslate()) {
-      searchControlsLayout.setTranslationY((Screen.dp(49f) + extraBottomInset) * (1f - searchControlsFactor));
-    }
     updateSearchControlsInset();
     updateCommandKeyboardHeight();
   }
 
+  private int searchBarInset () {
+    return Screen.dp(49f) + 2 * Screen.dp(6f) + getFloatingBottomClearance();
+  }
+
   private void updateSearchControlsInset () {
-    if (searchControlsLayout != null) {
-      for (int i = 0; i < searchControlsLayout.getChildCount(); i++) {
-        View view = searchControlsLayout.getChildAt(i);
-        if (view != null && view != searchControlsReveal) {
-          Views.setBottomMargin(view, extraBottomInset / 2);
-        }
-      }
+    Views.setBottomMargin(searchControlsLayout, extraBottomInset + Screen.dp(6f) + getFloatingBottomClearance());
+    if (searchByUserViewWrapper != null) {
+      searchByUserViewWrapper.setMenuInsets(floatingOverlayTop, extraBottomInset + Screen.dp(49f + 6f) + getFloatingBottomClearance());
     }
   }
 
@@ -1837,12 +1856,14 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
     goToNextFoundMessageButtonBadge = new CircleCounterBadgeView(this, R.id.btn_search_next, this, null);
     goToNextFoundMessageButtonBadge.init(R.drawable.baseline_keyboard_arrow_up_24, 48f, 4f, ColorId.circleButtonChat, ColorId.circleButtonChatIcon);
+    goToNextFoundMessageButtonBadge.setGlassSurface(this);
     goToNextFoundMessageButtonBadge.setTranslationX(CircleCounterBadgeView.BUTTON_WRAPPER_WIDTH);
     goToNextFoundMessageButtonBadge.setTranslationY(Screen.dp(16 - 74));
     goToNextFoundMessageButtonBadge.setEnabled(false, false);
 
     goToPrevFoundMessageButtonBadge = new CircleCounterBadgeView(this, R.id.btn_search_prev, this, null);
     goToPrevFoundMessageButtonBadge.init(R.drawable.baseline_keyboard_arrow_down_24, 48f, 4f, ColorId.circleButtonChat, ColorId.circleButtonChatIcon);
+    goToPrevFoundMessageButtonBadge.setGlassSurface(this);
     goToPrevFoundMessageButtonBadge.setTranslationX(CircleCounterBadgeView.BUTTON_WRAPPER_WIDTH);
     goToPrevFoundMessageButtonBadge.setEnabled(false, false);
     searchNavigationButtonVisibleAnimator.setValue(false, false);
@@ -8557,11 +8578,18 @@ public class MessagesController extends ViewController<MessagesController.Argume
     if (reactionsButtonWrap != null) {
       reactionsButtonWrap.setTranslationY(getReactionButtonY());
     }
+    float searchBadgeShift = 0f;
+    if (searchControlsFactor > 0f && bottomWrap != null && bottomWrap.getVisibility() == View.VISIBLE && bottomWrap.getHeight() > 0) {
+      int collapsed = extraBottomInset + searchBarInset();
+      if (bottomWrap.getHeight() > collapsed) {
+        searchBadgeShift = (bottomWrap.getHeight() - collapsed) * MathUtils.clamp(searchControlsFactor);
+      }
+    }
     if (goToPrevFoundMessageButtonBadge != null) {
-      goToPrevFoundMessageButtonBadge.setTranslationY(offsetY);
+      goToPrevFoundMessageButtonBadge.setTranslationY(offsetY + searchBadgeShift);
     }
     if (goToNextFoundMessageButtonBadge != null) {
-      goToNextFoundMessageButtonBadge.setTranslationY(offsetY - Screen.dp(74 - 16));
+      goToNextFoundMessageButtonBadge.setTranslationY(offsetY + searchBadgeShift - Screen.dp(74 - 16));
     }
     updateBottomBarStyle();
   }
@@ -9287,7 +9315,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       return;
     }
 
-    if (emojiShown) {
+    if (emojiShown || showEmojiAfterIme) {
       commandsState = emojiState;
       forceCloseEmojiKeyboard();
     } else {
@@ -10583,7 +10611,15 @@ public class MessagesController extends ViewController<MessagesController.Argume
         }
         if (commandsShown) forceCloseCommandsKeyboard();
       }
+      if (visible && !showEmojiAfterIme && emojiShown) {
+        closeEmojiKeyboard(true);
+      }
       boolean result = super.onKeyboardStateChanged(visible);
+      if (!visible && showEmojiAfterIme) {
+        showEmojiAfterIme = false;
+        contentView.removeCallbacks(finishEmojiImeHandoff);
+        showEmojiPanel();
+      }
       if (!visible && showCommandsAfterIme) {
         showCommandsAfterIme = false;
         keyboardWrapper.removeCallbacks(finishCommandsImeHandoff);
@@ -10626,7 +10662,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     }
 
     if (!fromTop) {
-      if (emojiShown) {
+      if (emojiShown || showEmojiAfterIme) {
         if (commit) {
           emojiState = false;
           closeEmojiKeyboard();
@@ -10645,10 +10681,29 @@ public class MessagesController extends ViewController<MessagesController.Argume
     return super.performOnBackPressed(fromTop, commit);
   }
 
-  private boolean emojiShown, emojiState;
+  private boolean emojiShown, emojiState, showEmojiAfterIme;
+  private final Runnable finishEmojiImeHandoff = () -> {
+    if (!showEmojiAfterIme) return;
+    showEmojiAfterIme = false;
+    // Never draw the emoji panel stacked above a soft keyboard that refused to hide.
+    if (!isImeInsetVisible()) {
+      showEmojiPanel();
+    } else if (emojiButton != null) {
+      emojiButton.setImageResource(getTargetIcon(true));
+    }
+  };
+
+  private boolean isImeInsetVisible () {
+    return getKeyboardState() || extraBottomInset > extraBottomInsetWithoutIme;
+  }
 
   private void toggleEmojiKeyboard () {
-    if (emojiShown) {
+    if (showEmojiAfterIme) {
+      showEmojiAfterIme = false;
+      if (contentView != null) contentView.removeCallbacks(finishEmojiImeHandoff);
+      emojiButton.setImageResource(getTargetIcon(true));
+      Keyboard.show(inputView);
+    } else if (emojiShown) {
       closeEmojiKeyboard();
     } else {
       openEmojiKeyboard();
@@ -10677,8 +10732,15 @@ public class MessagesController extends ViewController<MessagesController.Argume
     }
   }
 
+  private void showEmojiPanel () {
+    if (emojiKeyboardFrameLayout == null) return;
+    emojiKeyboardFrameLayout.setVisible(true);
+    setEmojiShown(true, true);
+    emojiButton.setImageResource(emojiState ? R.drawable.baseline_keyboard_24 : R.drawable.baseline_direction_arrow_down_24);
+  }
+
   private void openEmojiKeyboard () {
-    if (!emojiShown) {
+    if (!emojiShown && !showEmojiAfterIme) {
       if (emojiKeyboardFrameLayout == null) {
         emojiKeyboardFrameLayout = new KeyboardFrameLayout(context());
         emojiKeyboardFrameLayout.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -10717,23 +10779,23 @@ public class MessagesController extends ViewController<MessagesController.Argume
         emojiLayout.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         bottomWrap.addView(emojiKeyboardFrameLayout);
       }
-      emojiKeyboardFrameLayout.setVisible(true);
-
-      // updateButtonsY();
 
       if (commandsShown) {
         emojiState = commandsState;
         forceCloseCommandsKeyboard();
       } else {
-        emojiState = getKeyboardState();
+        emojiState = isImeInsetVisible();
       }
 
-      setEmojiShown(true, true);
-      if (emojiState) {
+      if (emojiState && isImeInsetVisible()) {
+        // Wait for the IME to report dismissal so the emoji panel never stacks above it.
+        showEmojiAfterIme = true;
         emojiButton.setImageResource(R.drawable.baseline_keyboard_24);
+        contentView.removeCallbacks(finishEmojiImeHandoff);
+        contentView.postDelayed(finishEmojiImeHandoff, 550L);
         emojiKeyboardFrameLayout.hideKeyboard(inputView);
       } else {
-        emojiButton.setImageResource(R.drawable.baseline_direction_arrow_down_24);
+        showEmojiPanel();
       }
     }
   }
@@ -10756,7 +10818,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
   private void setEmojiShown (boolean emojiShown, boolean animated) {
     if (this.emojiShown != emojiShown) {
       this.emojiShown = emojiShown;
-      if (emojiShown) {
+      if (emojiShown && isImeInsetVisible()) {
         hideSoftwareKeyboard();
       }
       updateEmojiStatus();
@@ -10770,6 +10832,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   private void forceCloseEmojiKeyboard () {
+    showEmojiAfterIme = false;
+    if (contentView != null) contentView.removeCallbacks(finishEmojiImeHandoff);
     if (emojiShown) {
       if (emojiKeyboardFrameLayout != null) {
         emojiKeyboardFrameLayout.setVisible(false);
@@ -10784,6 +10848,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   private void closeEmojiKeyboard (boolean byKeyboardOpen) {
+    showEmojiAfterIme = false;
+    if (contentView != null) contentView.removeCallbacks(finishEmojiImeHandoff);
     if (emojiShown) {
       if (emojiKeyboardFrameLayout != null) {
         emojiKeyboardFrameLayout.setVisible(false);
@@ -13287,7 +13353,6 @@ public class MessagesController extends ViewController<MessagesController.Argume
   // Messages search
 
   private FrameLayoutFix searchControlsLayout;
-  private RippleRevealView searchControlsReveal;
   private ImageView searchByButton;
   private ImageView searchJumpToDateButton;
   private TextView searchCounterView;
@@ -13312,8 +13377,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
     boolean isVisible = canSetSearchFilteredMode();
     if (searchShowOnlyFoundButton != null && searchCounterView != null && searchProgressView != null) {
       searchShowOnlyFoundButton.setVisibility(isVisible ? View.VISIBLE : View.GONE);
-      searchCounterView.setTranslationX(isVisible ? 0 : Screen.dp(42.5f));
-      searchProgressView.setTranslationX(isVisible ? 0 : Screen.dp(42.5f));
+      searchCounterView.setTranslationX(isVisible ? 0 : Screen.dp(34f));
+      searchProgressView.setTranslationX(isVisible ? 0 : Screen.dp(34f));
     }
     if (!isVisible) {
       onSetSearchFilteredShowMode(false);
@@ -13322,7 +13387,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   private void setSearchByVisible (boolean isVisible) {
     searchByButton.setVisibility(isVisible ? View.VISIBLE : View.GONE);
-    searchSetTypeFilterButton.setTranslationX(isVisible ? 0 : Screen.dp(-42.5f));
+    searchSetTypeFilterButton.setTranslationX(isVisible ? 0 : Screen.dp(-48f));
   }
 
   private TdApi.Function<?> jumpToDateRequest;
@@ -13503,9 +13568,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
     RelativeLayout.LayoutParams rp;
     FrameLayoutFix.LayoutParams fp;
 
-    rp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-    rp.addRule(RelativeLayout.ALIGN_TOP, R.id.msg_bottom);
-    rp.addRule(RelativeLayout.ALIGN_BOTTOM, R.id.msg_bottom);
+    rp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(49f));
+    rp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
+    rp.leftMargin = rp.rightMargin = Screen.dp(GlassStyle.SIDE_DP);
 
     searchControlsLayout = new FrameLayoutFix(context) {
       @Override
@@ -13518,23 +13583,12 @@ public class MessagesController extends ViewController<MessagesController.Argume
         return getSearchTransformFactor() > 0f;
       }
 
-      /*@Override
-      protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
-        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(heightMeasureSpec), MeasureSpec.EXACTLY));
-      }*/
     };
-    searchControlsLayout.setMinimumHeight(Screen.dp(49f));
     searchControlsLayout.setLayoutParams(rp);
 
-    searchControlsReveal = new RippleRevealView(context);
-    searchControlsReveal.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-    searchControlsLayout.addView(searchControlsReveal);
-    Views.setPaddingBottom(searchControlsReveal, extraBottomInset);
-    addThemeInvalidateListener(searchControlsReveal);
-
-    fp = FrameLayoutFix.newParams(Screen.dp(52f), Screen.dp(49f), Gravity.LEFT | Gravity.CENTER_VERTICAL);
-    fp.leftMargin = Screen.dp(42.5f);
-    searchByButton = Views.newImageButton(context, R.drawable.baseline_person_24, ColorId.icon, this);
+    fp = FrameLayoutFix.newParams(Screen.dp(48f), Screen.dp(49f), Gravity.LEFT | Gravity.CENTER_VERTICAL);
+    fp.leftMargin = Screen.dp(52f);
+    searchByButton = Views.newImageButton(context, R.drawable.baseline_person_24, ColorId.glassIcon, this);
     searchByButton.setId(R.id.btn_search_by);
     searchByButton.setOnClickListener(onClickListener);
     searchByButton.setLayoutParams(fp);
@@ -13547,33 +13601,34 @@ public class MessagesController extends ViewController<MessagesController.Argume
     searchByAvatarView.setPadding(Screen.dp(16), Screen.dp(14.5f), Screen.dp(16), Screen.dp(14.5f));
     searchControlsLayout.addView(searchByAvatarView);
 
-    fp = FrameLayoutFix.newParams(Screen.dp(52f), Screen.dp(49f), Gravity.LEFT | Gravity.CENTER_VERTICAL);
-    searchJumpToDateButton = Views.newImageButton(context, R.drawable.baseline_date_range_24, ColorId.icon, this);
+    fp = FrameLayoutFix.newParams(Screen.dp(48f), Screen.dp(49f), Gravity.LEFT | Gravity.CENTER_VERTICAL);
+    fp.leftMargin = Screen.dp(4f);
+    searchJumpToDateButton = Views.newImageButton(context, R.drawable.baseline_date_range_24, ColorId.glassIcon, this);
     searchJumpToDateButton.setId(R.id.btn_search_jump);
     searchJumpToDateButton.setOnClickListener(onClickListener);
     searchJumpToDateButton.setLayoutParams(fp);
     searchControlsLayout.addView(searchJumpToDateButton);
 
-    fp = FrameLayoutFix.newParams(Screen.dp(52f), Screen.dp(49f), Gravity.LEFT | Gravity.CENTER_VERTICAL);
-    fp.leftMargin = Screen.dp(42.5f * 2);
-    searchSetTypeFilterButton = Views.newImageButton(context, R.drawable.baseline_filter_variant_remove_24, ColorId.icon, this);
+    fp = FrameLayoutFix.newParams(Screen.dp(48f), Screen.dp(49f), Gravity.LEFT | Gravity.CENTER_VERTICAL);
+    fp.leftMargin = Screen.dp(100f);
+    searchSetTypeFilterButton = Views.newImageButton(context, R.drawable.baseline_filter_variant_remove_24, ColorId.glassIcon, this);
     searchSetTypeFilterButton.setId(R.id.btn_search_setTypeFilter);
     searchSetTypeFilterButton.setOnClickListener(onClickListener);
     searchSetTypeFilterButton.setLayoutParams(fp);
     searchControlsLayout.addView(searchSetTypeFilterButton);
 
-    fp = FrameLayoutFix.newParams(Screen.dp(52f), Screen.dp(49f), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-    searchShowOnlyFoundButton = Views.newImageButton(context, R.drawable.baseline_text_search_variant_24, ColorId.icon, this);
+    fp = FrameLayoutFix.newParams(Screen.dp(48f), Screen.dp(49f), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+    fp.rightMargin = Screen.dp(4f);
+    searchShowOnlyFoundButton = Views.newImageButton(context, R.drawable.baseline_text_search_variant_24, ColorId.glassIcon, this);
     searchShowOnlyFoundButton.setId(R.id.btn_search_onlyResult);
     searchShowOnlyFoundButton.setOnClickListener(onClickListener);
-    searchShowOnlyFoundButton.setPadding(0, 0, Screen.dp(12f), 0);
     searchShowOnlyFoundButton.setLayoutParams(fp);
     searchControlsLayout.addView(searchShowOnlyFoundButton);
 
     final int padding = Screen.dp(22f);
     fp = FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-    fp.rightMargin = Screen.dp(60);
-    fp.leftMargin = Screen.dp(5f) + padding;
+    fp.rightMargin = Screen.dp(56f);
+    fp.leftMargin = Screen.dp(152f);
     searchCounterView = new NoScrollTextView(context) {
       @Override
       protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
@@ -13588,13 +13643,13 @@ public class MessagesController extends ViewController<MessagesController.Argume
     searchCounterView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f);
     searchCounterView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
     searchCounterView.setTypeface(Fonts.getRobotoMedium());
-    searchCounterView.setTextColor(Theme.textAccentColor());
-    addThemeTextAccentColorListener(searchCounterView);
+    searchCounterView.setTextColor(Theme.getColor(ColorId.glassText));
+    addThemeTextColorListener(searchCounterView, ColorId.glassText);
     searchCounterView.setLayoutParams(fp);
     searchControlsLayout.addView(searchCounterView);
 
     fp = FrameLayoutFix.newParams(Screen.dp(49f), Screen.dp(49f), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-    fp.rightMargin = Screen.dp(60);
+    fp.rightMargin = Screen.dp(56f);
     searchProgressView = new ProgressComponentView(context);
     searchProgressView.initCustom(4.5f, 0f, 10f);
     searchProgressView.setLayoutParams(fp);
@@ -13602,12 +13657,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
     searchControlsLayout.addView(searchProgressView);
     addThemeInvalidateListener(searchProgressView);
 
+    updateSearchColors();
     setSearchInProgress(0f);
     setSearchControlsFactor(0f);
     updateSearchControlsInset();
   }
-
-  private boolean searchControlsForChannel;
 
   private void resetSearchControls () {
     resetSearchControls(false);
@@ -13627,26 +13681,6 @@ public class MessagesController extends ViewController<MessagesController.Argume
       checkSearchFilteredModeButton(animated);
       setSearchControlsFactor(0f);
       updateSearchNavigation();
-
-      boolean isChannel = tdlib.isChannelChat(chat);
-      if (searchControlsForChannel != isChannel) {
-        searchControlsForChannel = isChannel;
-
-        RelativeLayout.LayoutParams rp = (RelativeLayout.LayoutParams) searchControlsLayout.getLayoutParams();
-        if (isChannel) {
-          rp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
-          rp.addRule(RelativeLayout.ALIGN_BOTTOM, 0);
-          rp.addRule(RelativeLayout.ALIGN_TOP, 0);
-          rp.height = Screen.dp(48f) + extraBottomInset;
-        } else {
-          rp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM, 0);
-          rp.addRule(RelativeLayout.ALIGN_BOTTOM, R.id.msg_bottom);
-          rp.addRule(RelativeLayout.ALIGN_TOP, R.id.msg_bottom);
-          rp.height = ViewGroup.LayoutParams.MATCH_PARENT;
-        }
-
-        searchControlsLayout.setLayoutParams(rp);
-      }
     }
     if (goToPrevFoundMessageButtonBadge != null && goToNextFoundMessageButtonBadge != null) {
       goToNextFoundMessageButtonBadge.setEnabled(false, animated);
@@ -13693,11 +13727,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   private void updateSearchNavigation () {
     if (searchControlsLayout != null) {
-      float maxAlpha = searchControlsFactor;
-
-      float counterAlpha = maxAlpha * (1f - searchInProgressFactor);
+      float counterAlpha = 1f - searchInProgressFactor;
       float counterScale = .6f + .4f * (1f - searchInProgressFactor);
-      float progressAlpha = maxAlpha * searchInProgressFactor;
+      float progressAlpha = searchInProgressFactor;
       float progressScale = .6f + .4f * searchInProgressFactor;
 
       searchCounterView.setAlpha(counterAlpha);
@@ -13718,21 +13750,27 @@ public class MessagesController extends ViewController<MessagesController.Argume
     if (this.searchControlsLayout != null) {
       if (searchControlsFactor != factor) {
         searchControlsFactor = factor;
-        searchJumpToDateButton.setAlpha(factor);
-        searchByButton.setAlpha(factor);
-        searchShowOnlyFoundButton.setAlpha(factor);
-        searchByAvatarView.setAlpha(factor);
-        searchSetTypeFilterButton.setAlpha(factor);
-        updateSearchNavigation();
-      }
-      boolean translate = needSearchControlsTranslate();
-      searchControlsReveal.setRevealFactor(translate ? 1f : factor);
-      searchControlsLayout.setTranslationY(translate ? (Screen.dp(49f) + extraBottomInset) * (1f - factor) : 0f);
-      if (translate) {
+        float reveal = MathUtils.clamp((factor - .35f) / .65f);
+        searchControlsLayout.setVisibility(factor > 0f ? View.VISIBLE : View.INVISIBLE);
+        searchControlsLayout.setAlpha(reveal);
+        searchControlsLayout.setTranslationY(Screen.dp(6f) * (1f - reveal));
+        contentView.invalidate();
+        if (inputGlass != null) inputGlass.invalidateForeground();
         checkScrollButtonOffsets();
         updateFloatingInsets();
       }
     }
+  }
+
+  private void updateSearchColors () {
+    if (searchControlsLayout == null) return;
+    int ripple = ColorUtils.alphaColor(.14f, Theme.getColor(ColorId.glassActive));
+    for (View button : new View[]{searchJumpToDateButton, searchByButton, searchByAvatarView, searchSetTypeFilterButton, searchShowOnlyFoundButton}) {
+      button.setBackground(new GlassRippleDrawable(ripple, true));
+    }
+    searchSetTypeFilterButton.setColorFilter(Theme.getColor(searchMessagesFilterIndex == 0 ? ColorId.glassIcon : ColorId.glassActive));
+    searchShowOnlyFoundButton.setColorFilter(Theme.getColor(searchMessagesFilterMode ? ColorId.glassActive : ColorId.glassIcon));
+    searchProgressView.setProgressColor(Theme.getColor(ColorId.glassActive));
   }
 
   private boolean needSearchControlsTranslate () {
@@ -13740,7 +13778,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   private float getSearchControlsOffset () {
-    return needSearchControlsTranslate() && searchControlsFactor != -1f ? (Screen.dp(49f) + extraBottomInset) * (searchControlsFactor) : 0f;
+    return needSearchControlsTranslate() && searchControlsFactor != -1f ? (searchBarInset() + extraBottomInset) * searchControlsFactor : 0f;
   }
 
   @Override
@@ -14233,7 +14271,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   private void applySearchByUserTransformFactor (float factor) {
     if (searchByUserViewWrapper != null) {
-      searchByUserViewWrapper.setAlpha(factor);
+      searchByUserViewWrapper.setMenuInsets(floatingOverlayTop, extraBottomInset + Screen.dp(49f + 6f) + getFloatingBottomClearance());
+      searchByUserViewWrapper.setReveal(factor);
       setSearchContentVisible(factor != 0f);
     }
   }
@@ -14305,7 +14344,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
     if (searchSetTypeFilterButton != null && index < searchFilterIcons.length && index >= 0) {
       searchSetTypeFilterButton.setImageResource(searchFilterIcons[index]);
-      searchSetTypeFilterButton.setColorFilter(Theme.getColor(index == 0 ? ColorId.icon : ColorId.iconActive));
+      searchSetTypeFilterButton.setColorFilter(Theme.getColor(index == 0 ? ColorId.glassIcon : ColorId.glassActive));
+      adaptiveForeground.resetTarget(searchSetTypeFilterButton);
+      if (inputGlass != null && inputGlass.hasSample()) applyComposerAdaptiveForeground(inputGlass);
     }
     checkSearchFilteredModeButton(false);
   }
@@ -14328,7 +14369,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
     searchMessagesFilterMode = inSearchMode;
     if (searchShowOnlyFoundButton != null) {
-      searchShowOnlyFoundButton.setColorFilter(Theme.getColor(inSearchMode ? ColorId.iconActive : ColorId.icon));
+      searchShowOnlyFoundButton.setColorFilter(Theme.getColor(inSearchMode ? ColorId.glassActive : ColorId.glassIcon));
+      adaptiveForeground.resetTarget(searchShowOnlyFoundButton);
+      if (inputGlass != null && inputGlass.hasSample()) applyComposerAdaptiveForeground(inputGlass);
     }
   }
 
@@ -14835,6 +14878,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     super.onThemeColorsChanged(areTemp, state);
     glassControlsColor = 0;
     adaptiveForeground.resetTargets();
+    updateSearchColors();
     if (replyBarView != null) replyBarView.setFloatingSurface(newChatInput);
     if (actionView != null) actionView.refreshTheme();
     if (topicView != null) topicView.refreshTheme();

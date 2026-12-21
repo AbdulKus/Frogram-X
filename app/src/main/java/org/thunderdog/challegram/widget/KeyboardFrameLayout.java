@@ -193,7 +193,8 @@ public class KeyboardFrameLayout extends FrameLayoutFix implements ViewTreeObser
   }
 
   private int getKeyboardHeight () {
-    return Keyboard.getSize() + extraBottomInset;
+    // The panel replaces the IME; never add the IME inset on top of the saved keyboard height.
+    return Keyboard.getSize() + extraBottomInsetWithoutIme;
   }
 
   private void addContentViewToParent () {

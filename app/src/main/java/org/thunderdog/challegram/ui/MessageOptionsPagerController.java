@@ -315,6 +315,13 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
           } else {
             canvas.clipRect(0, top, getMeasuredWidth(), bottom);
           }
+          // Reveal the grid itself under the arrow. A painted mask would cover the
+          // card with a second colour while the header fades in either direction.
+          float open = reactionsPickerVisibility.getFloatValue();
+          if (open < 1f && headerView.getVisibility() == View.VISIBLE) {
+            float edge = headerView.getX() - getX() + headerCell.getReactionPickerHiddenZoneLeft();
+            canvas.clipRect(0f, top, MathUtils.fromTo(edge, getWidth(), open), bottom);
+          }
           super.dispatchDraw(canvas);
           if (floating <= 0f && topRadius > 0f && !Theme.isDark() && getMeasuredWidth() > 0) {
             if (pickerContourPaint == null) {
@@ -865,6 +872,7 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
     reactionsPickerController.getValue();
 
     reactionsPickerRecyclerView = reactionsPickerController.getRecyclerView();
+    reactionsPickerRecyclerView.setBackground(null);
     reactionsPickerRecyclerView.setClipToPadding(false);
 
     reactionPickerTopDecoration = ItemDecorationFirstViewTop.attach(reactionsPickerRecyclerView, this::getReactionPickerOffsetTopReal);

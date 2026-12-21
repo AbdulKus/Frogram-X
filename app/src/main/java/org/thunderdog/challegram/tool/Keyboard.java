@@ -14,8 +14,14 @@
  */
 package org.thunderdog.challegram.tool;
 
+import android.app.Activity;
 import android.content.Context;
+import android.os.Build;
+import android.os.IBinder;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.inputmethod.CompletionInfo;
 import android.view.inputmethod.InputMethodManager;
 
@@ -53,10 +59,23 @@ public class Keyboard {
 
   public static void hide (View view) {
     if (view != null) {
-      InputMethodManager manager;
-
-      manager = (InputMethodManager) UI.getAppContext().getSystemService(Context.INPUT_METHOD_SERVICE);
-      manager.hideSoftInputFromWindow(view.getWindowToken(), 0);
+      InputMethodManager manager = (InputMethodManager) UI.getAppContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+      IBinder token = view.getWindowToken();
+      Activity activity = UI.getContext(view.getContext());
+      Window window = activity != null ? activity.getWindow() : null;
+      if (token == null && window != null) {
+        View focused = window.getCurrentFocus();
+        token = focused != null ? focused.getWindowToken() : window.getDecorView().getWindowToken();
+      }
+      if (manager != null && token != null) {
+        manager.hideSoftInputFromWindow(token, 0);
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && window != null) {
+        WindowInsetsController controller = window.getInsetsController();
+        if (controller != null) {
+          controller.hide(WindowInsets.Type.ime());
+        }
+      }
     }
   }
 

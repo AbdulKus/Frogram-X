@@ -149,8 +149,7 @@ public class ViewPagerHeaderViewReactionsCompact extends FrameLayoutFix implemen
       moreButton.setLayoutParams(FrameLayoutFix.newParams(Screen.dp(56f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
       moreButton.setImageResource(R.drawable.baseline_small_arrow_down_24);
       moreButton.setScaleType(ImageView.ScaleType.CENTER);
-      moreButton.setColorFilter(Paints.getColorFilter(Theme.getColor(ColorId.icon)));
-      RippleSupport.setTransparentSelector(moreButton);
+      updateMoreButtonTheme();
       Views.setClickable(moreButton);
       addView(moreButton);
     } else {
@@ -204,7 +203,7 @@ public class ViewPagerHeaderViewReactionsCompact extends FrameLayoutFix implemen
     updatePaints(Theme.backgroundColor());
   }
 
-  private float getReactionPickerHiddenZoneLeft () {
+  public float getReactionPickerHiddenZoneLeft () {
     final int x = (int) (reactionsSelectorRecyclerView != null ? reactionsSelectorRecyclerView.getTranslationX() : 0);
     final int widthPx = getMeasuredWidth() > 0 ? getMeasuredWidth() : Screen.currentWidth();
     final float width = MessageOptionsPagerController.getReactionsPickerRightHiddenWidth(state, widthPx);
@@ -213,24 +212,23 @@ public class ViewPagerHeaderViewReactionsCompact extends FrameLayoutFix implemen
 
   private int cardFillColor;
 
+  private void updateMoreButtonTheme () {
+    if (moreButton == null) return;
+    moreButton.setColorFilter(Paints.getColorFilter(Theme.getColor(ColorId.icon)));
+    moreButton.setBackground(new org.thunderdog.challegram.widget.GlassRippleDrawable(
+      me.vkryl.core.ColorUtils.alphaColor(.14f, Theme.getColor(ColorId.glassActive)), true));
+  }
+
   public void setCardFillColor (int color) {
     if (this.cardFillColor != color) {
       this.cardFillColor = color;
+      updateMoreButtonTheme();
       updatePaints(color != 0 ? color : Theme.backgroundColor());
       if (reactionsSelectorRecyclerView != null) {
         reactionsSelectorRecyclerView.setForcedGradientColor(color);
       }
       invalidate();
     }
-  }
-
-  @Override
-  protected void dispatchDraw (Canvas c) {
-    if (state.needShowReactionsPopupPicker) {
-      int bgColor = cardFillColor != 0 ? cardFillColor : Theme.backgroundColor();
-      c.drawRect(getReactionPickerHiddenZoneLeft(), 0, getMeasuredWidth(), getMeasuredHeight(), Paints.fillingPaint(bgColor));
-    }
-    super.dispatchDraw(c);
   }
 
   LinearGradient shader1;
@@ -322,6 +320,7 @@ public class ViewPagerHeaderViewReactionsCompact extends FrameLayoutFix implemen
 
   @Override
   public void onThemeInvalidate (boolean isTempUpdate) {
+    updateMoreButtonTheme();
     if (reactionsSelectorRecyclerView != null) {
       reactionsSelectorRecyclerView.invalidate();
     }

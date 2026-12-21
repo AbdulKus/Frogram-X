@@ -56,6 +56,20 @@ public final class GlassDialogStyle {
 
   private GlassDialogStyle () { }
 
+  private static boolean isNeutral (int color) {
+    int r = Color.red(color), g = Color.green(color), b = Color.blue(color);
+    return Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) <= 4;
+  }
+
+  private static int calendarPrimaryFill (ThemeDelegate theme) {
+    int accent = theme.getColor(ColorId.glassActive);
+    // Neutral black themes map textLink/glassActive to mid-grey, which reads as disabled on a solid pill.
+    if (theme.isDark() && isNeutral(theme.getColor(ColorId.filling)) && isNeutral(accent)) {
+      return theme.getColor(ColorId.fillingPositive);
+    }
+    return accent;
+  }
+
   public static int actionColor (ThemeDelegate theme) {
     int accent = theme.getColor(ColorId.glassActive);
     int filling = ColorUtils.fromToArgb(theme.getColor(ColorId.filling), accent, theme.isDark() ? .035f : .045f);
@@ -189,13 +203,24 @@ public final class GlassDialogStyle {
       if (!(buttonView instanceof TextView)) continue;
       TextView button = (TextView) buttonView;
       int color = which == DialogInterface.BUTTON_POSITIVE ? positiveColor : secondaryColor;
+      if (calendar) color = theme.getColor(ColorId.glassText);
       styleButton(button, color, false);
       button.setMinWidth(Screen.dp(calendar ? 48 : 64));
       if (calendar) {
-        button.setPadding(Screen.dp(8), Screen.dp(6), Screen.dp(8), Screen.dp(6));
+        boolean primary = which == DialogInterface.BUTTON_POSITIVE;
+        int fill = primary ? calendarPrimaryFill(theme) : ColorUtils.alphaColor(.10f, color);
+        if (primary) {
+          color = GlassPalette.ratio(fill, Color.WHITE) >= GlassPalette.ratio(fill, Color.BLACK)
+            ? Color.WHITE : Color.BLACK;
+          button.setTextColor(buttonTextColor(color));
+        }
+        button.setBackgroundTintList(null);
+        button.setBackground(Theme.createSimpleSelectorRoundRectDrawable(Screen.dp(BUTTON_RADIUS_DP),
+          fill, primary ? ColorUtils.fromToArgb(fill, color, .14f) : ColorUtils.alphaColor(.19f, color), Color.WHITE));
+        button.setPadding(Screen.dp(10), Screen.dp(6), Screen.dp(10), Screen.dp(6));
         button.setMinHeight(Screen.dp(48));
       }
-      glassLabels.put(button, color);
+      if (!calendar || which != DialogInterface.BUTTON_POSITIVE) glassLabels.put(button, color);
       if (buttonBar == null && button.getParent() instanceof ViewGroup) {
         buttonBar = (ViewGroup) button.getParent();
       }
@@ -207,7 +232,7 @@ public final class GlassDialogStyle {
         if (child.getVisibility() != View.VISIBLE || !(child instanceof TextView)) continue;
         if (hasVisibleBefore && child.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
           ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) child.getLayoutParams();
-          params.setMarginStart(Screen.dp(calendar ? 4 : 8));
+          params.setMarginStart(Screen.dp(calendar ? 6 : 8));
           child.setLayoutParams(params);
         }
         hasVisibleBefore = true;
@@ -218,8 +243,7 @@ public final class GlassDialogStyle {
     View buttonPanel = dialog.findViewById(res.getIdentifier("buttonPanel", "id", "android"));
     if (buttonPanel != null) {
       if (calendar) {
-        int pad = Screen.dp(8);
-        buttonPanel.setPadding(pad, pad, pad, pad);
+        buttonPanel.setPadding(Screen.dp(12), Screen.dp(8), Screen.dp(12), Screen.dp(12));
       } else {
         buttonPanel.setPadding(Screen.dp(16), Screen.dp(8), Screen.dp(16), Screen.dp(16));
       }
