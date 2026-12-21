@@ -36,9 +36,14 @@ class Camera2SupportTest(unittest.TestCase):
         self.assertIn('CONTROL_VIDEO_STABILIZATION_MODE', api2)
         self.assertIn('LENS_OPTICAL_STABILIZATION_MODE', api2)
         self.assertIn('CONTROL_ZOOM_RATIO', api2)
-        # RoundVideoRecorder applies Camera2 surface orientation without altering updateCropBuffer().
+        # RoundVideoRecorder applies only non-zero display rotation delta (BufferQueue already handles
+        # SENSOR_ORIENTATION + front MIRROR_MODE_AUTO on Camera2 SurfaceTexture outputs).
         self.assertIn('context.adjustsSurfaceTransform()', recorder)
         self.assertIn('context.adjustSurfaceTransform(mSTMatrix)', recorder)
+        self.assertIn('return mDisplayOrientation != 0;', api2)
+        self.assertIn('Camera2Support.fillSurfaceTransform(orientMatrix, deltaDeg, 0, false);', api2)
+        self.assertNotIn('fillSurfaceTransform(orientMatrix, activeSensorOrientation', api2)
+        self.assertIn('if (displayRotation == 0)', manager)
         # Developer diagnostics screen exposes live probe, physical camera inspection and report copy.
         self.assertIn('getPhysicalCameraIds', diag)
         self.assertIn('getHighSpeedVideoFpsRanges', diag)

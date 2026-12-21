@@ -509,27 +509,22 @@ public class CameraManagerLegacy extends CameraManagerTexture {
   public void applyTextureTransform (int sensorOrientation, int displayRotation, boolean frontFacing, int bufferWidth, int bufferHeight) {
     UI.post(() -> {
       if (cameraView == null || useRoundRender()) return;
+      if (displayRotation == 0) {
+        // TextureView already applies SurfaceTexture's natural sensor orientation and front mirroring.
+        cameraView.setTransform(null);
+        return;
+      }
       int viewW = cameraView.getWidth();
       int viewH = cameraView.getHeight();
       if (viewW <= 0 || viewH <= 0 || bufferWidth <= 0 || bufferHeight <= 0) return;
       Matrix matrix = new Matrix();
       float cx = viewW / 2f;
       float cy = viewH / 2f;
-      int rot = Camera2Support.calculateDisplayOrientation(sensorOrientation, displayRotation, frontFacing);
-      float scaleX = 1f, scaleY = 1f;
-      if (rot == 90 || rot == 270) {
-        // TextureView stretches raw buffer into view bounds before transform; restore buffer aspect.
-        float scale = Math.max((float) viewH / bufferWidth, (float) viewW / bufferHeight);
-        scaleX = (bufferWidth * scale) / viewW;
-        scaleY = (bufferHeight * scale) / viewH;
-        matrix.postScale(scaleX, scaleY, cx, cy);
-        matrix.postRotate(frontFacing ? (360 - rot) % 360 : rot, cx, cy);
-      } else if (rot == 180) {
-        matrix.postRotate(180f, cx, cy);
+      if (displayRotation == 90 || displayRotation == 270) {
+        float scale = Math.max((float) viewH / viewW, (float) viewW / viewH);
+        matrix.postScale(scale, scale, cx, cy);
       }
-      if (frontFacing) {
-        matrix.postScale(-1f, 1f, cx, cy);
-      }
+      matrix.postRotate((360 - displayRotation) % 360, cx, cy);
       cameraView.setTransform(matrix);
     });
   }

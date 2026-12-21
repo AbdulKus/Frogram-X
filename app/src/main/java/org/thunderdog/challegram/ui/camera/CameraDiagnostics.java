@@ -125,6 +125,7 @@ public final class CameraDiagnostics {
     public final float maxZoom;
     public final List<String> fpsRanges = new ArrayList<>();
     public final List<String> highSpeedRanges = new ArrayList<>();
+    public final List<String> streamMaxFps = new ArrayList<>();
     public final List<String> afModes = new ArrayList<>();
     public final List<PhysicalInfo> physicalCameras = new ArrayList<>();
     public final @Nullable String selectedSize640;
@@ -202,6 +203,9 @@ public final class CameraDiagnostics {
       b.append("FPS ranges: ").append(fpsRanges.isEmpty() ? "none" : join(fpsRanges, ", ")).append('\n');
       if (!highSpeedRanges.isEmpty()) {
         b.append("High-speed FPS: ").append(join(highSpeedRanges, ", ")).append('\n');
+      }
+      if (!streamMaxFps.isEmpty()) {
+        b.append("Stream max FPS: ").append(join(streamMaxFps, ", ")).append('\n');
       }
       if (!dynamicRanges.isEmpty()) {
         b.append("Dynamic ranges: ").append(join(dynamicRanges, ", ")).append('\n');
@@ -387,6 +391,7 @@ public final class CameraDiagnostics {
     StreamConfigurationMap map = cc.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
     String size640 = null, size480 = null;
     List<String> hsLabels = new ArrayList<>();
+    List<String> minDurLabels = new ArrayList<>();
     if (map != null) {
       Size[] stSizes = map.getOutputSizes(SurfaceTexture.class);
       if (stSizes != null && stSizes.length > 0) {
@@ -396,6 +401,17 @@ public final class CameraDiagnostics {
         int[] p480 = Camera2Support.chooseRoundSize(sizeList, 480);
         if (p640 != null) size640 = p640[0] + "x" + p640[1];
         if (p480 != null) size480 = p480[0] + "x" + p480[1];
+        for (int[] candidate : new int[][] {p640, {1920, 1080}}) {
+          if (candidate == null) continue;
+          try {
+            Size s = new Size(candidate[0], candidate[1]);
+            long minNs = map.getOutputMinFrameDuration(SurfaceTexture.class, s);
+            if (minNs > 0L) {
+              float maxFps = 1_000_000_000f / minNs;
+              minDurLabels.add(candidate[0] + "x" + candidate[1] + "~" + String.format(Locale.US, "%.0f", maxFps));
+            }
+          } catch (Throwable ignored) { }
+        }
       }
       try {
         Range<Integer>[] hs = map.getHighSpeedVideoFpsRanges();
@@ -431,6 +447,7 @@ public final class CameraDiagnostics {
     );
     report.fpsRanges.addAll(fpsLabels);
     report.highSpeedRanges.addAll(hsLabels);
+    report.streamMaxFps.addAll(minDurLabels);
     if (afModesRaw != null) {
       for (int mode : afModesRaw) report.afModes.add(afModeName(mode));
     }
@@ -458,9 +475,17 @@ public final class CameraDiagnostics {
               String sensor = buildSensorSummary(pcc);
               int[] pois = pcc.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION);
               boolean pHasOis = Camera2Support.containsInt(pois, Camera2Support.OIS_ON);
+              Range<Integer>[] pFps = pcc.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+              boolean pHas60 = false;
+              if (pFps != null) {
+                for (Range<Integer> r : pFps) {
+                  if (r.getUpper() >= 60) { pHas60 = true; break; }
+                }
+              }
               String info = (optics != null ? optics : "n/a")
                 + (sensor != null ? " · " + sensor : "")
-                + (pHasOis ? " · OIS" : "");
+                + (pHasOis ? " · OIS" : "")
+                + (pHas60 ? " · 60fps" : "");
               report.physicalCameras.add(new PhysicalInfo(pid, info));
             } catch (Throwable ignored) {
               report.physicalCameras.add(new PhysicalInfo(pid, "characteristics unavailable"));

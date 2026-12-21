@@ -114,12 +114,16 @@ public class CameraApi2 extends CameraApi implements MediaRecorder.OnInfoListene
 
   @Override
   public boolean adjustsSurfaceTransform () {
-    return true;
+    // Camera2's BufferQueue already bakes SENSOR_ORIENTATION and front MIRROR_MODE_AUTO
+    // into SurfaceTexture.getTransformMatrix(); only compensate non-zero display rotation.
+    return mDisplayOrientation != 0;
   }
 
   @Override
   public void adjustSurfaceTransform (float[] matrix) {
-    Camera2Support.fillSurfaceTransform(orientMatrix, activeSensorOrientation, mDisplayOrientation, activeFrontFacing);
+    if (mDisplayOrientation == 0) return;
+    int deltaDeg = (360 - (mDisplayOrientation % 360)) % 360;
+    Camera2Support.fillSurfaceTransform(orientMatrix, deltaDeg, 0, false);
     Camera2Support.multiply4x4(tempMatrix, matrix, orientMatrix);
     System.arraycopy(tempMatrix, 0, matrix, 0, 16);
   }
