@@ -5905,5 +5905,6 @@
   <string name="RichMessage">Rich post</string>
   <string name="OpenRichMessage">Open formatted post</string>
   <string name="DrawerAccounts">Accounts</string>
+  <string name="CameraDiagnostics">Camera diagnostics</string>
 
 </resources>

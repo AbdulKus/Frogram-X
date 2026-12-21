@@ -415,13 +415,18 @@ This is the reference for new and existing floating UI. Shared implementation:
   both directions. Use separate round glass arrows for result navigation and
   an anchored sender menu above the bar. Short lists wrap their rows and long
   lists scroll within the available space above the keyboard.
-- The chat-search calendar reserves a full month grid and room for all three
-  actions. Use the wider two-column layout in landscape, 8dp minimum side
-  clearance, and let the picker scroll vertically in short windows. Use `14dp`
-  rounded pill buttons matching `GlassDialogStyle` (`48dp` height) with crisp
-  `glassText` secondary actions and contrasting ink on a solid accent
-  confirmation pill (white fill on neutral black themes, never grey). Reserve
-  dim text for disabled controls.
+- The chat-search calendar (`GlassCalendarDialog`) uses a single headerless
+  `26dp` frosted glass card (`ChatGlassDrawable`, no opaque Material header
+  slab) with a tappable month/year selector pill (`LLLL yyyy` + rotating
+  chevron) and two `40dp` circular prev/next arrows, localized two-letter
+  weekday headers, a dynamic month grid sized to the exact week count (4–6 rows,
+  no empty trailing row), swipe/animated month changes, an in-card 3-column
+  year grid, a hairline `10% glassText` divider, and compact single-row `38dp`
+  `14dp`-radius pill actions (`Beginning` on start, `Cancel` and solid `OK` on
+  end, keeping `primaryFill` white on neutral dark themes with WCAG-contrasting
+  ink and dimming only out-of-range days and disabled arrows). Short landscape
+  windows use compact row heights and cap the scrollable body so the header and
+  actions stay visible.
 - Confirmation sheets keep the title and options on one continuous card fill
   with a thin separator. Light-theme floating group calls use the header
   accent over a 12% tint of the same colour.

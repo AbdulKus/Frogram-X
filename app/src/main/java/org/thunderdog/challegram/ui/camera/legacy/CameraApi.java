@@ -54,6 +54,12 @@ public abstract class CameraApi {
     return roundFrameRate;
   }
 
+  public boolean adjustsSurfaceTransform () {
+    return false;
+  }
+
+  public void adjustSurfaceTransform (float[] matrix) { }
+
   protected CameraFeatures mFeatures;
   protected int mFlashMode = CameraFeatures.FEATURE_FLASH_OFF;
   protected float mZoom;
@@ -753,8 +759,11 @@ public abstract class CameraApi {
         openCamera(recorder.getCameraTexture());
         cameraOpened = true;
       } catch (Throwable t) {
-        Log.w(Log.TAG_CAMERA, "Cannot open camera lately");
+        Log.w(Log.TAG_CAMERA, "Cannot open camera lately", t);
         setCameraActive(false);
+        if (!(this instanceof CameraApiLegacy)) {
+          manager.switchToLegacyApi();
+        }
       }
     }
   }

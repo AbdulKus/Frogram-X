@@ -16,8 +16,10 @@ package org.thunderdog.challegram.ui.camera.legacy;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
 import android.hardware.Camera;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
@@ -29,6 +31,7 @@ import org.thunderdog.challegram.Log;
 import org.thunderdog.challegram.loader.ImageGalleryFile;
 import org.thunderdog.challegram.player.RoundVideoRecorder;
 import org.thunderdog.challegram.tool.UI;
+import org.thunderdog.challegram.ui.camera.CameraDiagnostics;
 import org.thunderdog.challegram.ui.camera.CameraFeatures;
 import org.thunderdog.challegram.ui.camera.CameraDelegate;
 import org.thunderdog.challegram.ui.camera.CameraError;
@@ -49,16 +52,20 @@ public class CameraManagerLegacy extends CameraManagerTexture {
 
   public CameraManagerLegacy (Context context, CameraDelegate delegate) {
     super(context, delegate);
-    api = new CameraApiLegacy(context, this);
-    api.setDisplayOrientation(getDisplayRotation());
-
-    if (delegate.useQrScanner() && cameraQrBridge == null) {
+    boolean useQr = delegate.useQrScanner();
+    if (useQr && cameraQrBridge == null) {
       cameraQrBridge = new CameraQrBridge(this);
     }
+    if (!useQr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && !CameraDiagnostics.isLegacyFallbackTriggered()) {
+      api = new CameraApi2(context, this);
+    } else {
+      api = new CameraApiLegacy(context, this);
+    }
+    api.setDisplayOrientation(getDisplayRotation());
   }
 
   public void onPreviewFrame (byte[] data, Camera camera) {
-    if (cameraQrBridge != null && api.isCameraActive) {
+    if (cameraQrBridge != null && api.isCameraActive && api instanceof CameraApiLegacy) {
       try {
         Camera.Size previewSize = camera.getParameters().getPreviewSize();
         cameraQrBridge.processImage(data, previewSize.width, previewSize.height, (CameraApiLegacy) api);
@@ -498,6 +505,44 @@ public class CameraManagerLegacy extends CameraManagerTexture {
     UI.post(() -> cameraView.setAspectRatio(width, height));
   }
 
+  @AnyThread
+  public void applyTextureTransform (int sensorOrientation, int displayRotation, boolean frontFacing, int bufferWidth, int bufferHeight) {
+    UI.post(() -> {
+      if (cameraView == null || useRoundRender()) return;
+      int viewW = cameraView.getWidth();
+      int viewH = cameraView.getHeight();
+      if (viewW <= 0 || viewH <= 0 || bufferWidth <= 0 || bufferHeight <= 0) return;
+      Matrix matrix = new Matrix();
+      float cx = viewW / 2f;
+      float cy = viewH / 2f;
+      int rot = Camera2Support.calculateDisplayOrientation(sensorOrientation, displayRotation, frontFacing);
+      float scaleX = 1f, scaleY = 1f;
+      if (rot == 90 || rot == 270) {
+        // TextureView stretches raw buffer into view bounds before transform; restore buffer aspect.
+        float scale = Math.max((float) viewH / bufferWidth, (float) viewW / bufferHeight);
+        scaleX = (bufferWidth * scale) / viewW;
+        scaleY = (bufferHeight * scale) / viewH;
+        matrix.postScale(scaleX, scaleY, cx, cy);
+        matrix.postRotate(frontFacing ? (360 - rot) % 360 : rot, cx, cy);
+      } else if (rot == 180) {
+        matrix.postRotate(180f, cx, cy);
+      }
+      if (frontFacing) {
+        matrix.postScale(-1f, 1f, cx, cy);
+      }
+      cameraView.setTransform(matrix);
+    });
+  }
+
+  @AnyThread
+  public void clearTextureTransform () {
+    UI.post(() -> {
+      if (cameraView != null) {
+        cameraView.setTransform(null);
+      }
+    });
+  }
+
   /**
    * Called when Camera2 API has failed due to unknown error.
    *
@@ -516,11 +561,15 @@ public class CameraManagerLegacy extends CameraManagerTexture {
     }
 
     Log.w(Log.TAG_CAMERA, "Switching to legacy API.");
-    // Settings.instance().setPreferLegacyApi(true);
+    if (!CameraDiagnostics.isLegacyFallbackTriggered()) {
+      CameraDiagnostics.recordLegacyFallback("Runtime switch");
+    }
     destroy();
 
     destroyedCamera = null;
     api = new CameraApiLegacy(context, this);
+    api.setDisplayOrientation(getDisplayRotation());
+    clearTextureTransform();
     if (getSurfaceTexture() != null) {
       api.onSurfaceTextureAvailable(getSurfaceTexture(), getTextureWidth(), getTextureHeight());
     }

@@ -56,6 +56,7 @@ import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.Strings;
 import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.ui.camera.CameraController;
+import org.thunderdog.challegram.ui.camera.CameraDiagnostics;
 import org.thunderdog.challegram.unsorted.Settings;
 import org.thunderdog.challegram.unsorted.Test;
 import org.thunderdog.challegram.util.AppUpdater;
@@ -100,7 +101,8 @@ public class SettingsBugController extends SettingsPageController<SettingsBugCon
     Section.TDLIB,
     Section.ERROR,
     Section.PUSH,
-    Section.EXPERIMENTS
+    Section.EXPERIMENTS,
+    Section.CAMERA
   })
   public @interface Section {
     int
@@ -109,7 +111,8 @@ public class SettingsBugController extends SettingsPageController<SettingsBugCon
       TDLIB = 2,
       ERROR = 3,
       PUSH = 4,
-      EXPERIMENTS = 5;
+      EXPERIMENTS = 5,
+      CAMERA = 6;
   }
 
   public static class Args {
@@ -184,6 +187,8 @@ public class SettingsBugController extends SettingsPageController<SettingsBugCon
         return Lang.getString(R.string.LaunchTitle);
       case Section.EXPERIMENTS:
         return Lang.getString(R.string.ExperimentalSettings);
+      case Section.CAMERA:
+        return Lang.getString(R.string.CameraDiagnostics);
     }
     throw new AssertionError(section);
   }
@@ -472,6 +477,9 @@ public class SettingsBugController extends SettingsPageController<SettingsBugCon
     }
   }
 
+  private List<CameraDiagnostics.CameraReport> cameraReports = new ArrayList<>();
+  private String cameraTestStatus;
+
   private String buildPushDiagnosticsReport () {
     tgx.bridge.PushDiagnostics.initialize(context);
     Settings settings = Settings.instance();
@@ -503,6 +511,8 @@ public class SettingsBugController extends SettingsPageController<SettingsBugCon
   protected void onCreateView (Context context, CustomRecyclerView recyclerView) {
     if (section == Section.PUSH) {
       tgx.bridge.PushDiagnostics.initialize(context);
+    } else if (section == Section.CAMERA) {
+      cameraReports = CameraDiagnostics.inspectAll(context);
     }
     checkLogSize(false);
     checkLogSize(true);
@@ -701,6 +711,19 @@ public class SettingsBugController extends SettingsPageController<SettingsBugCon
           view.setData(Strings.buildSize(logSize[1]));
         } else if (itemId == R.id.btn_tdlib_androidLogs) {
           view.getToggler().setRadioEnabled(Settings.instance().getLogSettings().needAndroidLog(), isUpdate);
+        } else if (itemId == R.id.btn_cameraDiagBackend) {
+          view.setData(CameraDiagnostics.activeRoundBackendName());
+        } else if (itemId == R.id.btn_cameraDiagPrefs) {
+          view.setData((Settings.instance().needHqRoundVideos() ? "640px (HQ)" : "480px (std)")
+            + ", 60fps: " + (Settings.instance().prefer60FpsRoundVideos() ? "on" : "off"));
+        } else if (itemId == R.id.btn_cameraDiagLive) {
+          view.setData(CameraDiagnostics.getLastLiveSummary());
+        } else if (itemId == R.id.btn_cameraDiagRun) {
+          view.setData(cameraTestStatus != null ? cameraTestStatus
+            : (CameraDiagnostics.isTestRunning() ? "Running..." : "Opens each camera briefly (~1.3s/mode)"));
+        } else if (itemId == R.id.btn_cameraDiagModule) {
+          CameraDiagnostics.CameraReport r = (CameraDiagnostics.CameraReport) item.getData();
+          if (r != null) view.setData(r.compactSummary());
         }
       }
     };
@@ -783,6 +806,8 @@ public class SettingsBugController extends SettingsPageController<SettingsBugCon
             items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
             items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_pushService, 0, R.string.PushServices, false));
           }
+          items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
+          items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_cameraDiagnostics, 0, R.string.CameraDiagnostics, false));
           items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
         }
         break;
@@ -821,6 +846,10 @@ public class SettingsBugController extends SettingsPageController<SettingsBugCon
         items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_secret_pushClear, 0, "Clear diagnostic history", false));
         items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
         items.add(new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, "History is stored locally. Message payloads and full push tokens are not saved.", false));
+        break;
+      }
+      case Section.CAMERA: {
+        items.addAll(buildCameraDiagnosticItems());
         break;
       }
       case Section.EXPERIMENTS: {
@@ -1158,6 +1187,80 @@ public class SettingsBugController extends SettingsPageController<SettingsBugCon
   }
 
 
+  private ArrayList<ListItem> buildCameraDiagnosticItems () {
+    ArrayList<ListItem> items = new ArrayList<>();
+    items.add(new ListItem(ListItem.TYPE_VALUED_SETTING_COMPACT, R.id.btn_cameraDiagBackend, 0, "Round-video backend", false));
+    items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
+    items.add(new ListItem(ListItem.TYPE_VALUED_SETTING_COMPACT, R.id.btn_cameraDiagPrefs, 0, "Round-video preferences", false));
+    items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
+    items.add(new ListItem(ListItem.TYPE_VALUED_SETTING_COMPACT, R.id.btn_cameraDiagLive, 0, "Last live session", false));
+    items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
+
+    items.add(new ListItem(ListItem.TYPE_HEADER, 0, 0, "Tests & Report", false));
+    items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
+    items.add(new ListItem(ListItem.TYPE_VALUED_SETTING_COMPACT, R.id.btn_cameraDiagRun, 0, "Run live camera test", false));
+    items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
+    items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_cameraDiagCopy, 0, "Copy full camera report", false));
+    if (CameraDiagnostics.isLegacyFallbackTriggered()) {
+      items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
+      items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_cameraDiagResetFallback, 0, "Reset Camera2 fallback", false));
+    }
+    items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
+
+    items.add(new ListItem(ListItem.TYPE_HEADER, 0, 0, "Camera Modules (" + cameraReports.size() + ")", false));
+    if (!cameraReports.isEmpty()) {
+      items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
+      for (int i = 0; i < cameraReports.size(); i++) {
+        if (i > 0) items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
+        CameraDiagnostics.CameraReport report = cameraReports.get(i);
+        items.add(new ListItem(ListItem.TYPE_VALUED_SETTING_COMPACT, R.id.btn_cameraDiagModule, 0, report.title(), false).setData(report));
+      }
+      items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
+      items.add(new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, "Tap any module to view full stabilization, FPS, optical specs and live test results.", false));
+    } else {
+      items.add(new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, "No Camera2 modules reported on this device.", false));
+    }
+    return items;
+  }
+
+  private void rebuildCameraDiagnosticItems () {
+    if (adapter == null || section != Section.CAMERA) return;
+    adapter.setItems(buildCameraDiagnosticItems(), false);
+  }
+
+  private void runCameraDiagnosticsTest () {
+    if (CameraDiagnostics.isTestRunning()) {
+      UI.showToast("Camera test is already running", Toast.LENGTH_SHORT);
+      return;
+    }
+    if (!CameraDiagnostics.hasCameraPermission(context)) {
+      if (context() instanceof MainActivity) {
+        ((MainActivity) context()).requestCameraPermission();
+      }
+      UI.showToast("Grant camera permission and tap Run again", Toast.LENGTH_SHORT);
+      return;
+    }
+    cameraTestStatus = "Starting...";
+    adapter.updateValuedSettingById(R.id.btn_cameraDiagRun);
+    CameraDiagnostics.runLiveTests(context, new CameraDiagnostics.ProgressListener() {
+      @Override public void onProgress (String status, List<CameraDiagnostics.CameraReport> reports) {
+        runOnUiThreadOptional(() -> {
+          cameraReports = reports;
+          cameraTestStatus = status;
+          if (adapter != null) adapter.updateValuedSettingById(R.id.btn_cameraDiagRun);
+        });
+      }
+      @Override public void onComplete (List<CameraDiagnostics.CameraReport> reports, @Nullable String error) {
+        runOnUiThreadOptional(() -> {
+          cameraReports = reports;
+          cameraTestStatus = error != null ? ("Error: " + error) : "Completed — tap a module or copy report";
+          rebuildCameraDiagnosticItems();
+          UI.showToast(error != null ? ("Camera test error: " + error) : "Camera test finished", Toast.LENGTH_SHORT);
+        });
+      }
+    });
+  }
+
   private static final int TEST_DATABASE = 1;
   private int runningTest;
   private void runTest (int test, boolean needPrompt) {
@@ -1435,6 +1538,28 @@ public class SettingsBugController extends SettingsPageController<SettingsBugCon
       SettingsBugController c = new SettingsBugController(context, tdlib);
       c.setArguments(new Args(Section.PUSH, crash).setTesterLevel(testerLevel));
       navigateTo(c);
+    } else if (viewId == R.id.btn_cameraDiagnostics) {
+      SettingsBugController c = new SettingsBugController(context, tdlib);
+      c.setArguments(new Args(Section.CAMERA, crash).setTesterLevel(testerLevel));
+      navigateTo(c);
+    } else if (viewId == R.id.btn_cameraDiagRun) {
+      runCameraDiagnosticsTest();
+    } else if (viewId == R.id.btn_cameraDiagCopy) {
+      UI.copyText(CameraDiagnostics.buildFullReport(context, cameraReports), R.string.CopiedText);
+    } else if (viewId == R.id.btn_cameraDiagResetFallback) {
+      CameraDiagnostics.resetLegacyFallback();
+      rebuildCameraDiagnosticItems();
+      UI.showToast("Camera2 backend will be used for next round-video session", Toast.LENGTH_SHORT);
+    } else if (viewId == R.id.btn_cameraDiagModule) {
+      Object tag = v.getTag();
+      if (tag instanceof ListItem && ((ListItem) tag).getData() instanceof CameraDiagnostics.CameraReport) {
+        CameraDiagnostics.CameraReport r = (CameraDiagnostics.CameraReport) ((ListItem) tag).getData();
+        TextController text = new TextController(context, tdlib);
+        text.setArguments(TextController.Arguments.fromRawText(r.title(), r.fullText(), "text/plain"));
+        navigateTo(text);
+      }
+    } else if (viewId == R.id.btn_cameraDiagLive) {
+      UI.copyText(CameraDiagnostics.getLastLiveSummary(), R.string.CopiedText);
     } else if (viewId == R.id.btn_appLogs) {
       SettingsBugController c = new SettingsBugController(context, tdlib);
       c.setArguments(new Args(Section.MAIN, crash).setTesterLevel(testerLevel));

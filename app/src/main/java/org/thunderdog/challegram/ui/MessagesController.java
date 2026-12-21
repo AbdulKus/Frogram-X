@@ -15,7 +15,6 @@
 package org.thunderdog.challegram.ui;
 
 import android.app.Activity;
-import android.app.DatePickerDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -13427,34 +13426,24 @@ public class MessagesController extends ViewController<MessagesController.Argume
     }*/
 
 
-    c.setTimeInMillis(Math.max(minDate, Math.min(maxDate, currentTime)));
-
-    int year = c.get(Calendar.YEAR);
-    int monthOfYear = c.get(Calendar.MONTH);
-    int dayOfMonth = c.get(Calendar.DAY_OF_MONTH);
-    final DatePickerDialog datePickerDialog = new DatePickerDialog(context(), Theme.dialogTheme(), (view, year1, month, dayOfMonth1) -> {
-      Calendar c1 = Calendar.getInstance();
-      c1.set(Calendar.YEAR, year1);
-      c1.set(Calendar.MONTH, month);
-      c1.set(Calendar.DAY_OF_MONTH, dayOfMonth1);
-      c1.set(Calendar.HOUR_OF_DAY, 0);
-      c1.set(Calendar.MINUTE, 0);
-      c1.set(Calendar.SECOND, 0);
-      c1.set(Calendar.MILLISECOND, 0);
-      jumpToDate((int) (c1.getTimeInMillis() / 1000l));
-    }, year, monthOfYear, dayOfMonth);
-    datePickerDialog.setButton(DialogInterface.BUTTON_NEUTRAL, Lang.getString(R.string.Beginning), (dialog, which) -> jumpToDate(0));
-
-    datePickerDialog.getDatePicker().setMaxDate(maxDate);
-    try {
-      datePickerDialog.getDatePicker().setMinDate(minDate);
-    } catch (Throwable ignored) {
-      if (minDate != sourceMinDate) {
-        try { datePickerDialog.getDatePicker().setMinDate(sourceMinDate); } catch (Throwable ignored1) { }
+    long initialTime = Math.max(minDate, Math.min(maxDate, currentTime));
+    new GlassCalendarDialog(context(), this, initialTime, minDate, maxDate, new GlassCalendarDialog.Callback() {
+      @Override public void onDateSelected (int year, int month, int dayOfMonth) {
+        Calendar c1 = Calendar.getInstance();
+        c1.set(Calendar.YEAR, year);
+        c1.set(Calendar.MONTH, month);
+        c1.set(Calendar.DAY_OF_MONTH, dayOfMonth);
+        c1.set(Calendar.HOUR_OF_DAY, 0);
+        c1.set(Calendar.MINUTE, 0);
+        c1.set(Calendar.SECOND, 0);
+        c1.set(Calendar.MILLISECOND, 0);
+        jumpToDate((int) (c1.getTimeInMillis() / 1000l));
       }
-    }
 
-    ViewSupport.showDatePicker(datePickerDialog);
+      @Override public void onBeginning () {
+        jumpToDate(0);
+      }
+    }).show();
   }
 
   @Override

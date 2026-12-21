@@ -1551,6 +1551,11 @@ public class SettingsController extends ViewController<Void> implements
     }
 
     if (allowDebug) {
+      ids.append(R.id.btn_cameraDiagnostics);
+      strings.append(R.string.CameraDiagnostics);
+      icons.append(R.drawable.baseline_videocam_24);
+      colors.append(OptionColor.NORMAL);
+
       ids.append(R.id.btn_tdlib);
       strings.append(R.string.TdlibLogs);
       icons.append(R.drawable.baseline_build_24);
@@ -1578,6 +1583,10 @@ public class SettingsController extends ViewController<Void> implements
       } else if (id == R.id.btn_pushService) {
         SettingsBugController c = new SettingsBugController(context, tdlib);
         c.setArguments(new SettingsBugController.Args(SettingsBugController.Section.PUSH));
+        navigateTo(c);
+      } else if (id == R.id.btn_cameraDiagnostics) {
+        SettingsBugController c = new SettingsBugController(context, tdlib);
+        c.setArguments(new SettingsBugController.Args(SettingsBugController.Section.CAMERA));
         navigateTo(c);
       } else if (id == R.id.btn_build) {
         navigateTo(new SettingsBugController(context, tdlib));

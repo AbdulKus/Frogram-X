@@ -61,13 +61,18 @@ public final class GlassDialogStyle {
     return Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) <= 4;
   }
 
-  private static int calendarPrimaryFill (ThemeDelegate theme) {
+  public static int primaryFill (ThemeDelegate theme) {
     int accent = theme.getColor(ColorId.glassActive);
     // Neutral black themes map textLink/glassActive to mid-grey, which reads as disabled on a solid pill.
     if (theme.isDark() && isNeutral(theme.getColor(ColorId.filling)) && isNeutral(accent)) {
       return theme.getColor(ColorId.fillingPositive);
     }
     return accent;
+  }
+
+  public static int contrastInk (int fill) {
+    return GlassPalette.ratio(fill, Color.WHITE) >= GlassPalette.ratio(fill, Color.BLACK)
+      ? Color.WHITE : Color.BLACK;
   }
 
   public static int actionColor (ThemeDelegate theme) {
@@ -208,10 +213,9 @@ public final class GlassDialogStyle {
       button.setMinWidth(Screen.dp(calendar ? 48 : 64));
       if (calendar) {
         boolean primary = which == DialogInterface.BUTTON_POSITIVE;
-        int fill = primary ? calendarPrimaryFill(theme) : ColorUtils.alphaColor(.10f, color);
+        int fill = primary ? primaryFill(theme) : ColorUtils.alphaColor(.10f, color);
         if (primary) {
-          color = GlassPalette.ratio(fill, Color.WHITE) >= GlassPalette.ratio(fill, Color.BLACK)
-            ? Color.WHITE : Color.BLACK;
+          color = contrastInk(fill);
           button.setTextColor(buttonTextColor(color));
         }
         button.setBackgroundTintList(null);

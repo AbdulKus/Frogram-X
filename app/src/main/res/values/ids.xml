@@ -1466,4 +1466,12 @@
   <item type="id" name="menu_drawer" />
   <item type="id" name="btn_accounts" />
   <item type="id" name="btn_personalChannel" />
+  <item type="id" name="btn_cameraDiagnostics" />
+  <item type="id" name="btn_cameraDiagBackend" />
+  <item type="id" name="btn_cameraDiagPrefs" />
+  <item type="id" name="btn_cameraDiagLive" />
+  <item type="id" name="btn_cameraDiagRun" />
+  <item type="id" name="btn_cameraDiagCopy" />
+  <item type="id" name="btn_cameraDiagResetFallback" />
+  <item type="id" name="btn_cameraDiagModule" />
 </resources>

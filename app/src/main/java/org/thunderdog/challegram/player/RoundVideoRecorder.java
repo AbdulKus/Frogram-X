@@ -767,6 +767,9 @@ public class RoundVideoRecorder {
     if (timestamp <= cameraTimestamp) return;
     cameraTimestamp = timestamp;
     cameraSurface.getTransformMatrix(mSTMatrix);
+    if (context.adjustsSurfaceTransform()) {
+      context.adjustSurfaceTransform(mSTMatrix);
+    }
 
     if (isCapturing()) {
       if (!recording) {
