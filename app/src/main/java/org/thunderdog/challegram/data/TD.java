@@ -2528,6 +2528,7 @@ public class TD {
       case ERROR_USER_PRIVACY: res = R.string.UserPrivacyRestricted; break;
       case "USER_NOT_MUTUAL_CONTACT": res = R.string.error_USER_NOT_MUTUAL_CONTACT; break;
       case "CHAT_SEND_POLL_FORBIDDEN": res = R.string.error_CHAT_SEND_POLL_FORBIDDEN; break;
+      case "CHAT_WRITE_FORBIDDEN": res = R.string.error_CHAT_WRITE_FORBIDDEN; break;
       case "LANG_CODE_NOT_SUPPORTED": res = R.string.error_LANG_CODE_NOT_SUPPORTED; break;
       case "APP_UPGRADE_NEEDED": res = R.string.error_APP_UPGRADE_NEEDED; break;
       case "INPUT_USER_DEACTIVATED": res = R.string.ErrorUserDeleted; break;

@@ -52,4 +52,6 @@
   <string name="RemoteCameraOff">Камера выключена</string>
   <string name="DrawerAccounts">Аккаунты</string>
   <string name="CameraDiagnostics">Диагностика камер</string>
+  <string name="error_CHAT_WRITE_FORBIDDEN">Нельзя писать и ставить реакции в этом чате.</string>
+  <string name="error_CHAT_WRITE_FORBIDDEN_JOIN">Подпишитесь на канал, чтобы ставить реакции.</string>
 </resources>

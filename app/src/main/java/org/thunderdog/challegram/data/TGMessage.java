@@ -9565,14 +9565,45 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
     };
   }
 
-  private void onSendError (@Nullable View v, @Nullable TGReactions.MessageReactionEntry entry, TdApi.Error error) {
-    showReactionBubbleTooltip(v, entry, TD.toErrorString(error));
+  public String formatReactionError (TdApi.Error error) {
+    if ("CHAT_WRITE_FORBIDDEN".equals(TD.errorText(error)) && isChannel()) {
+      TdApi.ChatMemberStatus status = tdlib.chatStatus(getChatId());
+      if (status != null && status.getConstructor() == TdApi.ChatMemberStatusLeft.CONSTRUCTOR) {
+        return Lang.getString(R.string.error_CHAT_WRITE_FORBIDDEN_JOIN);
+      }
+    }
+    return TD.toErrorString(error);
   }
 
-  private void showReactionBubbleTooltip (View v, TGReactions.MessageReactionEntry entry, String text) {
-    context().tooltipManager().builder(v)
-      .locate(getReactionBubbleLocationProvider(entry))
-      .show(tdlib, text).hideDelayed(3500, TimeUnit.MILLISECONDS);
+  public void showReactionError (TdApi.Error error) {
+    cancelScheduledSetReactionAnimation();
+    showReactionBubbleTooltip(findCurrentView(), null, formatReactionError(error));
+  }
+
+  private void onSendError (@Nullable View v, @Nullable TGReactions.MessageReactionEntry entry, TdApi.Error error) {
+    showReactionBubbleTooltip(v, entry, formatReactionError(error));
+  }
+
+  private void showReactionBubbleTooltip (@Nullable View v, @Nullable TGReactions.MessageReactionEntry entry, String text) {
+    View anchor = (v != null && v.isAttachedToWindow() && v.getWindowToken() != null) ? v : findCurrentView();
+    if (anchor == null || !anchor.isAttachedToWindow() || anchor.getWindowToken() == null
+        || anchor.getMeasuredWidth() <= 0 || anchor.getMeasuredHeight() <= 0) {
+      UI.showToast(text, Toast.LENGTH_LONG);
+      return;
+    }
+    TooltipOverlayView.LocationProvider locate;
+    if (entry != null && anchor == v && entry.getBubbleWidth() > 0 && entry.getBubbleHeight() > 0) {
+      locate = getReactionBubbleLocationProvider(entry);
+    } else if (!bubblePathRect.isEmpty()) {
+      locate = (targetView, outRect) -> bubblePathRect.round(outRect);
+    } else {
+      locate = null;
+    }
+    TooltipOverlayView.TooltipBuilder builder = context().tooltipManager().builder(anchor);
+    if (locate != null) {
+      builder.locate(locate);
+    }
+    builder.show(tdlib, text).hideDelayed(3500, TimeUnit.MILLISECONDS);
   }
 
   private TooltipOverlayView.LocationProvider getReactionBubbleLocationProvider (TGReactions.MessageReactionEntry entry) {

@@ -807,8 +807,9 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
   }
 
   private void onSendError (View v, TdApi.Error error) {
-    context().tooltipManager().builder(v).show(tdlib, TD.toErrorString(error)).hideDelayed(3500, TimeUnit.MILLISECONDS);
-    state.message.cancelScheduledSetReactionAnimation();
+    // Popup dismisses immediately on reaction tap, so anchor errors on the chat message (or toast)
+    // instead of the detached sheet view whose screen position collapses to (0, 0).
+    state.message.showReactionError(error);
   }
 
   @Override

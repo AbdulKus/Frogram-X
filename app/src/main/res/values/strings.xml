@@ -5906,5 +5906,7 @@
   <string name="OpenRichMessage">Open formatted post</string>
   <string name="DrawerAccounts">Accounts</string>
   <string name="CameraDiagnostics">Camera diagnostics</string>
+  <string name="error_CHAT_WRITE_FORBIDDEN">You can\'t write or react in this chat.</string>
+  <string name="error_CHAT_WRITE_FORBIDDEN_JOIN">Join this channel to leave reactions.</string>
 
 </resources>
