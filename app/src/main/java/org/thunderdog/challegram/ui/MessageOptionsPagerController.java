@@ -656,6 +656,10 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
     if (position == ALL_REACTED_POSITION) {
       MessageOptionsReactedController c = new MessageOptionsReactedController(context, this.tdlib, getPopupLayout(), state.message, null);
       c.getValue();
+      if (isFirstCreation && !state.needShowMessageOptions) {
+        setHeaderPosition(getContentOffset() + HeaderView.getTopOffset());
+        isFirstCreation = false;
+      }
       setDefaultListenersAndDecorators(c);
       return c;
     }
@@ -663,6 +667,10 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
     if (position == SEEN_POSITION) {
       MessageOptionsSeenController c = new MessageOptionsSeenController(context, this.tdlib, getPopupLayout(), state.message);
       c.getValue();
+      if (isFirstCreation && !state.needShowMessageOptions) {
+        setHeaderPosition(getContentOffset() + HeaderView.getTopOffset());
+        isFirstCreation = false;
+      }
       setDefaultListenersAndDecorators(c);
       return c;
     }
@@ -1101,6 +1109,9 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
       }
       reactionsPickerScrollListener.reset(false);
       doNotUpdateScrollReactionPicker = false;
+      if (finalFactor == 0f) {
+        setHeaderViewOverTranslation(0f);
+      }
       checkReactionPickerHeaderTopVisibility();
       if (headerView != null) {
         headerView.setTranslationY(headerTranslationY);
@@ -1117,12 +1128,25 @@ public class MessageOptionsPagerController extends BottomSheetViewController<Opt
       return headerTranslationY;
     }
 
-    float top = Views.getRecyclerViewElementTop(reactionsPickerRecyclerView, 1) + reactionsPickerRecyclerView.getTranslationY() - getPickerTopPadding();
+    float open = reactionsPickerVisibility.getFloatValue();
+    if (open <= 0f || currentMediaPosition > 0 || currentPositionOffset > 0f) {
+      return headerTranslationY;
+    }
+
+    float rawTop;
+    int itemTop = Views.getRecyclerViewElementTop(reactionsPickerRecyclerView, 1, Integer.MIN_VALUE);
+    if (itemTop != Integer.MIN_VALUE) {
+      rawTop = itemTop + reactionsPickerRecyclerView.getTranslationY() - getPickerTopPadding();
+    } else {
+      RecyclerView.LayoutManager lm = reactionsPickerRecyclerView.getLayoutManager();
+      int firstVisible = lm instanceof LinearLayoutManager ? ((LinearLayoutManager) lm).findFirstVisibleItemPosition() : RecyclerView.NO_POSITION;
+      rawTop = firstVisible > 1 ? 0f : headerTranslationY;
+    }
     // Fill the space behind the glass as the first row reaches the header.
     // Keep this edge shared by drawing, hit testing and the popup dim layer.
     float height = HeaderView.getSize(true);
-    float expandedTop = Math.max(0f, top - MathUtils.clamp((2f * height - top) / height) * height);
-    return MathUtils.fromTo(Math.min(top, headerTranslationY), expandedTop, reactionsPickerVisibility.getFloatValue());
+    float expandedTop = Math.max(0f, rawTop - MathUtils.clamp((2f * height - rawTop) / height) * height);
+    return MathUtils.fromTo(headerTranslationY, expandedTop, open);
   }
 
   private float getPickerBottom () {

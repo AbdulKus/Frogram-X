@@ -97,7 +97,7 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
       protected boolean drawChild (Canvas canvas, View child, long drawingTime) {
         if (child == pagerInFrameLayoutFix) {
           canvas.save();
-          canvas.clipRect(0, headerTranslationY + (headerView != null ? HeaderView.getTopOffset() : 0), getMeasuredWidth(), getMeasuredHeight());
+          canvas.clipRect(0, headerTranslationY + (headerView != null ? getHeaderHeight() : 0), getMeasuredWidth(), getMeasuredHeight());
           boolean result = super.drawChild(canvas, child, drawingTime);
           canvas.restore();
           return result;
@@ -399,8 +399,15 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
   protected float lastHeaderPosition;
 
   protected void checkHeaderPosition (RecyclerView recyclerView) {
+    if (recyclerView == null || recyclerView.getAdapter() == null || recyclerView.getAdapter().getItemCount() == 0) {
+      return;
+    }
+    RecyclerView.LayoutManager layoutManager = recyclerView.getLayoutManager();
+    if (layoutManager instanceof LinearLayoutManager && ((LinearLayoutManager) layoutManager).findFirstVisibleItemPosition() == RecyclerView.NO_POSITION) {
+      return;
+    }
     int firstTop = Views.getRecyclerFirstElementTop(recyclerView);
-    if (recyclerView != null && recyclerView.getPaddingTop() > 0 && recyclerView.getLayoutManager() != null && recyclerView.getLayoutManager().findViewByPosition(0) != null) {
+    if (recyclerView.getPaddingTop() > 0 && layoutManager != null && layoutManager.findViewByPosition(0) != null) {
       firstTop -= recyclerView.getPaddingTop();
     }
     lastHeaderPosition = Math.max(firstTop, 0) + HeaderView.getTopOffset();
@@ -451,6 +458,7 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
 
   protected void setHeaderPosition (float y) {
     y = Math.max(y, HeaderView.getTopOffset());
+    boolean changed = headerTranslationY != y;
     headerTranslationY = y;
     float realHeaderOffset = y;
     if (headerView != null) {
@@ -459,6 +467,9 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
     fixView.setTranslationY(realHeaderOffset);
     contentView.invalidate();
     fixView.invalidate();
+    if (changed && wrapView != null) {
+      wrapView.invalidate();
+    }
     if (lickView != null) {
       final int topOffset = HeaderView.getTopOffset();
       final float top = y - topOffset;
@@ -853,7 +864,7 @@ public abstract class BottomSheetViewController<T> extends ViewPagerController<T
         if (firstVisiblePosition == 0 || firstVisiblePosition == -1) {
           View view = manager.findViewByPosition(0);
           if (view != null) {
-            int top = view.getTop();
+            int top = view.getTop() - recyclerView.getPaddingTop();
             if (top > 0) {
               manager.scrollToPositionWithOffset(0, -maxScrollY);
             }

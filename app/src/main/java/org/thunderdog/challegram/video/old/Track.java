@@ -19,6 +19,8 @@ import com.googlecode.mp4parser.boxes.mp4.objectdescriptors.ESDescriptor;
 import com.googlecode.mp4parser.boxes.mp4.objectdescriptors.SLConfigDescriptor;
 import com.mp4parser.iso14496.part15.AvcConfigurationBox;
 
+import org.thunderdog.challegram.ui.camera.legacy.RoundCapture;
+
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -100,23 +102,35 @@ public class Track {
 
         AvcConfigurationBox avcConfigurationBox = new AvcConfigurationBox();
 
-        if (format.getByteBuffer("csd-0") != null) {
-          ArrayList<byte[]> spsArray = new ArrayList<>();
-          ByteBuffer spsBuff = format.getByteBuffer("csd-0");
-          spsBuff.position(4);
-          byte[] spsBytes = new byte[spsBuff.remaining()];
-          spsBuff.get(spsBytes);
-          spsArray.add(spsBytes);
-
-          ArrayList<byte[]> ppsArray = new ArrayList<>();
-          ByteBuffer ppsBuff = format.getByteBuffer("csd-1");
-          ppsBuff.position(4);
-          byte[] ppsBytes = new byte[ppsBuff.remaining()];
-          ppsBuff.get(ppsBytes);
-          ppsArray.add(ppsBytes);
-          avcConfigurationBox.setSequenceParameterSets(spsArray);
-          avcConfigurationBox.setPictureParameterSets(ppsArray);
+        ByteBuffer csd0 = format.getByteBuffer("csd-0");
+        ByteBuffer csd1 = format.getByteBuffer("csd-1");
+        byte[] spsBytes = null;
+        byte[] ppsBytes = null;
+        if (csd0 != null) {
+          ByteBuffer dup0 = csd0.duplicate();
+          byte[] raw0 = new byte[dup0.remaining()];
+          dup0.get(raw0);
+          if (csd1 != null) {
+            ByteBuffer dup1 = csd1.duplicate();
+            byte[] raw1 = new byte[dup1.remaining()];
+            dup1.get(raw1);
+            spsBytes = stripAnnexBStartCode(raw0);
+            ppsBytes = stripAnnexBStartCode(raw1);
+          } else {
+            byte[][] split = splitSpsPps(raw0);
+            spsBytes = split[0];
+            ppsBytes = split[1];
+          }
         }
+        if (spsBytes == null || spsBytes.length == 0 || ppsBytes == null || ppsBytes.length == 0) {
+          throw new IllegalArgumentException("Missing H.264 SPS/PPS codec config");
+        }
+        ArrayList<byte[]> spsArray = new ArrayList<>(1);
+        spsArray.add(spsBytes);
+        ArrayList<byte[]> ppsArray = new ArrayList<>(1);
+        ppsArray.add(ppsBytes);
+        avcConfigurationBox.setSequenceParameterSets(spsArray);
+        avcConfigurationBox.setPictureParameterSets(ppsArray);
 
         if (format.containsKey("level")) {
           int level = format.getInteger("level");
@@ -289,7 +303,10 @@ public class Track {
     for (int a = 0; a < samplePresentationTimes.size(); a++) {
       SamplePresentationTime presentationTime = samplePresentationTimes.get(a);
       long delta = presentationTime.presentationTime - lastPresentationTimeUs;
-      lastPresentationTimeUs = presentationTime.presentationTime;
+      if (delta < 0) {
+        delta = 0;
+      }
+      lastPresentationTimeUs = Math.max(lastPresentationTimeUs, presentationTime.presentationTime);
       sampleDurations[presentationTime.index] = delta;
       if (presentationTime.index != 0) {
         duration += delta;
@@ -302,8 +319,9 @@ public class Track {
       }
     }
     if (sampleDurations.length > 0) {
-      sampleDurations[0] = minDelta;
-      duration += minDelta;
+      long firstDelta = RoundCapture.clampTrackDelta(minDelta, isAudio, timeScale);
+      sampleDurations[0] = firstDelta;
+      duration += firstDelta;
     }
     for (int a = 1; a < original.size(); a++) {
       original.get(a).dt = sampleDurations[a] + original.get(a - 1).dt;
@@ -382,5 +400,63 @@ public class Track {
 
   public boolean isAudio() {
     return isAudio;
+  }
+
+  private static byte[] stripAnnexBStartCode (byte[] data) {
+    int offset = 0;
+    if (data.length >= 4 && data[0] == 0 && data[1] == 0 && data[2] == 0 && data[3] == 1) {
+      offset = 4;
+    } else if (data.length >= 3 && data[0] == 0 && data[1] == 0 && data[2] == 1) {
+      offset = 3;
+    }
+    if (offset == 0) {
+      return data;
+    }
+    byte[] out = new byte[data.length - offset];
+    System.arraycopy(data, offset, out, 0, out.length);
+    return out;
+  }
+
+  private static byte[][] splitSpsPps (byte[] data) {
+    int firstStart = findStartCode(data, 0);
+    int firstLen = firstStart >= 0 ? startCodeLength(data, firstStart) : 0;
+    if (firstStart < 0) {
+      return new byte[][] {null, null};
+    }
+    int secondStart = findStartCode(data, firstStart + firstLen);
+    if (secondStart < 0) {
+      return new byte[][] {null, null};
+    }
+    int secondLen = startCodeLength(data, secondStart);
+    int spsStart = firstStart + firstLen;
+    int spsLen = secondStart - spsStart;
+    int ppsStart = secondStart + secondLen;
+    int ppsLen = data.length - ppsStart;
+    if (spsLen <= 0 || ppsLen <= 0) {
+      return new byte[][] {null, null};
+    }
+    byte[] sps = new byte[spsLen];
+    byte[] pps = new byte[ppsLen];
+    System.arraycopy(data, spsStart, sps, 0, spsLen);
+    System.arraycopy(data, ppsStart, pps, 0, ppsLen);
+    return new byte[][] {sps, pps};
+  }
+
+  private static int findStartCode (byte[] data, int from) {
+    for (int i = from; i <= data.length - 3; i++) {
+      if (data[i] == 0 && data[i + 1] == 0) {
+        if (i + 3 < data.length && data[i + 2] == 0 && data[i + 3] == 1) {
+          return i;
+        }
+        if (data[i + 2] == 1) {
+          return i;
+        }
+      }
+    }
+    return -1;
+  }
+
+  private static int startCodeLength (byte[] data, int pos) {
+    return pos + 3 < data.length && data[pos + 2] == 0 && data[pos + 3] == 1 ? 4 : 3;
   }
 }

@@ -258,8 +258,9 @@ public class EmojiStatusSelectorEmojiPage extends BottomSheetViewController.Bott
 
 
   public void setHeaderPosition (float y) {
-    foregroundEmojiLayout.setTranslationY(y - Screen.getStatusBarHeight());
-    emojiCustomListLayout.setHeaderOffset(y - Screen.getStatusBarHeight());
+    int topOffset = HeaderView.getTopOffset();
+    foregroundEmojiLayout.setTranslationY(y - topOffset);
+    emojiCustomListLayout.setHeaderOffset(y - topOffset);
   }
 
   public HeaderView getHeaderView () {

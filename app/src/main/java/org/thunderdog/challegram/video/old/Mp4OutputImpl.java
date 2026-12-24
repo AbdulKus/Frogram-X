@@ -101,6 +101,12 @@ public class Mp4OutputImpl extends Mp4Output {
   }
 
   public boolean writeSampleData(int trackIndex, ByteBuffer byteBuf, MediaCodec.BufferInfo bufferInfo, boolean writeLength) throws Exception {
+    if (trackIndex < 0 || trackIndex >= currentMp4Movie.getTracks().size()) {
+      return false;
+    }
+    if (bufferInfo.size <= 0 || (writeLength && bufferInfo.size < 4)) {
+      return false;
+    }
     if (writeNewMdat) {
       mdat.setContentSize(0);
       mdat.getBox(fc);
@@ -118,7 +124,7 @@ public class Mp4OutputImpl extends Mp4Output {
       flushCurrentMdat();
       writeNewMdat = true;
       flush = true;
-      writedSinceLastMdat -= 32 * 1024;
+      writedSinceLastMdat = 0;
     }
 
     currentMp4Movie.addSample(trackIndex, dataOffset, bufferInfo);
@@ -150,13 +156,23 @@ public class Mp4OutputImpl extends Mp4Output {
       flushCurrentMdat();
     }
 
+    boolean hasSamples = false;
     for (Track track : currentMp4Movie.getTracks()) {
       List<Sample> samples = track.getSamples();
       long[] sizes = new long[samples.size()];
       for (int i = 0; i < sizes.length; i++) {
         sizes[i] = samples.get(i).getSize();
       }
+      if (sizes.length > 0 && !track.isAudio()) {
+        hasSamples = true;
+      }
       track2SampleSizes.put(track, sizes);
+    }
+
+    if (!hasSamples || getTimescale(currentMp4Movie) <= 0) {
+      try { fc.close(); } catch (IOException ignored) { }
+      try { fos.close(); } catch (IOException ignored) { }
+      throw new IllegalStateException("No video samples written to MP4");
     }
 
     Box moov = createMovieBox(currentMp4Movie);

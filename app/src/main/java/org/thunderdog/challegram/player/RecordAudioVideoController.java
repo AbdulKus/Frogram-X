@@ -63,6 +63,7 @@ import org.thunderdog.challegram.tool.Views;
 import org.thunderdog.challegram.ui.MessagesController;
 import org.thunderdog.challegram.ui.camera.CameraControlButton;
 import org.thunderdog.challegram.ui.camera.CameraController;
+import org.thunderdog.challegram.ui.camera.legacy.RoundCapture;
 import org.thunderdog.challegram.unsorted.Settings;
 import org.thunderdog.challegram.util.HapticMenuHelper;
 import org.thunderdog.challegram.widget.CircleFrameLayout;
@@ -1853,7 +1854,7 @@ public class RecordAudioVideoController implements
 
     if (deleteFile) {
       if (!StringUtils.isEmpty(roundOutputPath)) {
-        tdlib.client().send(new TdApi.FinishFileGeneration(roundGenerationId, new TdApi.Error()), tdlib.silentHandler());
+        tdlib.client().send(new TdApi.FinishFileGeneration(roundGenerationId, new TdApi.Error(400, "Round video cancelled")), tdlib.silentHandler());
       }
       if (roundFile != null) {
         tdlib.client().send(new TdApi.CancelPreliminaryUploadFile(roundFile.id), tdlib.silentHandler());
@@ -1881,7 +1882,7 @@ public class RecordAudioVideoController implements
       if (StringUtils.equalsOrBothEmpty(key, roundKey)) {
         setRoundGeneration(generationId, outputPath);
       } else {
-        tdlib.client().send(new TdApi.FinishFileGeneration(generationId, new TdApi.Error()), tdlib.silentHandler());
+        tdlib.client().send(new TdApi.FinishFileGeneration(generationId, new TdApi.Error(400, "Round video generation mismatch")), tdlib.silentHandler());
       }
     });
   }
@@ -1986,6 +1987,10 @@ public class RecordAudioVideoController implements
   }
 
   private void finishFileGeneration (long resultFileSize, @Nullable Runnable after) {
+    if (resultFileSize < RoundCapture.MIN_VALID_VIDEO_NOTE_BYTES) {
+      tdlib.client().send(new TdApi.FinishFileGeneration(roundGenerationId, new TdApi.Error(400, "Round video recording failed")), tdlib.silentHandler(after));
+      return;
+    }
     if (prevVideoPath != null) {
       // A discard can clear or replace every recording field while merging.
       final String key = roundKey, previous = prevVideoPath, output = roundOutputPath;
@@ -2022,10 +2027,13 @@ public class RecordAudioVideoController implements
   @Override
   public void onVideoRecordingFinished (String key, long resultFileSize, long resultFileDuration, TimeUnit resultFileDurationUnit) {
     if (StringUtils.equalsOrBothEmpty(roundKey, key)) {
-      boolean success = resultFileSize > 0;
+      boolean success = resultFileSize >= RoundCapture.MIN_VALID_VIDEO_NOTE_BYTES;
       if (awaitingRoundResult()) {
         if (success) {
-          this.savedRoundDurationSeconds += (int) resultFileDurationUnit.toSeconds(resultFileDuration);
+          this.savedRoundDurationSeconds = Math.min(
+            RoundCapture.MAX_DURATION_SECONDS,
+            Math.max(1, this.savedRoundDurationSeconds + (int) resultFileDurationUnit.toSeconds(resultFileDuration))
+          );
           if (roundCloseMode == CLOSE_MODE_PREVIEW || roundCloseMode == CLOSE_MODE_PREVIEW_SCHEDULE) {
             awaitRoundVideo();
             finishFileGeneration(resultFileSize, null);
@@ -2035,8 +2043,17 @@ public class RecordAudioVideoController implements
             );
           }
         } else {
+          UI.showToast(R.string.Error, Toast.LENGTH_SHORT);
           finishFileGeneration(-1, () -> {
-            if (key.equals(roundKey)) discardVideo();
+            if (key.equals(roundKey)) {
+              if (recordMode == RECORD_MODE_VIDEO_EDIT) {
+                discardVideo();
+              } else {
+                roundCloseMode = CLOSE_MODE_CANCEL;
+                destroyVideoRecording(true);
+                cleanupVideoRecording();
+              }
+            }
           });
         }
       } else if (!success) {

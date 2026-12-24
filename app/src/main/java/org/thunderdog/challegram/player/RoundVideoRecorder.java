@@ -38,6 +38,7 @@ import org.thunderdog.challegram.Log;
 import org.thunderdog.challegram.U;
 import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.ui.camera.legacy.CameraApi;
+import org.thunderdog.challegram.ui.camera.legacy.RoundCapture;
 import org.thunderdog.challegram.video.Mp4Output;
 import org.thunderdog.challegram.video.old.Mp4Movie;
 import org.thunderdog.challegram.video.old.Mp4OutputImpl;
@@ -49,6 +50,7 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import javax.microedition.khronos.egl.EGL10;
@@ -197,6 +199,7 @@ public class RoundVideoRecorder {
       this.mDelegate = delegate;
       this.workingKey = key;
       this.outputPath = outputPath;
+      this.finishDispatched = false;
       try {
         if (startCaptureImpl()) {
           cameraReady = false;
@@ -204,9 +207,12 @@ public class RoundVideoRecorder {
         }
       } catch (Throwable t) {
         Log.w(Log.TAG_ROUND, "Cannot start round video capture", t);
+        dispatchVideoRecordFinished(key, -1, -1, null);
       }
     }
   }
+
+  private volatile boolean finishDispatched;
 
   public void finishCapture (String key, boolean saveResult) {
     Log.i(Log.TAG_ROUND, "finishCapture: %s, saveResult: %b, isCapturing: %b", key, saveResult, isCapturing);
@@ -725,6 +731,8 @@ public class RoundVideoRecorder {
   }
 
   private void doDestroy () {
+    boolean wasRecording;
+    String keyToFail = null;
     synchronized (cameraFrameLock) {
       backgroundHandler.removeMessages(BG_ACTION_RENDER);
       releaseOldCameraFrame();
@@ -733,10 +741,22 @@ public class RoundVideoRecorder {
         cameraSurface.release();
         cameraSurface = null;
       }
-      finish();
+      wasRecording = recording;
+      if (!wasRecording && workingKey != null && !finishDispatched) {
+        keyToFail = workingKey;
+        finishDispatched = true;
+      }
     }
-    if (recording) {
+    if (wasRecording && videoEncoder != null) {
       videoEncoder.stopRecording(finishCapture ? 1 : 0);
+      // Wait briefly for prepareEncoder() so the shared EGL10 context is not torn down
+      // while TextureMovieEncoder is still calling eglCreateContext(..., sharedEglContext, ...).
+      videoEncoder.awaitPrepared(1500L);
+    } else if (keyToFail != null) {
+      dispatchVideoRecordFinished(keyToFail, -1, -1, null);
+    }
+    synchronized (cameraFrameLock) {
+      finish();
     }
   }
 
@@ -848,10 +868,9 @@ public class RoundVideoRecorder {
           try {
             Log.i(Log.TAG_ROUND, "start encoder");
             encoder.prepareEncoder();
-          } catch (Exception e) {
-            Log.e(Log.TAG_ROUND, "Error", e);
-            encoder.handleStopRecording(0);
-            Looper.myLooper().quit();
+          } catch (Throwable e) {
+            Log.e(Log.TAG_ROUND, "Error preparing round encoder", e);
+            encoder.abortFromPrepareFailure();
           }
           break;
         }
@@ -929,6 +948,12 @@ public class RoundVideoRecorder {
     private boolean ready;
     private volatile boolean running;
     private volatile int sendWhenDone;
+    private volatile boolean recorderFailed;
+    private volatile boolean audioThreadStarted;
+    private volatile boolean stopped;
+    private volatile int videoSamplesWritten;
+    private volatile int audioSamplesWritten;
+    private final CountDownLatch prepareLatch = new CountDownLatch(1);
     private long skippedTime;
     private boolean skippedFirst;
 
@@ -1033,7 +1058,28 @@ public class RoundVideoRecorder {
     }
 
     public void stopRecording(int send) {
-      handler.sendMessage(handler.obtainMessage(MSG_STOP_RECORDING, send, 0));
+      EncoderHandler h = handler;
+      if (h != null) {
+        h.sendMessage(h.obtainMessage(MSG_STOP_RECORDING, send, 0));
+      } else if (!finishDispatched) {
+        finishDispatched = true;
+        dispatchVideoRecordFinished(workingKey, -1, -1, null);
+      }
+    }
+
+    void awaitPrepared (long timeoutMs) {
+      try {
+        prepareLatch.await(timeoutMs, TimeUnit.MILLISECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+    }
+
+    void abortFromPrepareFailure () {
+      recorderFailed = true;
+      running = false;
+      sendWhenDone = 0;
+      handleStopRecording(0);
     }
 
     public void frameAvailable(long timestamp, Integer cameraId) {
@@ -1063,10 +1109,15 @@ public class RoundVideoRecorder {
     }
 
     private void handleAudioFrameAvailable(AudioBufferInfo input) {
+      if (audioEncoder == null || recorderFailed || stopped) {
+        return;
+      }
       if (audioStartTime == -1) {
         audioStartTime = input.offset[0];
       }
-      buffersToWrite.add(input);
+      if (buffersToWrite.size() < 24 || input.last) {
+        buffersToWrite.add(input);
+      }
       if (buffersToWrite.size() > 1) {
         input = buffersToWrite.get(0);
       }
@@ -1077,9 +1128,11 @@ public class RoundVideoRecorder {
       }
       try {
         boolean isLast = false;
-        while (input != null) {
-          int inputBufferIndex = audioEncoder.dequeueInputBuffer(0);
+        int retries = 0;
+        while (input != null && retries < 20) {
+          int inputBufferIndex = audioEncoder.dequeueInputBuffer(10000);
           if (inputBufferIndex >= 0) {
+            retries = 0;
             ByteBuffer inputBuffer;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
               inputBuffer = audioEncoder.getInputBuffer(inputBufferIndex);
@@ -1088,7 +1141,10 @@ public class RoundVideoRecorder {
               inputBuffer = inputBuffers[inputBufferIndex];
               inputBuffer.clear();
             }
-            long startWriteTime = input.offset[input.lastWroteBuffer];
+            if (inputBuffer == null) {
+              break;
+            }
+            long startWriteTime = input.results > 0 ? input.offset[Math.min(input.lastWroteBuffer, input.results - 1)] : 0;
             for (int a = input.lastWroteBuffer; a <= input.results; a++) {
               if (a < input.results) {
                 if (inputBuffer.remaining() < input.read[a]) {
@@ -1101,7 +1157,7 @@ public class RoundVideoRecorder {
               if (a >= input.results - 1) {
                 buffersToWrite.remove(input);
                 if (running) {
-                  buffers.put(input);
+                  buffers.offer(input);
                 }
                 if (!buffersToWrite.isEmpty()) {
                   input = buffersToWrite.get(0);
@@ -1112,7 +1168,10 @@ public class RoundVideoRecorder {
                 }
               }
             }
-            audioEncoder.queueInputBuffer(inputBufferIndex, 0, inputBuffer.position(), startWriteTime == 0 ? 0 : (startWriteTime - audioStartTime) / 1000, isLast ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
+            long ptsUs = startWriteTime == 0 ? 0 : Math.max(0, (startWriteTime - audioStartTime) / 1000);
+            audioEncoder.queueInputBuffer(inputBufferIndex, 0, inputBuffer.position(), ptsUs, isLast ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
+          } else {
+            retries++;
           }
         }
       } catch (Throwable e) {
@@ -1121,6 +1180,9 @@ public class RoundVideoRecorder {
     }
 
     private void handleVideoFrameAvailable(long timestampNanos, Integer cameraId) {
+      if (videoEncoder == null || recorderFailed || stopped) {
+        return;
+      }
       try {
         drainEncoder(false);
       } catch (Exception e) {
@@ -1128,6 +1190,7 @@ public class RoundVideoRecorder {
       }
       synchronized (cameraFrameLock) {
         if (cameraSurface == null || !RoundVideoRecorder.this.cameraId.equals(cameraId) || timestampNanos != cameraTimestamp) return;
+        if (eglDisplay == null || eglDisplay == EGL14.EGL_NO_DISPLAY || eglSurface == null || eglSurface == EGL14.EGL_NO_SURFACE) return;
         // Preserve camera timestamps. Drop surplus frames if the codec is
         // limited to 30 fps or the user switched to a faster camera.
         if (frameRate == 30 && lastCameraId.equals(cameraId) && lastTimestamp >= 0 &&
@@ -1145,13 +1208,13 @@ public class RoundVideoRecorder {
       if (lastTimestamp == -1) {
         lastTimestamp = timestampNanos;
         if (currentTimestamp != 0) {
-          dt = (SystemClock.uptimeMillis() - lastCommitedFrameTime) * 1000000;
+          dt = Math.max(0L, (SystemClock.uptimeMillis() - lastCommitedFrameTime) * 1000000L);
           alphaDt = 0;
         } else {
           alphaDt = dt = 0;
         }
       } else {
-        alphaDt = dt = (timestampNanos - lastTimestamp);
+        alphaDt = dt = Math.max(0L, timestampNanos - lastTimestamp);
         lastTimestamp = timestampNanos;
       }
       lastCommitedFrameTime = SystemClock.uptimeMillis();
@@ -1205,64 +1268,115 @@ public class RoundVideoRecorder {
     }
 
     private void handleStopRecording(final int send) {
-      if (running) {
+      if (stopped) {
+        return;
+      }
+      if (running && audioThreadStarted) {
         sendWhenDone = send;
         running = false;
         return;
       }
-      try {
-        drainEncoder(true);
-      } catch (Exception e) {
-        Log.e(Log.TAG_ROUND, "Error", e);
+      stopped = true;
+      running = false;
+      boolean drainOk = !recorderFailed;
+      if (drainOk && videoEncoder != null && audioEncoder != null && mediaMuxer != null) {
+        try {
+          drainEncoder(true);
+        } catch (Exception e) {
+          Log.e(Log.TAG_ROUND, "Error draining encoder", e);
+          drainOk = false;
+        }
       }
       if (videoEncoder != null) {
         try {
           videoEncoder.stop();
-          videoEncoder.release();
-          videoEncoder = null;
         } catch (Exception e) {
-          Log.e(Log.TAG_ROUND, "Error", e);
+          Log.e(Log.TAG_ROUND, "Error stopping video encoder", e);
         }
+        try {
+          videoEncoder.release();
+        } catch (Exception e) {
+          Log.e(Log.TAG_ROUND, "Error releasing video encoder", e);
+        }
+        videoEncoder = null;
       }
       if (audioEncoder != null) {
         try {
           audioEncoder.stop();
-          audioEncoder.release();
-          audioEncoder = null;
         } catch (Exception e) {
-          Log.e(Log.TAG_ROUND, "Error", e);
+          Log.e(Log.TAG_ROUND, "Error stopping audio encoder", e);
         }
-      }
-      if (mediaMuxer != null) {
         try {
-          mediaMuxer.finishMovie();
+          audioEncoder.release();
         } catch (Exception e) {
-          Log.e(Log.TAG_ROUND, "Error", e);
+          Log.e(Log.TAG_ROUND, "Error releasing audio encoder", e);
+        }
+        audioEncoder = null;
+      }
+      boolean movieFinalized = false;
+      if (mediaMuxer != null) {
+        if (send != 0 && drainOk && videoTrackIndex >= 0 && videoSamplesWritten > 0) {
+          try {
+            mediaMuxer.finishMovie();
+            movieFinalized = true;
+          } catch (Exception e) {
+            Log.e(Log.TAG_ROUND, "Error finishing round movie", e);
+          }
+        } else {
+          try {
+            mediaMuxer.finishMovie();
+          } catch (Exception ignored) { }
+        }
+        mediaMuxer = null;
+      }
+      long finalFileSize = videoFile != null && videoFile.exists() ? videoFile.length() : 0;
+      boolean validOutput = send != 0 && movieFinalized
+        && RoundCapture.isValidRoundFile(finalFileSize, videoSamplesWritten, videoTrackIndex >= 0);
+      if (validOutput && finalFileSize > RoundCapture.MAX_VIDEO_NOTE_BYTES) {
+        Log.w(Log.TAG_ROUND, "Round video exceeded 12 MiB limit: %d bytes (%dx%d @ %dfps)", finalFileSize, videoWidth, videoHeight, frameRate);
+      }
+      if (!finishDispatched) {
+        finishDispatched = true;
+        if (validOutput) {
+          final long reportedSize = finalFileSize;
+          final long reportedDurationMs = Math.max(0L, SystemClock.uptimeMillis() - recordStartTime);
+          final String key = workingKey;
+          UI.post(() -> dispatchVideoRecordFinished(key, reportedSize, reportedDurationMs, TimeUnit.MILLISECONDS));
+        } else {
+          Log.w(Log.TAG_ROUND, "Discarding invalid round video: send=%d, finalized=%b, track=%d, vSamples=%d, aSamples=%d, size=%d",
+            send, movieFinalized, videoTrackIndex, videoSamplesWritten, audioSamplesWritten, finalFileSize);
+          if (videoFile != null && videoFile.exists()) {
+            videoFile.delete();
+          }
+          dispatchVideoRecordFinished(workingKey, -1, -1, null);
         }
       }
-      if (send != 0) {
-        UI.post(() -> didWriteData(videoFile, true));
-      } else {
-        // FileLoader.getInstance().cancelUploadFile(videoFile.getAbsolutePath(), false);
-        videoFile.delete();
-        dispatchVideoRecordFinished(workingKey, -1, -1, null);
-      }
-      EGL14.eglDestroySurface(eglDisplay, eglSurface);
-      eglSurface = EGL14.EGL_NO_SURFACE;
-      if (surface != null) {
+      if (eglDisplay != null && eglDisplay != EGL14.EGL_NO_DISPLAY) {
+        if (eglSurface != null && eglSurface != EGL14.EGL_NO_SURFACE) {
+          EGL14.eglDestroySurface(eglDisplay, eglSurface);
+          eglSurface = EGL14.EGL_NO_SURFACE;
+        }
+        if (surface != null) {
+          surface.release();
+          surface = null;
+        }
+        EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+        if (eglContext != null && eglContext != EGL14.EGL_NO_CONTEXT) {
+          EGL14.eglDestroyContext(eglDisplay, eglContext);
+        }
+        EGL14.eglReleaseThread();
+        EGL14.eglTerminate(eglDisplay);
+      } else if (surface != null) {
         surface.release();
         surface = null;
       }
-      if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
-        EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
-        EGL14.eglDestroyContext(eglDisplay, eglContext);
-        EGL14.eglReleaseThread();
-        EGL14.eglTerminate(eglDisplay);
-      }
       eglDisplay = EGL14.EGL_NO_DISPLAY;
       eglContext = EGL14.EGL_NO_CONTEXT;
+      eglSurface = EGL14.EGL_NO_SURFACE;
       eglConfig = null;
-      handler.exit();
+      if (handler != null) {
+        handler.exit();
+      }
     }
 
     private void startVideoEncoder () {
@@ -1271,10 +1385,10 @@ public class RoundVideoRecorder {
             .areSizeAndRateSupported(videoWidth, videoHeight, frameRate)) {
         frameRate = 30;
       }
-      int bitrate = videoWidth >= 640 ? 2400000 : 1500000;
+      int bitrate = RoundCapture.videoBitrate(videoWidth, frameRate);
       MediaFormat format = MediaFormat.createVideoFormat(VIDEO_MIME_TYPE, videoWidth, videoHeight);
       format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-      format.setInteger(MediaFormat.KEY_BIT_RATE, frameRate == 60 ? bitrate * 3 / 2 : bitrate);
+      format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
       format.setInteger(MediaFormat.KEY_FRAME_RATE, frameRate);
       format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, IFRAME_INTERVAL);
       videoEncoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
@@ -1301,7 +1415,13 @@ public class RoundVideoRecorder {
           }
           try {
             audioRecorderFinal = new AudioRecord(MediaRecorder.AudioSource.MIC, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize);
+            if (audioRecorderFinal.getState() != AudioRecord.STATE_INITIALIZED) {
+              throw new IllegalStateException("AudioRecord failed to initialize at " + sampleRate);
+            }
             audioRecorderFinal.startRecording();
+            if (audioRecorderFinal.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+              throw new IllegalStateException("AudioRecord failed to start recording at " + sampleRate);
+            }
             audioRecorder = audioRecorderFinal;
             break;
           } catch (Throwable t) {
@@ -1317,7 +1437,6 @@ public class RoundVideoRecorder {
         if (audioRecorder == null) {
           throw new NullPointerException();
         }
-        new Thread(recorderRunnable).start();
 
         audioBufferInfo = new MediaCodec.BufferInfo();
         videoBufferInfo = new MediaCodec.BufferInfo();
@@ -1327,7 +1446,7 @@ public class RoundVideoRecorder {
         audioFormat.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
         audioFormat.setInteger(MediaFormat.KEY_SAMPLE_RATE, sampleRate);
         audioFormat.setInteger(MediaFormat.KEY_CHANNEL_COUNT, 1);
-        audioFormat.setInteger(MediaFormat.KEY_BIT_RATE, 32000);
+        audioFormat.setInteger(MediaFormat.KEY_BIT_RATE, RoundCapture.AUDIO_BITRATE_BPS);
         audioFormat.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2048 * 10);
 
         audioEncoder = MediaCodec.createEncoderByType(AUDIO_MIME_TYPE);
@@ -1341,11 +1460,95 @@ public class RoundVideoRecorder {
         } catch (RuntimeException error) {
           if (frameRate <= 30) throw error;
           // Some codecs advertise 60 fps but reject it for a surface input.
-          if (surface != null) surface.release();
+          if (surface != null) {
+            surface.release();
+            surface = null;
+          }
           videoEncoder.release();
           frameRate = 30;
           videoEncoder = MediaCodec.createEncoderByType(VIDEO_MIME_TYPE);
           startVideoEncoder();
+        }
+
+        if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+          throw new RuntimeException("EGL already set up");
+        }
+
+        eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+        if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
+          throw new RuntimeException("unable to get EGL14 display");
+        }
+        int[] version = new int[2];
+        if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) {
+          eglDisplay = EGL14.EGL_NO_DISPLAY;
+          throw new RuntimeException("unable to initialize EGL14");
+        }
+
+        if (eglContext == EGL14.EGL_NO_CONTEXT) {
+          int renderableType = EGL14.EGL_OPENGL_ES2_BIT;
+
+          int[] attribList = {
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, renderableType,
+            0x3142, 1,
+            EGL14.EGL_NONE
+          };
+          android.opengl.EGLConfig[] configs = new android.opengl.EGLConfig[1];
+          int[] numConfigs = new int[1];
+          if (!EGL14.eglChooseConfig(eglDisplay, attribList, 0, configs, 0, configs.length, numConfigs, 0)) {
+            throw new RuntimeException("Unable to find a suitable EGLConfig");
+          }
+
+          int[] attrib2_list = {
+            EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
+            EGL14.EGL_NONE
+          };
+          eglContext = EGL14.eglCreateContext(eglDisplay, configs[0], sharedEglContext, attrib2_list, 0);
+          eglConfig = configs[0];
+        }
+
+        int[] values = new int[1];
+        EGL14.eglQueryContext(eglDisplay, eglContext, EGL14.EGL_CONTEXT_CLIENT_VERSION, values, 0);
+
+        if (eglSurface != EGL14.EGL_NO_SURFACE) {
+          throw new IllegalStateException("surface already created");
+        }
+
+        int[] surfaceAttribs = {
+          EGL14.EGL_NONE
+        };
+        eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, eglConfig, surface, surfaceAttribs, 0);
+        if (eglSurface == null || eglSurface == EGL14.EGL_NO_SURFACE) {
+          throw new RuntimeException("surface was null");
+        }
+
+        if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+          Log.e(Log.TAG_ROUND, "eglMakeCurrent failed " + GLUtils.getEGLErrorString(EGL14.eglGetError()));
+          throw new RuntimeException("eglMakeCurrent failed");
+        }
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+
+        int vertexShader = loadShader(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER);
+        int fragmentShader = loadShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SHADER);
+        if (vertexShader != 0 && fragmentShader != 0) {
+          drawProgram = GLES20.glCreateProgram();
+          GLES20.glAttachShader(drawProgram, vertexShader);
+          GLES20.glAttachShader(drawProgram, fragmentShader);
+          GLES20.glLinkProgram(drawProgram);
+          int[] linkStatus = new int[1];
+          GLES20.glGetProgramiv(drawProgram, GLES20.GL_LINK_STATUS, linkStatus, 0);
+          if (linkStatus[0] == 0) {
+            GLES20.glDeleteProgram(drawProgram);
+            drawProgram = 0;
+          } else {
+            positionHandle = GLES20.glGetAttribLocation(drawProgram, "aPosition");
+            textureHandle = GLES20.glGetAttribLocation(drawProgram, "aTextureCoord");
+            alphaHandle = GLES20.glGetUniformLocation(drawProgram, "alpha");
+            textureMatrixHandle = GLES20.glGetUniformLocation(drawProgram, "uSTMatrix");
+          }
         }
 
         Mp4Movie movie = new Mp4Movie();
@@ -1354,90 +1557,18 @@ public class RoundVideoRecorder {
         movie.setSize(videoWidth, videoHeight);
         mediaMuxer = new Mp4OutputImpl().createMovie(movie);
 
+        audioThreadStarted = true;
+        new Thread(recorderRunnable, "RoundAudioRecord").start();
         doStartRecord();
       } catch (Exception ioe) {
+        if (!audioThreadStarted && audioRecorder != null) {
+          try { audioRecorder.stop(); } catch (Throwable ignored) { }
+          try { audioRecorder.release(); } catch (Throwable ignored) { }
+          audioRecorder = null;
+        }
         throw new RuntimeException(ioe);
-      }
-
-      if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
-        throw new RuntimeException("EGL already set up");
-      }
-
-      eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
-      if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
-        throw new RuntimeException("unable to get EGL14 display");
-      }
-      int[] version = new int[2];
-      if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) {
-        eglDisplay = null;
-        throw new RuntimeException("unable to initialize EGL14");
-      }
-
-      if (eglContext == EGL14.EGL_NO_CONTEXT) {
-        int renderableType = EGL14.EGL_OPENGL_ES2_BIT;
-
-        int[] attribList = {
-          EGL14.EGL_RED_SIZE, 8,
-          EGL14.EGL_GREEN_SIZE, 8,
-          EGL14.EGL_BLUE_SIZE, 8,
-          EGL14.EGL_ALPHA_SIZE, 8,
-          EGL14.EGL_RENDERABLE_TYPE, renderableType,
-          0x3142, 1,
-          EGL14.EGL_NONE
-        };
-        android.opengl.EGLConfig[] configs = new android.opengl.EGLConfig[1];
-        int[] numConfigs = new int[1];
-        if (!EGL14.eglChooseConfig(eglDisplay, attribList, 0, configs, 0, configs.length, numConfigs, 0)) {
-          throw new RuntimeException("Unable to find a suitable EGLConfig");
-        }
-
-        int[] attrib2_list = {
-          EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
-          EGL14.EGL_NONE
-        };
-        eglContext = EGL14.eglCreateContext(eglDisplay, configs[0], sharedEglContext, attrib2_list, 0);
-        eglConfig = configs[0];
-      }
-
-      int[] values = new int[1];
-      EGL14.eglQueryContext(eglDisplay, eglContext, EGL14.EGL_CONTEXT_CLIENT_VERSION, values, 0);
-
-      if (eglSurface != EGL14.EGL_NO_SURFACE) {
-        throw new IllegalStateException("surface already created");
-      }
-
-      int[] surfaceAttribs = {
-        EGL14.EGL_NONE
-      };
-      eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, eglConfig, surface, surfaceAttribs, 0);
-      if (eglSurface == null) {
-        throw new RuntimeException("surface was null");
-      }
-
-      if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
-        Log.e(Log.TAG_ROUND, "eglMakeCurrent failed " + GLUtils.getEGLErrorString(EGL14.eglGetError()));
-        throw new RuntimeException("eglMakeCurrent failed");
-      }
-      GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
-
-      int vertexShader = loadShader(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER);
-      int fragmentShader = loadShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SHADER);
-      if (vertexShader != 0 && fragmentShader != 0) {
-        drawProgram = GLES20.glCreateProgram();
-        GLES20.glAttachShader(drawProgram, vertexShader);
-        GLES20.glAttachShader(drawProgram, fragmentShader);
-        GLES20.glLinkProgram(drawProgram);
-        int[] linkStatus = new int[1];
-        GLES20.glGetProgramiv(drawProgram, GLES20.GL_LINK_STATUS, linkStatus, 0);
-        if (linkStatus[0] == 0) {
-          GLES20.glDeleteProgram(drawProgram);
-          drawProgram = 0;
-        } else {
-          positionHandle = GLES20.glGetAttribLocation(drawProgram, "aPosition");
-          textureHandle = GLES20.glGetAttribLocation(drawProgram, "aTextureCoord");
-          alphaHandle = GLES20.glGetUniformLocation(drawProgram, "alpha");
-          textureMatrixHandle = GLES20.glGetUniformLocation(drawProgram, "uSTMatrix");
-        }
+      } finally {
+        prepareLatch.countDown();
       }
     }
 
@@ -1459,15 +1590,19 @@ public class RoundVideoRecorder {
     private long videoFinishedPresentationTimeUs;
 
     public void drainEncoder(boolean endOfStream) throws Exception {
+      if (videoEncoder == null || audioEncoder == null || mediaMuxer == null) {
+        return;
+      }
       if (endOfStream) {
         videoEncoder.signalEndOfInputStream();
       }
 
-      ByteBuffer[] encoderOutputBuffers = videoEncoder.getOutputBuffers();
+      ByteBuffer[] encoderOutputBuffers = Build.VERSION.SDK_INT < 21 ? videoEncoder.getOutputBuffers() : null;
+      int videoTryAgain = 0;
       while (true) {
         int encoderStatus = videoEncoder.dequeueOutputBuffer(videoBufferInfo, 10000);
         if (encoderStatus == MediaCodec.INFO_TRY_AGAIN_LATER) {
-          if (!endOfStream) {
+          if (!endOfStream || ++videoTryAgain >= 50) {
             break;
           }
         } else if (encoderStatus == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
@@ -1480,6 +1615,7 @@ public class RoundVideoRecorder {
             videoTrackIndex = mediaMuxer.addTrack(newFormat, false);
           }
         } else if (encoderStatus >= 0) {
+          videoTryAgain = 0;
           ByteBuffer encodedData;
           if (Build.VERSION.SDK_INT < 21) {
             encodedData = encoderOutputBuffers[encoderStatus];
@@ -1491,8 +1627,11 @@ public class RoundVideoRecorder {
           }
           if (videoBufferInfo.size > 1) {
             if ((videoBufferInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-              if (mediaMuxer.writeSampleData(videoTrackIndex, encodedData, videoBufferInfo, true)) {
-                didWriteData(videoFile, false);
+              if (videoTrackIndex >= 0 && videoBufferInfo.size >= 4) {
+                if (mediaMuxer.writeSampleData(videoTrackIndex, encodedData, videoBufferInfo, true)) {
+                  didWriteData(videoFile, false);
+                }
+                videoSamplesWritten++;
               }
             } else if (videoTrackIndex == -5) {
               byte[] csd = new byte[videoBufferInfo.size];
@@ -1501,17 +1640,16 @@ public class RoundVideoRecorder {
               encodedData.get(csd);
               ByteBuffer sps = null;
               ByteBuffer pps = null;
-              for (int a = videoBufferInfo.size - 1; a >= 0; a--) {
-                if (a > 3) {
-                  if (csd[a] == 1 && csd[a - 1] == 0 && csd[a - 2] == 0 && csd[a - 3] == 0) {
-                    sps = ByteBuffer.allocate(a - 3);
-                    pps = ByteBuffer.allocate(videoBufferInfo.size - (a - 3));
-                    sps.put(csd, 0, a - 3).position(0);
-                    pps.put(csd, a - 3, videoBufferInfo.size - (a - 3)).position(0);
+              for (int a = videoBufferInfo.size - 1; a >= 2; a--) {
+                if (csd[a] == 1 && csd[a - 1] == 0 && csd[a - 2] == 0) {
+                  int startPos = (a > 2 && csd[a - 3] == 0) ? (a - 3) : (a - 2);
+                  if (startPos > 0) {
+                    sps = ByteBuffer.allocate(startPos);
+                    pps = ByteBuffer.allocate(videoBufferInfo.size - startPos);
+                    sps.put(csd, 0, startPos).position(0);
+                    pps.put(csd, startPos, videoBufferInfo.size - startPos).position(0);
                     break;
                   }
-                } else {
-                  break;
                 }
               }
 
@@ -1532,12 +1670,12 @@ public class RoundVideoRecorder {
         }
       }
 
-      encoderOutputBuffers = audioEncoder.getOutputBuffers();
-      boolean encoderOutputAvailable = true;
+      encoderOutputBuffers = Build.VERSION.SDK_INT < 21 ? audioEncoder.getOutputBuffers() : null;
+      int audioTryAgain = 0;
       while (true) {
-        int encoderStatus = audioEncoder.dequeueOutputBuffer(audioBufferInfo, 0);
+        int encoderStatus = audioEncoder.dequeueOutputBuffer(audioBufferInfo, endOfStream ? 5000 : 0);
         if (encoderStatus == MediaCodec.INFO_TRY_AGAIN_LATER) {
-          if (!endOfStream || !running && sendWhenDone == 0) {
+          if (!endOfStream || (!running && sendWhenDone == 0) || ++audioTryAgain >= 50) {
             break;
           }
         } else if (encoderStatus == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
@@ -1550,6 +1688,7 @@ public class RoundVideoRecorder {
             audioTrackIndex = mediaMuxer.addTrack(newFormat, true);
           }
         } else if (encoderStatus >= 0) {
+          audioTryAgain = 0;
           ByteBuffer encodedData;
           if (Build.VERSION.SDK_INT < 21) {
             encodedData = encoderOutputBuffers[encoderStatus];
@@ -1562,10 +1701,11 @@ public class RoundVideoRecorder {
           if ((audioBufferInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
             audioBufferInfo.size = 0;
           }
-          if (audioBufferInfo.size != 0 && isCapturing) {
+          if (audioBufferInfo.size > 0 && audioTrackIndex >= 0 && (isCapturing || (endOfStream && sendWhenDone != 0))) {
             if (mediaMuxer.writeSampleData(audioTrackIndex, encodedData, audioBufferInfo, false)) {
               didWriteData(videoFile, false);
             }
+            audioSamplesWritten++;
           }
           audioEncoder.releaseOutputBuffer(encoderStatus, false);
           if ((audioBufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
