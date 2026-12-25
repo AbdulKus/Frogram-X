@@ -94,6 +94,13 @@ public class WebkitController<T> extends ViewController<T> {
             }
             if (uri == null || !processSpecial(uri))
               super.onPageFinished(view, url);
+            onWebHistoryChanged();
+          }
+
+          @Override
+          public void doUpdateVisitedHistory (WebView view, String url, boolean isReload) {
+            super.doUpdateVisitedHistory(view, url, isReload);
+            onWebHistoryChanged();
           }
 
           @Override
@@ -113,6 +120,13 @@ public class WebkitController<T> extends ViewController<T> {
             }
             if (uri == null || !processSpecial(uri))
               super.onPageFinished(view, url);
+            onWebHistoryChanged();
+          }
+
+          @Override
+          public void doUpdateVisitedHistory (WebView view, String url, boolean isReload) {
+            super.doUpdateVisitedHistory(view, url, isReload);
+            onWebHistoryChanged();
           }
 
           @Override
@@ -192,6 +206,12 @@ public class WebkitController<T> extends ViewController<T> {
     if (headerCell != null) {
       headerCell.animateProgress(progress);
     }
+  }
+
+  protected void onWebHistoryChanged () { }
+
+  public boolean canWebViewGoBack () {
+    return webView != null && webView.canGoBack();
   }
 
   @Override

@@ -104,6 +104,7 @@ import org.thunderdog.challegram.navigation.TooltipOverlayView;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.player.RecordAudioVideoController;
 import org.thunderdog.challegram.player.RoundVideoController;
+import org.thunderdog.challegram.ui.miniapp.MiniAppOverlayController;
 import org.thunderdog.challegram.player.TGPlayerController;
 import org.thunderdog.challegram.telegram.TGLegacyManager;
 import org.thunderdog.challegram.telegram.Tdlib;
@@ -250,6 +251,7 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
     return
       (navigation != null && (intercept ? navigation.isAnimatingWithEffect() : navigation.isAnimating())) ||
       (drawer != null && drawer.isAnimating()) ||
+      (miniAppOverlayController != null && miniAppOverlayController.isAnimating()) ||
       isProgressShowing ||
       (cameraAnimator != null && cameraAnimator.isAnimating());
   }
@@ -315,6 +317,10 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
     return roundVideoController;
   }
 
+  public MiniAppOverlayController getMiniAppOverlayController () {
+    return miniAppOverlayController;
+  }
+
   public Invalidator invalidator () {
     return invalidator;
   }
@@ -323,6 +329,7 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
   private int activityState = UI.State.UNKNOWN;
 
   private RoundVideoController roundVideoController;
+  private MiniAppOverlayController miniAppOverlayController;
   private RecordAudioVideoController recordAudioVideoController;
   private AppUpdater appUpdater;
 
@@ -475,6 +482,7 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
 
     appUpdater = new AppUpdater(this);
     roundVideoController = new RoundVideoController(this);
+    miniAppOverlayController = new MiniAppOverlayController(this);
     recordAudioVideoController = new RecordAudioVideoController(this);
     invalidator = new Invalidator(this);
 
@@ -555,6 +563,7 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
     ThemeManager.instance().addThemeListener(this);
     checkAutoNightMode();
     addActivityListener(roundVideoController);
+    addActivityListener(miniAppOverlayController);
 
     Log.initLibraries(this);
 
@@ -1530,6 +1539,11 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
       }
       return BackPressMode.CUSTOM_ACTION_PERFORMED;
     }
+    if (miniAppOverlayController != null && miniAppOverlayController.hasExpandedApp()) {
+      if (miniAppOverlayController.performOnBackPressed(fromTop, commit)) {
+        return BackPressMode.CUSTOM_ACTION_PERFORMED;
+      }
+    }
     if (isAnimating(false)) {
       return BackPressMode.CUSTOM_ACTION_PERFORMED;
     }
@@ -2315,6 +2329,9 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
       inlineResultsView.updatePosition(true);
     }
     roundVideoController.checkLayout();
+    if (miniAppOverlayController != null) {
+      miniAppOverlayController.onInsetsChanged();
+    }
     if (tooltipOverlayView != null) {
       tooltipOverlayView.reposition();
     }

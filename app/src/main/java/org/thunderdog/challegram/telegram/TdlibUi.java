@@ -107,7 +107,6 @@ import org.thunderdog.challegram.ui.MainController;
 import org.thunderdog.challegram.ui.MapController;
 import org.thunderdog.challegram.ui.MapControllerFactory;
 import org.thunderdog.challegram.ui.MessagesController;
-import org.thunderdog.challegram.ui.MiniAppController;
 import org.thunderdog.challegram.ui.PasscodeController;
 import org.thunderdog.challegram.ui.PasscodeSetupController;
 import org.thunderdog.challegram.ui.PasswordController;
@@ -3524,15 +3523,20 @@ public class TdlibUi extends Handler {
 
   private void showMiniApp (TdlibDelegate context, long botUserId, @Nullable String title, TdApi.WebAppUrl url, long launchId, @Nullable String keyboardButtonText) {
     post(() -> {
-      ViewController<?> current = context.context().navigation().getCurrentStackItem();
-      if (current == null || current.isDestroyed() || url == null || StringUtils.isEmpty(url.url)) {
+      BaseActivity activity = context.context();
+      if (activity == null || url == null || StringUtils.isEmpty(url.url)) {
         return;
       }
       String botName = tdlib.cache().userName(botUserId);
-      MiniAppController controller = new MiniAppController(context.context(), tdlib);
-      controller.setArguments(new MiniAppController.Args(botUserId,
-        StringUtils.isEmpty(title) ? botName : title, botName, url, launchId, keyboardButtonText));
-      current.navigateTo(controller);
+      activity.getMiniAppOverlayController().openMiniApp(
+        tdlib,
+        botUserId,
+        StringUtils.isEmpty(title) ? botName : title,
+        botName,
+        url,
+        launchId,
+        keyboardButtonText
+      );
     });
   }
 

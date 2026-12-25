@@ -491,6 +491,23 @@ This is the reference for new and existing floating UI. Shared implementation:
   `preventDestroyOnPop()`) without resetting account switches. Canceling a
   partial open swipe restores the stack before clearing header preview state
   so the menu button returns cleanly to its menu state.
+- Telegram Mini Apps (`MiniAppOverlayController` + `MiniAppHeaderView`) render
+  in an activity-scoped overlay so minimized sessions retain live WebView state.
+  Their floating liquid-glass header shares `GlassStyle` (`8dp` side margins,
+  `statusInset + 3dp` top, `26dp` capsule radius, `GlassPageHeader`, semantic
+  `glassText`/`glassTextSecondary`/`glassIcon`/`glassActive`, and `44dp`
+  centered circular `GlassRippleDrawable` feedback) with `Close ×` and `Back ←`
+  before the title/subtitle on the start side and a chevron-down `Minimize`
+  action (`baseline_keyboard_arrow_down_24`) on the end side (mirrored in RTL),
+  plus a `2dp` rounded loading pill inset `20dp` along the bottom edge. The
+  WebView sits below the floating pill so mini-app top controls are never
+  obscured, while the bottom `MainButton` uses `16dp` rounded corners. Open and
+  close animate the rounded card and scale/reveal the header pill via
+  `MiniAppBubbleMath`; minimize and restore continuously morph the clipped card
+  and header shell between full screen and a `52dp` circular bot-avatar bubble
+  docked on the end edge by default (`10dp` clearance, `8dp` vertical stack gap,
+  up to 4 live bubbles), draggable left/right with `PipSpringMath` +
+  `DampedSpring` physics and a `56dp` bottom-center dismiss target during drag.
 
 ## Required visual checks
 

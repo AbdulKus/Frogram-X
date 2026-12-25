@@ -39,6 +39,8 @@
   <string name="MiniAppClose">Закрыть мини-приложение?</string>
   <string name="MiniAppCloseAction">Закрыть</string>
   <string name="MiniAppCloseConfirm">Несохранённые изменения могут быть потеряны.</string>
+  <string name="MiniAppMinimize">Свернуть</string>
+  <string name="MiniAppBack">Назад</string>
   <string name="RichMessage">Форматированная публикация</string>
   <string name="OpenRichMessage">Открыть публикацию полностью</string>
   <string name="QuickReactionDoubleTap">Реакция по двойному нажатию</string>

@@ -1,0 +1,111 @@
+/* Copyright © Frogram X contributors. Licensed under GPL-3.0-or-later. */
+package org.thunderdog.challegram.ui.miniapp;
+
+/** Pure geometry and animation-phase helpers for floating mini-app bubbles and header morphs. */
+public final class MiniAppBubbleMath {
+  public static final float BUBBLE_SIZE_DP = 52f;
+  public static final float EDGE_MARGIN_DP = 10f;
+  public static final float STACK_GAP_DP = 8f;
+  public static final float DISMISS_SIZE_DP = 56f;
+  public static final float DISMISS_BOTTOM_MARGIN_DP = 24f;
+  public static final float DISMISS_CAPTURE_RADIUS_DP = 76f;
+  public static final float DEFAULT_VERTICAL_FRACTION = 0.38f;
+  public static final int MAX_MINIMIZED_APPS = 4;
+
+  private MiniAppBubbleMath () { }
+
+  public static float clamp (float value, float min, float max) {
+    return max <= min ? min : Math.max(min, Math.min(max, value));
+  }
+
+  public static float smooth (float t) {
+    float x = clamp(t, 0f, 1f);
+    return x * x * (3f - 2f * x);
+  }
+
+  public static float lerp (float from, float to, float t) {
+    return from + (to - from) * t;
+  }
+
+  public static float easeOutCubic (float t) {
+    float inv = 1f - clamp(t, 0f, 1f);
+    return 1f - inv * inv * inv;
+  }
+
+  public static float easeInOutCubic (float t) {
+    float x = clamp(t, 0f, 1f);
+    return x < 0.5f ? 4f * x * x * x : 1f - (float) Math.pow(-2f * x + 2f, 3) / 2f;
+  }
+
+  /**
+   * Computes the vertical top position for a bubble slot in the stack.
+   * When there is room below the anchor bubble, subsequent bubbles stack downward;
+   * otherwise they flip upward so every bubble stays strictly inside [minY, maxY].
+   */
+  public static float stackBubbleY (float anchorY, int slotIndex, int bubbleSize, int gap, float minY, float maxY, int totalCount) {
+    if (slotIndex <= 0 || totalCount <= 1) {
+      return clamp(anchorY, minY, maxY);
+    }
+    int step = bubbleSize + gap;
+    float totalExtra = (totalCount - 1) * step;
+    boolean stackUp = anchorY + totalExtra > maxY && anchorY - totalExtra >= minY;
+    float y = stackUp ? anchorY - slotIndex * step : anchorY + slotIndex * step;
+    return clamp(y, minY, maxY);
+  }
+
+  /** Returns true if the bubble center is within the bottom dismiss target's capture radius. */
+  public static boolean isInDismissZone (float bubbleCenterX, float bubbleCenterY,
+                                         float dismissCenterX, float dismissCenterY,
+                                         float captureRadius) {
+    float dx = bubbleCenterX - dismissCenterX;
+    float dy = bubbleCenterY - dismissCenterY;
+    return dx * dx + dy * dy <= captureRadius * captureRadius;
+  }
+
+  /** Morph progress for header shell width/position when opening (0..1) or closing (1..0). */
+  public static float openShellScaleX (float openFactor) {
+    return lerp(0.90f, 1f, easeOutCubic(openFactor));
+  }
+
+  /** Corner radius of the full-screen mini-app card as it morphs between full screen and bubble. */
+  public static float morphCornerRadius (float minimizeFactor, float fullRadiusPx, float bubbleSizePx) {
+    float endRadius = bubbleSizePx * 0.5f;
+    float e = smooth(minimizeFactor / 0.65f);
+    return lerp(fullRadiusPx, endRadius, e);
+  }
+
+  /** Opacity of the mini-app header inner controls (Close, Back, Title) during minimize (0..1). */
+  public static float headerControlsAlpha (float minimizeFactor) {
+    return 1f - smooth(minimizeFactor / 0.34f);
+  }
+
+  /** Opacity of the minimize chevron during minimize (lingers slightly longer than title). */
+  public static float headerChevronAlpha (float minimizeFactor) {
+    return 1f - smooth((minimizeFactor - 0.08f) / 0.44f);
+  }
+
+  /** Opacity of the floating glass header shell itself during minimize (0..1). */
+  public static float headerShellAlpha (float minimizeFactor) {
+    return 1f - smooth((minimizeFactor - 0.12f) / 0.42f);
+  }
+
+  /** Opacity of the live WebView content during minimize (0..1). */
+  public static float contentAlpha (float minimizeFactor) {
+    return 1f - smooth((minimizeFactor - 0.22f) / 0.48f);
+  }
+
+  /** Opacity of the circular bot avatar inside the morphing card / bubble (0..1). */
+  public static float avatarOverlayAlpha (float minimizeFactor) {
+    return smooth((minimizeFactor - 0.28f) / 0.48f);
+  }
+
+  /** Opacity of the backdrop dim scrim during open and minimize transitions. */
+  public static float scrimAlpha (float openFactor, float minimizeFactor) {
+    return 0.34f * clamp(openFactor, 0f, 1f) * (1f - clamp(minimizeFactor, 0f, 1f));
+  }
+
+  /** Interpolates a scalar rect edge smoothly during minimize (0 = full, 1 = bubble). */
+  public static float morphEdge (float fullEdge, float bubbleEdge, float minimizeFactor) {
+    return lerp(fullEdge, bubbleEdge, easeInOutCubic(minimizeFactor));
+  }
+}

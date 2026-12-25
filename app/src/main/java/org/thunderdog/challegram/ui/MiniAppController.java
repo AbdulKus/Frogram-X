@@ -24,6 +24,7 @@ import android.webkit.WebView;
 import android.widget.TextView;
 
 import androidx.annotation.Keep;
+import androidx.annotation.Nullable;
 
 import org.drinkless.tdlib.TdApi;
 import org.json.JSONArray;
@@ -61,13 +62,83 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
     }
   }
 
+  public interface MiniAppHost {
+    void closeMiniApp ();
+    void minimizeMiniApp ();
+    void updateHeaderProgress (float progress);
+    void updateHeaderBackEnabled (boolean enabled);
+    void updateHeaderTitles (@Nullable CharSequence title, @Nullable CharSequence subtitle);
+  }
+
   private String origin;
   private boolean backButtonVisible;
   private boolean needCloseConfirmation;
   private TextView mainButton;
+  private @Nullable MiniAppHost miniAppHost;
 
   public MiniAppController (Context context, Tdlib tdlib) {
     super(context, tdlib);
+  }
+
+  public void setMiniAppHost (@Nullable MiniAppHost host) {
+    this.miniAppHost = host;
+  }
+
+  public CharSequence getInitialTitle () {
+    Args args = getArguments();
+    if (args == null || StringUtils.isEmpty(args.title)) {
+      return Lang.getString(R.string.MiniApp);
+    }
+    return args.title;
+  }
+
+  public @Nullable CharSequence getInitialSubtitle () {
+    Args args = getArguments();
+    return args != null ? args.subtitle : null;
+  }
+
+  public boolean canRequestCloseConfirmation () {
+    return needCloseConfirmation;
+  }
+
+  public void confirmClose (Runnable onConfirm) {
+    showAlert(new AlertDialog.Builder(context(), Theme.dialogTheme())
+      .setTitle(Lang.getString(R.string.MiniAppClose))
+      .setMessage(Lang.getString(R.string.MiniAppCloseConfirm))
+      .setPositiveButton(Lang.getString(R.string.MiniAppCloseAction), (dialog, which) -> onConfirm.run())
+      .setNegativeButton(Lang.getString(R.string.Cancel), null));
+  }
+
+  public void handleHeaderBackClick () {
+    if (backButtonVisible) {
+      notifyEvent("back_button_pressed", null);
+    } else if (canWebViewGoBack() && webView() != null) {
+      webView().goBack();
+    }
+  }
+
+  public void notifyThemeChanged () {
+    notifyEvent("theme_changed", wrapTheme());
+  }
+
+  public void notifyOverlayViewportChanged () {
+    if (webView() != null) {
+      sendViewport();
+    }
+  }
+
+  private void closeSelf () {
+    if (miniAppHost != null) {
+      miniAppHost.closeMiniApp();
+    } else {
+      navigateBack();
+    }
+  }
+
+  private void updateBackState () {
+    if (miniAppHost != null) {
+      miniAppHost.updateHeaderBackEnabled(backButtonVisible || canWebViewGoBack());
+    }
   }
 
   @SuppressLint({"AddJavascriptInterface", "SetJavaScriptEnabled"})
@@ -108,9 +179,23 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
     mainButton.setTypeface(mainButton.getTypeface(), android.graphics.Typeface.BOLD);
     mainButton.setVisibility(View.GONE);
     mainButton.setOnClickListener(v -> notifyEvent("main_button_pressed", null));
-    FrameLayoutFix.LayoutParams params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(52f), Gravity.BOTTOM);
+    FrameLayoutFix.LayoutParams params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(50f), Gravity.BOTTOM);
     params.leftMargin = params.rightMargin = params.bottomMargin = Screen.dp(8f);
     contentView.addView(mainButton, params);
+    updateBackState();
+  }
+
+  @Override
+  protected void onPageProgress (float progress) {
+    super.onPageProgress(progress);
+    if (miniAppHost != null) {
+      miniAppHost.updateHeaderProgress(progress);
+    }
+  }
+
+  @Override
+  protected void onWebHistoryChanged () {
+    updateBackState();
   }
 
   @Override
@@ -144,13 +229,15 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
       }
       return true;
     }
+    if (canWebViewGoBack()) {
+      if (commit && webView() != null) {
+        webView().goBack();
+      }
+      return true;
+    }
     if (needCloseConfirmation) {
       if (commit) {
-        showAlert(new AlertDialog.Builder(context(), Theme.dialogTheme())
-          .setTitle(Lang.getString(R.string.MiniAppClose))
-          .setMessage(Lang.getString(R.string.MiniAppCloseConfirm))
-          .setPositiveButton(Lang.getString(R.string.MiniAppCloseAction), (dialog, which) -> navigateBack())
-          .setNegativeButton(Lang.getString(R.string.Cancel), null));
+        confirmClose(this::closeSelf);
       }
       return true;
     }
@@ -202,10 +289,14 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
     mainButton.setText(data.optString("text", ""));
     mainButton.setEnabled(data.optBoolean("is_active", true));
     mainButton.setAlpha(mainButton.isEnabled() ? 1f : .55f);
-    mainButton.setBackgroundColor(parseColor(data.optString("color", null), Theme.getColor(ColorId.fillingPositive)));
     mainButton.setTextColor(parseColor(data.optString("text_color", null), Theme.getColor(ColorId.fillingPositiveContent)));
+    android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+    bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+    bg.setCornerRadius(Screen.dp(16f));
+    bg.setColor(parseColor(data.optString("color", null), Theme.getColor(ColorId.fillingPositive)));
+    mainButton.setBackground(bg);
     mainButton.setVisibility(visible ? View.VISIBLE : View.GONE);
-    setWebViewBottomInset(visible ? Screen.dp(68f) : 0);
+    setWebViewBottomInset(visible ? Screen.dp(66f) : 0);
   }
 
   private static int parseColor (String value, int fallback) {
@@ -255,14 +346,17 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
         break;
       case "web_app_request_theme": notifyEvent("theme_changed", wrapTheme()); break;
       case "web_app_request_viewport": sendViewport(); break;
-      case "web_app_setup_back_button": backButtonVisible = data.optBoolean("is_visible", false); break;
+      case "web_app_setup_back_button":
+        backButtonVisible = data.optBoolean("is_visible", false);
+        updateBackState();
+        break;
       case "web_app_setup_closing_behavior": needCloseConfirmation = data.optBoolean("need_confirmation", false); break;
       case "web_app_setup_main_button": setupMainButton(data); break;
-      case "web_app_close": navigateBack(); break;
+      case "web_app_close": closeSelf(); break;
       case "web_app_data_send": {
         Args args = getArgumentsStrict();
         if (!StringUtils.isEmpty(args.keyboardButtonText)) {
-          tdlib.send(new TdApi.SendWebAppData(args.botUserId, args.keyboardButtonText, data.optString("data", "")), (result, error) -> UI.post(this::navigateBack));
+          tdlib.send(new TdApi.SendWebAppData(args.botUserId, args.keyboardButtonText, data.optString("data", "")), (result, error) -> UI.post(this::closeSelf));
         }
         break;
       }
@@ -273,7 +367,12 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
       }
       case "web_app_open_tg_link": {
         String path = data.optString("path_full", "");
-        if (!StringUtils.isEmpty(path)) tdlib.ui().openUrl(this, "https://t.me" + path, new TdlibUi.UrlOpenParameters());
+        if (!StringUtils.isEmpty(path)) {
+          if (miniAppHost != null) {
+            miniAppHost.minimizeMiniApp();
+          }
+          tdlib.ui().openUrl(this, "https://t.me" + path, new TdlibUi.UrlOpenParameters());
+        }
         break;
       }
       case "web_app_open_popup": showPopup(data); break;
