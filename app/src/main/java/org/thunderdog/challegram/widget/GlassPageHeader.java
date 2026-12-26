@@ -16,6 +16,7 @@ public final class GlassPageHeader {
   private final View content, host;
   private final GlassAdaptiveForeground adaptiveForeground = new GlassAdaptiveForeground();
   private boolean playerVisible;
+  private boolean drawStatusBarScrim = true;
   private final Paint fade = new Paint();
   private int lastBackground, lastHeight = -1, lastInset = -1, lastFade;
 
@@ -29,6 +30,14 @@ public final class GlassPageHeader {
     glass.setAdaptiveForegroundListener(drawable -> adaptiveForeground.apply(drawable, host));
   }
 
+  public void setStatusBarScrimEnabled (boolean enabled) {
+    this.drawStatusBarScrim = enabled;
+  }
+
+  public void setVeilAlpha (float veilAlpha) {
+    glass.setVeilAlpha(veilAlpha);
+  }
+
   public void draw (Canvas canvas, int width, int height, int inset) {
     playerVisible = false;
     int background = Theme.getColor(ColorId.background);
@@ -39,12 +48,14 @@ public final class GlassPageHeader {
     }
     layout(width, height, inset);
     glass.draw(canvas);
-    int color = StatusBarScrim.backgroundColor();
-    if (height != lastHeight || inset != lastInset || color != lastFade) {
-      lastHeight = height; lastInset = inset; lastFade = color;
-      fade.setShader(StatusBarScrim.create(color, inset, StatusBarScrim.height(inset)));
+    if (drawStatusBarScrim) {
+      int color = StatusBarScrim.backgroundColor();
+      if (height != lastHeight || inset != lastInset || color != lastFade) {
+        lastHeight = height; lastInset = inset; lastFade = color;
+        fade.setShader(StatusBarScrim.create(color, inset, StatusBarScrim.height(inset)));
+      }
+      canvas.drawRect(0, 0, width, StatusBarScrim.height(inset), fade);
     }
-    canvas.drawRect(0, 0, width, StatusBarScrim.height(inset), fade);
   }
 
   public ChatGlassDrawable layout (int width, int height, int inset) {

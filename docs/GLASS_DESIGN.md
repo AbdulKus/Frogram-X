@@ -499,15 +499,25 @@ This is the reference for new and existing floating UI. Shared implementation:
   centered circular `GlassRippleDrawable` feedback) with `Close ×` and `Back ←`
   before the title/subtitle on the start side and a chevron-down `Minimize`
   action (`baseline_keyboard_arrow_down_24`) on the end side (mirrored in RTL),
-  plus a `2dp` rounded loading pill inset `20dp` along the bottom edge. The
-  WebView sits below the floating pill so mini-app top controls are never
-  obscured, while the bottom `MainButton` uses `16dp` rounded corners. Open and
-  close animate the rounded card and scale/reveal the header pill via
-  `MiniAppBubbleMath`; minimize and restore continuously morph the clipped card
-  and header shell between full screen and a `52dp` circular bot-avatar bubble
-  docked on the end edge by default (`10dp` clearance, `8dp` vertical stack gap,
-  up to 4 live bubbles), draggable left/right with `PipSpringMath` +
-  `DampedSpring` physics and a `56dp` bottom-center dismiss target during drag.
+  plus a `2dp` rounded loading pill inset `20dp` along the bottom edge. At rest
+  (`scrollY == 0`), the WebView starts below the floating pill so top and bottom
+  fixed controls remain fully reachable, while `MiniAppHeaderBackdropView`
+  extends the page's top edge behind the pill and status bar (no opaque
+  status-bar scrim) by horizontally smoothing sampled top pixels and melting
+  them upward into a calm dominant tone (with `web_app_set_header_color` or
+  theme fill as fallback). On vertically scrollable pages, dragging down tucks
+  the WebView smoothly underneath the translucent floating glass header
+  (`0.36` dark veil, luminance-adaptive `0.44..0.68` light veil) so live
+  content blurs behind the capsule; pulling back at `scrollY == 0` restores
+  the ambient backdrop and resting offset. The bottom `MainButton` uses `16dp`
+  rounded corners. Open and close animate the rounded card and scale/reveal the
+  header pill via `MiniAppBubbleMath`; minimize and restore continuously morph
+  the clipped card and header shell between full screen and a `52dp` circular
+  bot-avatar bubble (with `AvatarPlaceholder` monogram fallback) docked on
+  the end edge by default (`10dp` clearance, `8dp` vertical stack gap, up to 4
+  live bubbles), preserving stable stack order when restoring and re-minimizing
+  any bubble, with `lastUsedAt` LRU eviction, `PipSpringMath` + `DampedSpring`
+  edge docking, and a `56dp` bottom-center dismiss target during drag.
 
 ## Required visual checks
 

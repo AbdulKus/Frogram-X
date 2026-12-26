@@ -26,6 +26,7 @@ import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Fonts;
 import org.thunderdog.challegram.tool.Paints;
 import org.thunderdog.challegram.tool.Screen;
+import org.thunderdog.challegram.widget.ChatGlassDrawable;
 import org.thunderdog.challegram.widget.EmojiTextView;
 import org.thunderdog.challegram.widget.GlassPageHeader;
 import org.thunderdog.challegram.widget.GlassRippleDrawable;
@@ -79,13 +80,19 @@ public class MiniAppHeaderView extends FrameLayoutFix implements FactorAnimator.
   private int currentRippleColor;
 
   public MiniAppHeaderView (@NonNull Context context, @NonNull View backdropContent, @NonNull Delegate delegate) {
+    this(context, backdropContent, null, delegate);
+  }
+
+  public MiniAppHeaderView (@NonNull Context context, @NonNull View backdropContent, @Nullable ChatGlassDrawable.VideoLayer backdropLayer, @NonNull Delegate delegate) {
     super(context);
     this.delegate = delegate;
     setWillNotDraw(false);
     setClipChildren(false);
     setClipToPadding(false);
 
-    glass = new GlassPageHeader(backdropContent, this);
+    glass = new GlassPageHeader(backdropContent, this, backdropLayer);
+    glass.setStatusBarScrimEnabled(false);
+    glass.setVeilAlpha(Theme.isDark() ? 0.36f : MiniAppBubbleMath.miniAppLightVeil(0.95f));
 
     shellContent = new FrameLayoutFix(context) {
       @Override
@@ -294,11 +301,18 @@ public class MiniAppHeaderView extends FrameLayoutFix implements FactorAnimator.
     invalidate();
   }
 
+  public void updateBackdropLuminance (float luminance) {
+    glass.setVeilAlpha(Theme.isDark() ? 0.36f : MiniAppBubbleMath.miniAppLightVeil(luminance));
+    glass.invalidateBackdrop();
+    invalidate();
+  }
+
   public void applyTheme () {
     currentTextColor = Theme.getColor(ColorId.glassText);
     currentSubtitleColor = Theme.getColor(ColorId.glassTextSecondary);
     currentIconColor = Theme.getColor(ColorId.glassIcon);
     currentRippleColor = ColorUtils.alphaColor(0.14f, Theme.getColor(ColorId.glassActive));
+    glass.setVeilAlpha(Theme.isDark() ? 0.36f : MiniAppBubbleMath.miniAppLightVeil(0.95f));
     applyCurrentColors();
     glass.invalidateBackdrop();
     invalidate();
@@ -346,9 +360,10 @@ public class MiniAppHeaderView extends FrameLayoutFix implements FactorAnimator.
       canvas.scale(shellScaleX, 1f, getWidth() * 0.5f, topInset + barHeight() * 0.5f);
     }
     if (shellAlpha < 0.999f) {
-      // During morph/open transitions, mirror ChatGlassDrawable's fill and light/dark border
+      // During morph/open transitions, mirror the airy translucent glass pill fill and border
       // without drawing the full-opacity status bar scrim or triggering backdrop re-captures.
-      Paint p = Paints.fillingPaint(ColorUtils.alphaColor(shellAlpha * (Theme.isDark() ? 0.88f : 0.92f), Theme.getColor(ColorId.filling)));
+      float transitionVeil = Theme.isDark() ? 0.42f : 0.56f;
+      Paint p = Paints.fillingPaint(ColorUtils.alphaColor(shellAlpha * transitionVeil, Theme.getColor(ColorId.filling)));
       int side = Screen.dp(GlassStyle.SIDE_DP);
       int edge = Screen.dp(GlassStyle.HEADER_EDGE_DP);
       float top = topInset + edge;

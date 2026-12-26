@@ -63,6 +63,30 @@ public class MiniAppBubbleDriver {
     // Dismiss zone hit-test uses circular capture radius.
     assert MiniAppBubbleMath.isInDismissZone(540f, 2100f, 540f, 2120f, 200f);
     assert !MiniAppBubbleMath.isInDismissZone(540f, 1800f, 540f, 2120f, 200f);
+
+    // Ambient header backdrop smoothing & dominant color blending.
+    int[] split = {0xffff0000, 0xffff0000, 0xff0000ff, 0xff0000ff};
+    int[] smoothed = MiniAppBubbleMath.smoothHorizontalColors(split, 2);
+    int leftRed = (smoothed[0] >> 16) & 0xff;
+    int midRed = (smoothed[1] >> 16) & 0xff;
+    int midBlue = smoothed[2] & 0xff;
+    assert leftRed > midRed : "edge stays warmer than blended middle";
+    assert midRed > 30 && midBlue > 30 : "middle blends left and right hues";
+    int dom = MiniAppBubbleMath.blendDominantColor(split, 0xff000000);
+    assert Math.abs(((dom >> 16) & 0xff) - 128) <= 1 : "dominant red channel";
+    assert Math.abs((dom & 0xff) - 128) <= 1 : "dominant blue channel";
+
+    // Adaptive light veil is airy on bright headers and protective on dark headers.
+    float lightBright = MiniAppBubbleMath.miniAppLightVeil(0.9f);
+    float lightDark = MiniAppBubbleMath.miniAppLightVeil(0.05f);
+    assert lightBright < lightDark && lightBright <= 0.46f && lightDark >= 0.64f : "light veil range";
+
+    // LRU eviction picks oldest minimized session without reordering bubble stack.
+    boolean[] minimized = {true, true, false, true};
+    long[] usedAt = {300L, 100L, 10L, 200L};
+    assert MiniAppBubbleMath.pickOldestMinimizedIndex(minimized, usedAt) == 1 : "oldest minimized index";
+    eq(MiniAppBubbleMath.clampRevealOffset(-20f, 180f), 0f, 1e-4f, "clamp min");
+    eq(MiniAppBubbleMath.clampRevealOffset(240f, 180f), 180f, 1e-4f, "clamp max");
   }
 }
 '''
@@ -89,11 +113,23 @@ public class MiniAppBubbleDriver {
         self.assertIn('DampedSpring', overlay)
         self.assertIn('DismissTargetView', overlay)
         self.assertIn('MiniAppBubbleMath.morphCornerRadius', overlay)
+        self.assertIn('MiniAppHeaderBackdropView', overlay)
+        self.assertIn('ScrollRevealHost', overlay)
+        self.assertIn('pickOldestMinimizedIndex', overlay)
 
-        # MiniAppController supports host close/minimize and back-button history.
+        # Bubble stack order must never reorder inside minimizeSession or restoreSession.
+        min_block = overlay.split('private void minimizeSession (', 1)[1].split('private void restoreSession (', 1)[0]
+        res_block = overlay.split('private void restoreSession (', 1)[1].split('private void animateOpen (', 1)[0]
+        self.assertNotIn('sessions.remove(', min_block)
+        self.assertNotIn('sessions.add(0', min_block)
+        self.assertNotIn('sessions.remove(', res_block)
+        self.assertNotIn('sessions.add(0', res_block)
+
+        # MiniAppController supports host close/minimize, header color hints and back-button history.
         self.assertIn('interface MiniAppHost', mini_app)
         self.assertIn('canWebViewGoBack()', mini_app)
         self.assertIn('web_app_open_tg_link', mini_app)
+        self.assertIn('web_app_set_header_color', mini_app)
 
 
 if __name__ == '__main__':

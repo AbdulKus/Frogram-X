@@ -50,10 +50,18 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   public interface VideoLayer { void draw (Canvas canvas); }
   public interface AdaptiveForegroundListener { void onGlassBackdropSampled (ChatGlassDrawable drawable); }
   private VideoLayer videoLayer;
+  private float veilAlphaOverride = -1f;
   private AdaptiveForegroundListener adaptiveListener;
   private int[] blurredPixels;
   private int blurredWidth, blurredHeight;
   private final int[] targetPos = new int[2];
+
+  public void setVeilAlpha (float veilAlpha) {
+    if (this.veilAlphaOverride != veilAlpha) {
+      this.veilAlphaOverride = veilAlpha;
+      invalidateSelf();
+    }
+  }
 
   public void setVideoLayer (VideoLayer layer) { videoLayer = layer; }
 
@@ -521,7 +529,10 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
     }
     // Keep theme foreground colours legible even over a high-contrast photo.
     paint.setColor(surfaceColor(colorId));
-    paint.setAlpha(Math.round(alpha * (sample != null ? (Theme.isDark() ? .54f : org.thunderdog.challegram.util.GlassPalette.LIGHT_VEIL) : (backdropWindow != null ? 1f : .82f))));
+    float veil = veilAlphaOverride >= 0f
+      ? veilAlphaOverride
+      : (sample != null ? (Theme.isDark() ? .54f : org.thunderdog.challegram.util.GlassPalette.LIGHT_VEIL) : (backdropWindow != null ? 1f : .82f));
+    paint.setAlpha(Math.round(alpha * veil));
     canvas.drawRect(panel, paint);
     paint.setShader(sheen);
     paint.setAlpha(alpha);

@@ -68,6 +68,8 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
     void updateHeaderProgress (float progress);
     void updateHeaderBackEnabled (boolean enabled);
     void updateHeaderTitles (@Nullable CharSequence title, @Nullable CharSequence subtitle);
+    void onHeaderColorHint (int color);
+    void onPageContentReady ();
   }
 
   private String origin;
@@ -125,6 +127,20 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
     if (webView() != null) {
       sendViewport();
     }
+  }
+
+  public @Nullable WebView getWebView () {
+    return webView();
+  }
+
+  public boolean canContentScrollDown () {
+    WebView wv = webView();
+    return wv != null && wv.canScrollVertically(1);
+  }
+
+  public int getContentScrollY () {
+    WebView wv = webView();
+    return wv != null ? wv.getScrollY() : 0;
   }
 
   private void closeSelf () {
@@ -196,6 +212,13 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
   @Override
   protected void onWebHistoryChanged () {
     updateBackState();
+  }
+
+  @Override
+  protected void onWebPageFinished (WebView view, String url) {
+    if (miniAppHost != null) {
+      miniAppHost.onPageContentReady();
+    }
   }
 
   @Override
@@ -352,6 +375,19 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
         break;
       case "web_app_setup_closing_behavior": needCloseConfirmation = data.optBoolean("need_confirmation", false); break;
       case "web_app_setup_main_button": setupMainButton(data); break;
+      case "web_app_set_header_color": {
+        if (miniAppHost != null) {
+          String colorKey = data.optString("color_key", "");
+          int hintColor = Theme.fillingColor();
+          if ("secondary_bg_color".equals(colorKey)) {
+            hintColor = Theme.backgroundColor();
+          } else if (!"bg_color".equals(colorKey)) {
+            hintColor = parseColor(data.optString("color", null), hintColor);
+          }
+          miniAppHost.onHeaderColorHint(hintColor);
+        }
+        break;
+      }
       case "web_app_close": closeSelf(); break;
       case "web_app_data_send": {
         Args args = getArgumentsStrict();

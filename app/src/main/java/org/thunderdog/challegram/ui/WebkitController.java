@@ -94,6 +94,7 @@ public class WebkitController<T> extends ViewController<T> {
             }
             if (uri == null || !processSpecial(uri))
               super.onPageFinished(view, url);
+            onWebPageFinished(view, url);
             onWebHistoryChanged();
           }
 
@@ -120,6 +121,7 @@ public class WebkitController<T> extends ViewController<T> {
             }
             if (uri == null || !processSpecial(uri))
               super.onPageFinished(view, url);
+            onWebPageFinished(view, url);
             onWebHistoryChanged();
           }
 
@@ -209,6 +211,8 @@ public class WebkitController<T> extends ViewController<T> {
   }
 
   protected void onWebHistoryChanged () { }
+
+  protected void onWebPageFinished (WebView view, String url) { }
 
   public boolean canWebViewGoBack () {
     return webView != null && webView.canGoBack();

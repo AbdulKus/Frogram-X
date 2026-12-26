@@ -108,4 +108,80 @@ public final class MiniAppBubbleMath {
   public static float morphEdge (float fullEdge, float bubbleEdge, float minimizeFactor) {
     return lerp(fullEdge, bubbleEdge, easeInOutCubic(minimizeFactor));
   }
+
+  /** Clamps the collapsible header backdrop reveal offset inside [0, maxOffset]. */
+  public static float clampRevealOffset (float offset, float maxOffset) {
+    return clamp(offset, 0f, Math.max(0f, maxOffset));
+  }
+
+  /**
+   * Computes a balanced translucent light-theme veil alpha for the floating mini-app glass pill.
+   * Bright/colorful web headers stay airy and translucent, while darker web headers get slightly
+   * more veil to keep dark glass foreground ink legible.
+   */
+  public static float miniAppLightVeil (float backdropLuminance) {
+    float t = clamp(backdropLuminance / 0.65f, 0f, 1f);
+    return lerp(0.68f, 0.44f, t);
+  }
+
+  /** Smooths a horizontal row of ARGB colors with clamped edges so colors blend seamlessly. */
+  public static int[] smoothHorizontalColors (int[] source, int passes) {
+    if (source == null || source.length == 0) {
+      return new int[0];
+    }
+    int n = source.length;
+    int[] cur = new int[n];
+    System.arraycopy(source, 0, cur, 0, n);
+    int[] next = new int[n];
+    for (int p = 0; p < passes; p++) {
+      for (int i = 0; i < n; i++) {
+        int left = cur[Math.max(0, i - 1)];
+        int mid = cur[i];
+        int right = cur[Math.min(n - 1, i + 1)];
+        int r = (((left >> 16) & 0xff) + ((mid >> 16) & 0xff) * 2 + ((right >> 16) & 0xff) + 2) >> 2;
+        int g = (((left >> 8) & 0xff) + ((mid >> 8) & 0xff) * 2 + ((right >> 8) & 0xff) + 2) >> 2;
+        int b = ((left & 0xff) + (mid & 0xff) * 2 + (right & 0xff) + 2) >> 2;
+        next[i] = 0xff000000 | (r << 16) | (g << 8) | b;
+      }
+      int[] tmp = cur;
+      cur = next;
+      next = tmp;
+    }
+    return cur;
+  }
+
+  /** Computes the single opaque dominant top color to melt the horizontal gradient into. */
+  public static int blendDominantColor (int[] colors, int fallback) {
+    if (colors == null || colors.length == 0) {
+      return fallback | 0xff000000;
+    }
+    long rSum = 0, gSum = 0, bSum = 0;
+    for (int c : colors) {
+      rSum += (c >> 16) & 0xff;
+      gSum += (c >> 8) & 0xff;
+      bSum += c & 0xff;
+    }
+    int n = colors.length;
+    int r = (int) ((rSum + n / 2) / n);
+    int g = (int) ((gSum + n / 2) / n);
+    int b = (int) ((bSum + n / 2) / n);
+    return 0xff000000 | (r << 16) | (g << 8) | b;
+  }
+
+  /**
+   * Returns the index of the least-recently-used minimized session so eviction can keep
+   * the visual bubble stack order completely stable when tapping/minimizing bubbles.
+   */
+  public static int pickOldestMinimizedIndex (boolean[] minimized, long[] lastUsedAt) {
+    int count = Math.min(minimized.length, lastUsedAt.length);
+    int oldestIndex = -1;
+    long oldestTime = Long.MAX_VALUE;
+    for (int i = 0; i < count; i++) {
+      if (minimized[i] && lastUsedAt[i] < oldestTime) {
+        oldestTime = lastUsedAt[i];
+        oldestIndex = i;
+      }
+    }
+    return oldestIndex;
+  }
 }

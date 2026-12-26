@@ -19,6 +19,7 @@ import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.webkit.WebView;
 import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
@@ -143,6 +144,7 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
       subtitle, webAppUrl, launchId, keyboardButtonText));
 
     MiniAppSession session = new MiniAppSession(tdlib, botUserId, launchId, resolvedTitle, controller);
+    session.lastUsedAt = SystemClock.uptimeMillis();
     controller.setMiniAppHost(session);
     sessions.add(0, session);
     activeSession = session;
@@ -238,22 +240,30 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
   }
 
   private void evictOldestMinimizedIfFull () {
+    int count = sessions.size();
+    boolean[] minimized = new boolean[count];
+    long[] usedAt = new long[count];
     int minimizedCount = 0;
-    MiniAppSession oldest = null;
-    for (MiniAppSession s : sessions) {
+    for (int i = 0; i < count; i++) {
+      MiniAppSession s = sessions.get(i);
       if (s.isMinimized && !s.isClosing) {
+        minimized[i] = true;
+        usedAt[i] = s.lastUsedAt;
         minimizedCount++;
-        oldest = s;
       }
     }
-    if (minimizedCount >= MiniAppBubbleMath.MAX_MINIMIZED_APPS && oldest != null) {
-      destroySession(oldest);
+    if (minimizedCount >= MiniAppBubbleMath.MAX_MINIMIZED_APPS) {
+      int oldestIndex = MiniAppBubbleMath.pickOldestMinimizedIndex(minimized, usedAt);
+      if (oldestIndex >= 0) {
+        destroySession(sessions.get(oldestIndex));
+      }
     }
   }
 
   private void minimizeSessionImmediate (@NonNull MiniAppSession session) {
     session.cancelAnimators();
     session.isMinimized = true;
+    session.lastUsedAt = SystemClock.uptimeMillis();
     session.openFactor = 1f;
     session.minimizeFactor = 1f;
     session.cardContainer.setVisibility(View.GONE);
@@ -276,12 +286,11 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
     session.cancelAnimators();
     session.hideKeyboard();
     session.isMinimized = true;
+    session.lastUsedAt = SystemClock.uptimeMillis();
     if (activeSession == session) {
       activeSession = null;
     }
-    // Move to front of bubble stack.
-    sessions.remove(session);
-    sessions.add(0, session);
+    // Keep stable stack order so tapping and re-minimizing a lower bubble never swaps positions.
     layoutBubbles(false);
     session.bubbleView.setVisibility(View.INVISIBLE);
     session.cardContainer.setVisibility(View.VISIBLE);
@@ -328,9 +337,9 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
     }
     session.cancelAnimators();
     session.isMinimized = false;
+    session.lastUsedAt = SystemClock.uptimeMillis();
     activeSession = session;
-    sessions.remove(session);
-    sessions.add(0, session);
+    // Record the bubble's exact current slot coordinates without reordering the stack.
     layoutBubbles(false);
 
     // Ensure target bubble anchor is recorded before hiding the bubble during morph.
@@ -364,6 +373,7 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
         if (cancelled || session.isClosing || session.isMinimized) return;
         session.minimizeFactor = 0f;
         session.applyVisualState(root.getWidth(), root.getHeight());
+        session.scheduleBackdropSample(true);
         session.headerView.invalidateBackdrop();
         updateScrim();
       }
@@ -402,6 +412,7 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
         } else {
           session.openFactor = 1f;
           session.applyVisualState(root.getWidth(), root.getHeight());
+          session.scheduleBackdropSample(true);
           session.headerView.invalidateBackdrop();
           updateScrim();
         }
@@ -985,20 +996,29 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
     final MiniAppController controller;
 
     MorphCardLayout cardContainer;
-    FrameLayoutFix webHost;
+    ScrollRevealHost webHost;
+    View webContent;
+    MiniAppHeaderBackdropView backdropView;
     MiniAppHeaderView headerView;
     BotAvatarView morphAvatar;
     BubbleView bubbleView;
 
     @Nullable String displayTitle;
+    long lastUsedAt;
     float openFactor = 1f;
     float minimizeFactor = 0f;
+    float revealOffset;
+    boolean revealInitialized;
+    boolean scrollUnderActive;
     float bubbleX;
     float bubbleY;
     boolean isMinimized;
     boolean isClosing;
     @Nullable ValueAnimator openAnimator;
     @Nullable ValueAnimator morphAnimator;
+    @Nullable ValueAnimator revealAnimator;
+
+    private final Runnable delayedSampleRunnable;
 
     MiniAppSession (Tdlib tdlib, long botUserId, long launchId, @Nullable String displayTitle, MiniAppController controller) {
       this.tdlib = tdlib;
@@ -1006,17 +1026,29 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
       this.launchId = launchId;
       this.displayTitle = displayTitle;
       this.controller = controller;
+      this.delayedSampleRunnable = () -> {
+        if (!isClosing && backdropView != null && this.controller.getWebView() != null) {
+          backdropView.sampleFromWebView(this.controller.getWebView(), true);
+        }
+      };
+    }
+
+    int headerHeightPx () {
+      return headerView != null ? headerView.getLogicalBottom() : lastTopInset + Screen.dp(56f + GlassStyle.HEADER_OVERFLOW_DP);
     }
 
     void attachViews (OverlayRoot root) {
       cardContainer = new MorphCardLayout(activity);
       cardContainer.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-      webHost = new FrameLayoutFix(activity);
-      View content = controller.getValue();
-      webHost.addView(content, FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+      webHost = new ScrollRevealHost(activity, this);
+      webContent = controller.getValue();
+      webHost.addView(webContent, FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-      headerView = new MiniAppHeaderView(activity, webHost, new MiniAppHeaderView.Delegate() {
+      backdropView = new MiniAppHeaderBackdropView(activity);
+      webHost.addView(backdropView, FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(88f), Gravity.TOP));
+
+      headerView = new MiniAppHeaderView(activity, webHost, webHost::drawForGlass, new MiniAppHeaderView.Delegate() {
         @Override public void onMiniAppCloseClick () {
           if (controller.canRequestCloseConfirmation()) {
             controller.confirmClose(() -> closeSession(MiniAppSession.this, true));
@@ -1035,8 +1067,29 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
       headerView.setTitle(controller.getInitialTitle());
       headerView.setSubtitle(controller.getInitialSubtitle());
 
+      backdropView.setOnUpdatedListener(() -> {
+        if (headerView != null) {
+          headerView.updateBackdropLuminance(backdropView.getDominantLuminance());
+          headerView.invalidateBackdrop();
+        }
+      });
+
+      WebView wv = controller.getWebView();
+      if (wv != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+        wv.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+          if (isClosing || isMinimized) return;
+          if (headerView != null) {
+            headerView.invalidateBackdrop();
+          }
+          if (scrollY > 0 && revealOffset > 0.5f && !webHost.isDraggingReveal()) {
+            animateRevealTo(0f);
+          }
+        });
+      }
+
+      // webHost spans from top edge (0) behind the floating glass header down to bottomInset.
       FrameLayoutFix.LayoutParams webParams = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-      webParams.topMargin = headerView.getLogicalBottom();
+      webParams.topMargin = 0;
       cardContainer.addView(webHost, webParams);
       cardContainer.addView(headerView, FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
@@ -1053,7 +1106,134 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
       bubbleView.setVisibility(View.GONE);
       root.addView(bubbleView, FrameLayoutFix.newParams(bSize, bSize, Gravity.TOP | Gravity.LEFT));
 
+      syncHeaderInsetLayout();
       applyBottomInset(lastImeInset > 0 ? lastImeInset : lastBottomInset);
+    }
+
+    void syncHeaderInsetLayout () {
+      if (backdropView == null || webContent == null || headerView == null) {
+        return;
+      }
+      int h = headerHeightPx();
+      FrameLayoutFix.LayoutParams bp = (FrameLayoutFix.LayoutParams) backdropView.getLayoutParams();
+      if (bp.height != h) {
+        bp.height = h;
+        backdropView.setLayoutParams(bp);
+      }
+      if (!revealInitialized) {
+        revealInitialized = true;
+        revealOffset = h;
+      } else {
+        revealOffset = MiniAppBubbleMath.clampRevealOffset(revealOffset, h);
+      }
+      applyRevealState(scrollUnderActive);
+    }
+
+    void setRevealOffset (float offset, boolean scrollUnder) {
+      int h = headerHeightPx();
+      revealOffset = MiniAppBubbleMath.clampRevealOffset(offset, h);
+      scrollUnderActive = scrollUnder;
+      applyRevealState(scrollUnder);
+    }
+
+    void applyRevealState (boolean scrollUnder) {
+      if (webContent == null || backdropView == null) {
+        return;
+      }
+      int h = headerHeightPx();
+      float clamped = MiniAppBubbleMath.clampRevealOffset(revealOffset, h);
+      revealOffset = clamped;
+      scrollUnderActive = scrollUnder;
+
+      FrameLayoutFix.LayoutParams cp = (FrameLayoutFix.LayoutParams) webContent.getLayoutParams();
+      if (scrollUnder) {
+        // Full-height content scrolls smoothly underneath the translucent floating glass header.
+        if (cp.topMargin != 0) {
+          cp.topMargin = 0;
+          webContent.setLayoutParams(cp);
+        }
+        webContent.setTranslationY(clamped);
+      } else {
+        // Settled resting state: keep both top (fixed; top: 0) and bottom (fixed; bottom: 0) fully reachable.
+        if (cp.topMargin != h) {
+          cp.topMargin = h;
+          webContent.setLayoutParams(cp);
+        }
+        webContent.setTranslationY(0f);
+      }
+
+      float fraction = h > 0 ? clamped / (float) h : 0f;
+      backdropView.setTranslationY(clamped - h);
+      backdropView.setAlpha(MiniAppBubbleMath.clamp(fraction, 0f, 1f));
+      backdropView.setVisibility(fraction > 0.005f ? View.VISIBLE : View.GONE);
+      if (headerView != null) {
+        headerView.invalidateBackdrop();
+      }
+    }
+
+    void animateRevealTo (float target) {
+      cancelRevealAnimator();
+      int h = headerHeightPx();
+      float end = MiniAppBubbleMath.clampRevealOffset(target, h);
+      float start = revealOffset;
+      if (Math.abs(end - start) < 0.5f) {
+        applyRevealState(end < h - 0.5f);
+        return;
+      }
+      scrollUnderActive = true;
+      applyRevealState(true);
+      ValueAnimator anim = ValueAnimator.ofFloat(start, end);
+      anim.setDuration(190L);
+      anim.setInterpolator(me.vkryl.android.AnimatorUtils.DECELERATE_INTERPOLATOR);
+      anim.addUpdateListener(a -> {
+        revealOffset = (Float) a.getAnimatedValue();
+        applyRevealState(true);
+      });
+      anim.addListener(new AnimatorListenerAdapter() {
+        private boolean cancelled;
+        @Override public void onAnimationCancel (Animator animation) { cancelled = true; }
+        @Override public void onAnimationEnd (Animator animation) {
+          revealAnimator = null;
+          if (!cancelled && end >= h - 0.5f && controller.getContentScrollY() == 0) {
+            applyRevealState(false);
+          }
+        }
+      });
+      revealAnimator = anim;
+      anim.start();
+    }
+
+    void cancelRevealAnimator () {
+      if (revealAnimator != null) {
+        revealAnimator.cancel();
+        revealAnimator = null;
+      }
+    }
+
+    void scheduleBackdropSample (boolean force) {
+      if (backdropView == null || isClosing) {
+        return;
+      }
+      backdropView.removeCallbacks(delayedSampleRunnable);
+      WebView wv = controller.getWebView();
+      if (wv != null) {
+        backdropView.sampleFromWebView(wv, force);
+        if (force) {
+          backdropView.postDelayed(delayedSampleRunnable, 260L);
+          if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            try {
+              wv.postVisualStateCallback(SystemClock.uptimeMillis(), new WebView.VisualStateCallback() {
+                @Override
+                public void onComplete (long requestId) {
+                  if (!isClosing && backdropView != null && controller.getWebView() != null) {
+                    backdropView.sampleFromWebView(controller.getWebView(), true);
+                  }
+                }
+              });
+            } catch (Throwable ignored) { }
+          }
+        }
+      }
     }
 
     void applyBottomInset (int bottomInset) {
@@ -1061,18 +1241,12 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
         return;
       }
       FrameLayoutFix.LayoutParams lp = (FrameLayoutFix.LayoutParams) webHost.getLayoutParams();
-      if (lp.bottomMargin != bottomInset) {
+      if (lp.bottomMargin != bottomInset || lp.topMargin != 0) {
         lp.bottomMargin = bottomInset;
+        lp.topMargin = 0;
         webHost.setLayoutParams(lp);
       }
-      if (headerView != null) {
-        FrameLayoutFix.LayoutParams wp = (FrameLayoutFix.LayoutParams) webHost.getLayoutParams();
-        int top = headerView.getLogicalBottom();
-        if (wp.topMargin != top) {
-          wp.topMargin = top;
-          webHost.setLayoutParams(wp);
-        }
-      }
+      syncHeaderInsetLayout();
       controller.notifyOverlayViewportChanged();
     }
 
@@ -1154,6 +1328,10 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
       if (headerView != null) {
         headerView.applyTheme();
       }
+      if (backdropView != null) {
+        backdropView.applyTheme();
+        scheduleBackdropSample(true);
+      }
       if (morphAvatar != null) {
         morphAvatar.invalidate();
       }
@@ -1176,9 +1354,14 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
         morphAnimator.cancel();
         morphAnimator = null;
       }
+      cancelRevealAnimator();
     }
 
     void detachAndDestroy () {
+      if (backdropView != null) {
+        backdropView.removeCallbacks(delayedSampleRunnable);
+        backdropView.release();
+      }
       if (cardContainer != null && cardContainer.getParent() instanceof ViewGroup) {
         ((ViewGroup) cardContainer.getParent()).removeView(cardContainer);
       }
@@ -1209,6 +1392,9 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
       if (headerView != null) {
         headerView.setProgress(progress);
       }
+      if (progress >= 0.99f) {
+        scheduleBackdropSample(true);
+      }
     }
 
     @Override public void updateHeaderBackEnabled (boolean enabled) {
@@ -1227,6 +1413,142 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
         }
         headerView.setSubtitle(subtitle);
       }
+    }
+
+    @Override public void onHeaderColorHint (int color) {
+      if (backdropView != null) {
+        backdropView.setExplicitHeaderColor(color);
+      }
+    }
+
+    @Override public void onPageContentReady () {
+      scheduleBackdropSample(true);
+    }
+  }
+
+  /**
+   * Hosts the live WebView and ambient top backdrop strip so vertical scrolling smoothly tucks
+   * the page behind the translucent floating glass header when scrolling is available, while
+   * keeping top/bottom fixed elements completely reachable at rest.
+   */
+  private static final class ScrollRevealHost extends FrameLayoutFix {
+    private final MiniAppSession session;
+    private final int touchSlop;
+    private float downX, downY, lastY;
+    private boolean draggingReveal;
+    private boolean cancelledChild;
+
+    ScrollRevealHost (@NonNull Context context, MiniAppSession session) {
+      super(context);
+      this.session = session;
+      this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+    }
+
+    public void drawForGlass (Canvas canvas) {
+      // Paint the live ambient backdrop and real WebView content into ChatGlassDrawable's
+      // low-resolution blur sample so the floating pill truly refracts page colors & scroll!
+      int base = session.backdropView != null
+        ? session.backdropView.getDominantColor()
+        : Theme.getColor(ColorId.background);
+      canvas.drawColor(base);
+
+      WebView wv = session.controller.getWebView();
+      if (wv != null && wv.getWidth() > 0 && wv.getHeight() > 0 && session.webContent != null) {
+        int save = canvas.save();
+        float offsetY = session.webContent.getTop() + session.webContent.getTranslationY();
+        canvas.translate(session.webContent.getLeft(), offsetY);
+        wv.draw(canvas);
+        canvas.restoreToCount(save);
+      }
+
+      if (session.backdropView != null
+          && session.backdropView.getVisibility() == View.VISIBLE
+          && session.backdropView.getAlpha() > 0.005f) {
+        int save = canvas.save();
+        canvas.translate(0f, session.backdropView.getTranslationY());
+        session.backdropView.drawContent(canvas, session.backdropView.getAlpha());
+        canvas.restoreToCount(save);
+      }
+    }
+
+    boolean isDraggingReveal () {
+      return draggingReveal;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent (MotionEvent ev) {
+      if (session.isClosing || session.isMinimized || session.minimizeFactor > 0.01f) {
+        return super.dispatchTouchEvent(ev);
+      }
+      int action = ev.getActionMasked();
+      if (action == MotionEvent.ACTION_DOWN) {
+        session.cancelRevealAnimator();
+        downX = ev.getX();
+        downY = ev.getY();
+        lastY = downY;
+        draggingReveal = false;
+        cancelledChild = false;
+        return super.dispatchTouchEvent(ev);
+      }
+      if (action == MotionEvent.ACTION_MOVE) {
+        float y = ev.getY();
+        float x = ev.getX();
+        float dy = y - lastY;
+        lastY = y;
+        float totalDx = Math.abs(x - downX);
+        float totalDy = Math.abs(y - downY);
+        int maxH = session.headerHeightPx();
+        boolean canScrollDown = session.controller.canContentScrollDown();
+        int scrollY = session.controller.getContentScrollY();
+
+        if (!draggingReveal && totalDy > touchSlop && totalDy > totalDx * 1.15f) {
+          if (dy < 0f && session.revealOffset > 0.5f && canScrollDown) {
+            draggingReveal = true;
+          } else if (dy > 0f && session.revealOffset < maxH - 0.5f && scrollY == 0) {
+            draggingReveal = true;
+          }
+        }
+
+        if (draggingReveal) {
+          if (!cancelledChild) {
+            cancelledChild = true;
+            MotionEvent cancel = MotionEvent.obtain(ev);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+          }
+          float prev = session.revealOffset;
+          float next = MiniAppBubbleMath.clampRevealOffset(prev + dy, maxH);
+          float consumed = next - prev;
+          float leftover = dy - consumed;
+          session.setRevealOffset(next, true);
+          WebView wv = session.controller.getWebView();
+          if (wv != null && Math.abs(leftover) > 0.5f) {
+            if (leftover < 0f && wv.canScrollVertically(1)) {
+              wv.scrollBy(0, Math.round(-leftover));
+            } else if (leftover > 0f && wv.getScrollY() > 0) {
+              wv.scrollBy(0, Math.round(-leftover));
+            }
+          }
+          return true;
+        }
+        return super.dispatchTouchEvent(ev);
+      }
+      if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+        boolean wasDragging = draggingReveal;
+        draggingReveal = false;
+        cancelledChild = false;
+        if (wasDragging) {
+          int maxH = session.headerHeightPx();
+          if (session.revealOffset > 0.5f && session.revealOffset < maxH - 0.5f) {
+            session.animateRevealTo(session.revealOffset < maxH * 0.5f ? 0f : maxH);
+          } else if (session.revealOffset >= maxH - 0.5f && session.controller.getContentScrollY() == 0) {
+            session.applyRevealState(false);
+          }
+          return true;
+        }
+      }
+      return super.dispatchTouchEvent(ev);
     }
   }
 
