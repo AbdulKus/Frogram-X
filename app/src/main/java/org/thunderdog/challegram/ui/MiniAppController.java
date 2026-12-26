@@ -70,14 +70,11 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
     void updateHeaderTitles (@Nullable CharSequence title, @Nullable CharSequence subtitle);
     void onHeaderColorHint (int color);
     void onPageContentReady ();
-    void onPageScrollChanged (int scrollTop, boolean canScrollDown);
   }
 
   private String origin;
   private boolean backButtonVisible;
   private boolean needCloseConfirmation;
-  private volatile int pageScrollTop;
-  private volatile boolean pageCanScrollDown;
   private TextView mainButton;
   private @Nullable MiniAppHost miniAppHost;
 
@@ -136,39 +133,6 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
     return webView();
   }
 
-  public boolean canContentScrollDown () {
-    WebView wv = webView();
-    return pageCanScrollDown || (wv != null && wv.canScrollVertically(1));
-  }
-
-  public int getContentScrollY () {
-    WebView wv = webView();
-    int nativeY = wv != null ? wv.getScrollY() : 0;
-    return Math.max(nativeY, pageScrollTop);
-  }
-
-  private void injectScrollObserver () {
-    evaluateJavascript("(function(){"
-      + "if(window.__frogramScrollHooked){if(window.__frogramReportScroll)window.__frogramReportScroll();return;}"
-      + "window.__frogramScrollHooked=true;"
-      + "var lastEl=null,raf=0;"
-      + "function canScroll(el){return el&&el.scrollHeight>el.clientHeight+6;}"
-      + "function findScrollable(){if(canScroll(document.scrollingElement))return document.scrollingElement;"
-      + "var list=document.querySelectorAll('main,section,div');for(var i=0;i<list.length&&i<120;i++){"
-      + "var el=list[i];if(el.scrollHeight>el.clientHeight+16){var st=getComputedStyle(el);"
-      + "if(st.overflowY==='auto'||st.overflowY==='scroll'||st.overflowY==='overlay')return el;}}return document.scrollingElement;}"
-      + "function report(el){if(!el)el=lastEl||findScrollable();if(!el)return;"
-      + "var top=Math.max(0,Math.round(el.scrollTop||window.scrollY||0));"
-      + "var down=canScroll(el)||(window.innerHeight&&document.documentElement.scrollHeight>window.innerHeight+6);"
-      + "if(window.FrogramMiniAppBridge)window.FrogramMiniAppBridge.onScroll(top,!!down);}"
-      + "window.__frogramReportScroll=function(){report(null);};"
-      + "window.addEventListener('scroll',function(e){var t=e.target;"
-      + "var el=(t===document||t===window||t===document.documentElement||t===document.body)?document.scrollingElement:t;"
-      + "lastEl=el;if(!raf){raf=requestAnimationFrame(function(){raf=0;report(lastEl);});}},true);"
-      + "report(null);setTimeout(function(){report(null);},350);setTimeout(function(){report(null);},900);"
-      + "})();");
-  }
-
   private void closeSelf () {
     if (miniAppHost != null) {
       miniAppHost.closeMiniApp();
@@ -205,7 +169,6 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
       webView.addJavascriptInterface(new TelegramWebviewProxy(), "TelegramWebviewProxy");
-      webView.addJavascriptInterface(new FrogramScrollBridge(), "FrogramMiniAppBridge");
     }
 
     Uri initial = Uri.parse(args.webAppUrl.url);
@@ -243,7 +206,6 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
 
   @Override
   protected void onWebPageFinished (WebView view, String url) {
-    injectScrollObserver();
     if (miniAppHost != null) {
       miniAppHost.onPageContentReady();
     }
@@ -459,22 +421,6 @@ public class MiniAppController extends WebkitController<MiniAppController.Args> 
     JSONObject result = new JSONObject();
     try { result.put("error", error); } catch (Throwable ignored) { }
     notifyEvent(event, result);
-  }
-
-  @Keep
-  private final class FrogramScrollBridge {
-    @Keep
-    @JavascriptInterface
-    public void onScroll (int scrollTop, boolean canScrollDown) {
-      UI.post(() -> {
-        if (isDestroyed()) return;
-        pageScrollTop = Math.max(0, scrollTop);
-        pageCanScrollDown = canScrollDown;
-        if (miniAppHost != null) {
-          miniAppHost.onPageScrollChanged(pageScrollTop, pageCanScrollDown);
-        }
-      });
-    }
   }
 
   @Keep

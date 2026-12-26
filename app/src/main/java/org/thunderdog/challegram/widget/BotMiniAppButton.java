@@ -28,7 +28,6 @@ import me.vkryl.core.ColorUtils;
 public final class BotMiniAppButton extends ImageView {
   public static final float SIZE_DP = 44f;
 
-  private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -47,7 +46,7 @@ public final class BotMiniAppButton extends ImageView {
     ripple = new GlassRippleDrawable(ColorUtils.alphaColor(0.28f, Color.WHITE), true);
     setBackground(ripple);
     borderPaint.setStyle(Paint.Style.STROKE);
-    borderPaint.setStrokeWidth(Screen.dp(1f));
+    borderPaint.setStrokeWidth(Screen.dp(0.85f));
     setWillNotDraw(false);
     setClickable(true);
     setFocusable(true);
@@ -69,12 +68,8 @@ public final class BotMiniAppButton extends ImageView {
     }
     float cx = w * 0.5f;
     float cy = h * 0.5f;
-    float r = Math.min(cx, cy) - Screen.dp(1f);
+    float r = Math.min(cx, cy) - Screen.dp(0.5f);
     boolean dark = Theme.isDark();
-
-    // Subtle lift shadow matching floating glass controls.
-    shadowPaint.setColor(Color.argb(dark ? 96 : 48, 0, 0, 0));
-    canvas.drawCircle(cx, cy + Screen.dp(1.5f), r, shadowPaint);
 
     // Translucent Telegram-blue glass body. On monochrome dark themes (e.g. Night Black)
     // fillingPositive is neutral gray/white, so fall back to classic Telegram blue.
@@ -106,9 +101,9 @@ public final class BotMiniAppButton extends ImageView {
     canvas.drawCircle(cx, cy, r, fillPaint);
     canvas.drawCircle(cx, cy, r, sheenPaint);
 
-    // Crisp translucent glass rim.
-    borderPaint.setColor(dark ? 0x58ffffff : 0x70ffffff);
-    canvas.drawCircle(cx, cy, r - Screen.dp(0.5f), borderPaint);
+    // Crisp translucent glass rim (no offset hard shadow circle underneath).
+    borderPaint.setColor(dark ? 0x50ffffff : 0x66ffffff);
+    canvas.drawCircle(cx, cy, r - Screen.dp(0.42f), borderPaint);
 
     super.onDraw(canvas);
   }
