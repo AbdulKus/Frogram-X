@@ -1931,6 +1931,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
     botMiniAppButton.setScaleX(0.8f);
     botMiniAppButton.setScaleY(0.8f);
     botMiniAppButton.setOnClickListener(v -> openBotMiniApp());
+    if (wallpaperView != null && messagesView != null) {
+      botMiniAppButton.setGlassDrawable(createGlassSurface(botMiniAppButton, ColorId.filling));
+    }
     addThemeInvalidateListener(botMiniAppButton);
     botMiniAppButton.setLayoutParams(miniAppParams);
 
@@ -5363,6 +5366,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
       if (replyBarView != null)
         replyBarView.performDestroy();
       recordButton.performDestroy();
+      if (botMiniAppButton != null)
+        botMiniAppButton.release();
       if (inputView != null)
         inputView.performDestroy();
       if (wallpaperView != null)
@@ -13266,7 +13271,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
       barTop = Math.min(barTop, replyBarView.getTop() + replyBarView.getTranslationY());
     }
     float size = Screen.dp(org.thunderdog.challegram.widget.BotMiniAppButton.SIZE_DP);
-    botMiniAppButton.setTranslationY(barTop - Screen.dp(8f) - size);
+    float targetY = barTop - Screen.dp(8f) - size;
+    if (botMiniAppButton.getTranslationY() != targetY) {
+      botMiniAppButton.setTranslationY(targetY);
+      botMiniAppButton.invalidateBackdrop();
+    }
 
     if (canShow != botMiniAppVisible) {
       botMiniAppVisible = canShow;

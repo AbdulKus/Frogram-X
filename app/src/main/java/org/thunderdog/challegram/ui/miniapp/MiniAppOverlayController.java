@@ -1024,7 +1024,7 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
       this.controller = controller;
       this.delayedSampleRunnable = () -> {
         if (!isClosing && !isMinimized && openFactor >= 0.99f && minimizeFactor <= 0.01f && backdropView != null && webContent != null) {
-          backdropView.sampleFromWindow(activity, webContent, true);
+          backdropView.sampleFromWindow(activity, webContent);
         }
       };
     }
@@ -1037,10 +1037,6 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
 
     int headerHeightPx () {
       return headerView != null ? headerView.getLogicalBottom() : lastTopInset + Screen.dp(56f + GlassStyle.HEADER_OVERFLOW_DP);
-    }
-
-    BaseActivity activityRef () {
-      return activity;
     }
 
     void attachViews (OverlayRoot root) {
@@ -1079,16 +1075,6 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
           headerView.invalidateBackdrop();
         }
       });
-
-      WebView wv = controller.getWebView();
-      if (wv != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-        wv.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
-          if (isClosing || isMinimized || openFactor < 0.99f || minimizeFactor > 0.01f) return;
-          if (backdropView != null && webContent != null) {
-            backdropView.sampleFromWindow(activity, webContent, false);
-          }
-        });
-      }
 
       // webHost spans from top edge (0) behind the floating glass header down to bottomInset;
       // webContent itself stays strictly pinned below the header so games/SPAs never overlap the status bar.
@@ -1143,9 +1129,9 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
         return;
       }
       backdropView.removeCallbacks(delayedSampleRunnable);
-      backdropView.sampleFromWindow(activity, webContent, force);
+      backdropView.sampleFromWindow(activity, webContent);
       if (force) {
-        backdropView.postDelayed(delayedSampleRunnable, 300L);
+        backdropView.postDelayed(delayedSampleRunnable, 380L);
         WebView wv = controller.getWebView();
         if (wv != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
           try {
@@ -1153,7 +1139,7 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
               @Override
               public void onComplete (long requestId) {
                 if (!isClosing && !isMinimized && backdropView != null && webContent != null) {
-                  backdropView.post(() -> backdropView.sampleFromWindow(activity, webContent, true));
+                  backdropView.post(() -> backdropView.sampleFromWindow(activity, webContent));
                 }
               }
             });
@@ -1378,11 +1364,10 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
     public boolean dispatchTouchEvent (MotionEvent ev) {
       if (!session.isClosing && !session.isMinimized && session.openFactor >= 0.99f && session.minimizeFactor <= 0.01f) {
         int action = ev.getActionMasked();
-        if (action == MotionEvent.ACTION_MOVE && session.backdropView != null && session.webContent != null) {
-          session.backdropView.sampleFromWindow(session.activityRef(), session.webContent, false);
-        } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && session.backdropView != null) {
+        if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && session.backdropView != null) {
+          // One calm check after tap/navigation settles in case an SPA screen changed header colors.
           session.backdropView.removeCallbacks(session.delayedSampleRunnable);
-          session.backdropView.postDelayed(session.delayedSampleRunnable, 280L);
+          session.backdropView.postDelayed(session.delayedSampleRunnable, 480L);
         }
       }
       return super.dispatchTouchEvent(ev);

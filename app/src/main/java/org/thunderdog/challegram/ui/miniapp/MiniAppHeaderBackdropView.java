@@ -1,17 +1,19 @@
 /* Copyright © Frogram X contributors. Licensed under GPL-3.0-or-later. */
 package org.thunderdog.challegram.ui.miniapp;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.Shader;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.view.PixelCopy;
 import android.view.View;
 import android.view.Window;
@@ -21,37 +23,41 @@ import androidx.annotation.Nullable;
 
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
+import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.util.GlassPalette;
 
+import me.vkryl.android.AnimatorUtils;
+import me.vkryl.core.ColorUtils;
+
 /**
- * Hardware-friendly ambient backdrop extending the Mini App's top edge behind the floating
- * glass header and status bar. Uses asynchronous {@link PixelCopy} on Android 8+ so it never
- * calls software {@code WebView.draw()} on the UI thread, preventing Chromium tile glitches
- * and WebGL/game frame drops.
+ * Calm, 120fps-friendly ambient header backdrop behind the floating Mini App glass pill.
+ * Prefers the bot's explicit {@code web_app_set_header_color}; otherwise performs a single
+ * one-shot GPU {@link PixelCopy} on page load / screen change (never during scrolling) and
+ * smoothly cross-fades to a velvety vertical gradient of that single detected tone.
  */
 public final class MiniAppHeaderBackdropView extends View {
-  private static final int FIELD_W = 192;
-  private static final int FIELD_H = 24;
+  private static final int SAMPLE_W = 24;
   private static final int SAMPLE_H = 4;
-  private static final long MIN_COPY_INTERVAL_MS = 180L;
+  private static final long COLOR_TRANSITION_MS = 260L;
 
-  private final Paint fieldPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-  private final Rect dstRect = new Rect();
+  private final Paint gradientPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final Paint dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Rect srcRect = new Rect();
   private final int[] winPos = new int[2];
   private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
   private @Nullable Bitmap sampleBuffer;
-  private @Nullable Bitmap fieldBitmap;
-  private final int[] rawPixels = new int[FIELD_W * SAMPLE_H];
-  private final int[] sharpRow = new int[FIELD_W];
-  private final int[] fieldPixels = new int[FIELD_W * FIELD_H];
+  private final int[] rawPixels = new int[SAMPLE_W * SAMPLE_H];
+  private final int[] rowColors = new int[SAMPLE_W];
 
-  private boolean hasSample;
   private int explicitHeaderColor;
   private boolean hasExplicitHeaderColor;
-  private int dominantColor;
-  private long lastCopyTime;
+  private boolean hasSample;
+  private int currentColor;
+  private int targetColor;
+  private int lastGradientHeight = -1;
+  private int lastGradientColor;
+  private @Nullable ValueAnimator colorAnimator;
   private boolean copyInFlight;
   private boolean released;
   private @Nullable Runnable onUpdatedListener;
@@ -60,58 +66,48 @@ public final class MiniAppHeaderBackdropView extends View {
     super(context);
     setClickable(false);
     setFocusable(false);
-    dominantColor = Theme.getColor(ColorId.filling);
+    currentColor = targetColor = Theme.getColor(ColorId.filling);
+    dividerPaint.setStrokeWidth(Math.max(1f, Screen.dp(0.5f)));
   }
 
   public void setOnUpdatedListener (@Nullable Runnable listener) {
     this.onUpdatedListener = listener;
   }
 
+  /** Uses the official Telegram Mini App {@code header_bg_color} with a smooth cross-fade. */
   public void setExplicitHeaderColor (int color) {
     int opaque = color | 0xff000000;
-    if (!hasExplicitHeaderColor || explicitHeaderColor != opaque) {
-      hasExplicitHeaderColor = true;
-      explicitHeaderColor = opaque;
-      if (!hasSample) {
-        dominantColor = opaque;
-        invalidate();
-        notifyUpdated();
-      }
-    }
+    hasExplicitHeaderColor = true;
+    explicitHeaderColor = opaque;
+    animateToColor(opaque);
   }
 
   public void applyTheme () {
-    if (!hasSample && !hasExplicitHeaderColor) {
-      dominantColor = Theme.getColor(ColorId.filling);
-      invalidate();
-      notifyUpdated();
+    if (!hasExplicitHeaderColor && !hasSample) {
+      animateToColor(Theme.getColor(ColorId.filling));
     }
   }
 
   public float getDominantLuminance () {
-    return (float) GlassPalette.luminance(dominantColor);
+    return (float) GlassPalette.luminance(currentColor);
   }
 
   public int getDominantColor () {
-    return dominantColor;
+    return currentColor;
   }
 
   /**
-   * Asynchronously copies a thin strip from the top visible edge of {@code targetView} via GPU
-   * {@link PixelCopy} without touching Chromium's software rendering path or blocking the UI thread.
+   * Performs a one-shot asynchronous GPU {@link PixelCopy} of a thin strip along the top edge
+   * of {@code targetView} to detect its calm dominant color. Never called per scroll frame.
    */
-  public void sampleFromWindow (@Nullable Activity activity, @Nullable View targetView, boolean force) {
-    if (released || copyInFlight || activity == null || targetView == null) {
+  public void sampleFromWindow (@Nullable Activity activity, @Nullable View targetView) {
+    if (released || copyInFlight || hasExplicitHeaderColor || activity == null || targetView == null) {
       return;
     }
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
       return;
     }
     if (targetView.getWidth() <= 0 || targetView.getHeight() < SAMPLE_H || !targetView.isShown()) {
-      return;
-    }
-    long now = SystemClock.uptimeMillis();
-    if (!force && now - lastCopyTime < MIN_COPY_INTERVAL_MS) {
       return;
     }
     Window window = activity.getWindow();
@@ -121,22 +117,21 @@ public final class MiniAppHeaderBackdropView extends View {
     View decor = window.getDecorView();
     targetView.getLocationInWindow(winPos);
     int left = Math.max(0, winPos[0]);
-    int top = Math.max(0, winPos[1] + 1);
+    int top = Math.max(0, winPos[1] + 2);
     int right = Math.min(decor.getWidth(), winPos[0] + targetView.getWidth());
     int bottom = Math.min(decor.getHeight(), top + Math.max(SAMPLE_H, 6));
     if (right - left < 8 || bottom - top < 2) {
       return;
     }
     if (sampleBuffer == null) {
-      sampleBuffer = Bitmap.createBitmap(FIELD_W, SAMPLE_H, Bitmap.Config.ARGB_8888);
+      sampleBuffer = Bitmap.createBitmap(SAMPLE_W, SAMPLE_H, Bitmap.Config.ARGB_8888);
     }
     srcRect.set(left, top, right, bottom);
-    lastCopyTime = now;
     copyInFlight = true;
     try {
       PixelCopy.request(window, srcRect, sampleBuffer, copyResult -> {
         copyInFlight = false;
-        if (released || copyResult != PixelCopy.SUCCESS || sampleBuffer == null || sampleBuffer.isRecycled()) {
+        if (released || hasExplicitHeaderColor || copyResult != PixelCopy.SUCCESS || sampleBuffer == null || sampleBuffer.isRecycled()) {
           return;
         }
         processSampleBuffer();
@@ -150,34 +145,74 @@ public final class MiniAppHeaderBackdropView extends View {
     if (sampleBuffer == null || sampleBuffer.isRecycled()) {
       return;
     }
-    sampleBuffer.getPixels(rawPixels, 0, FIELD_W, 0, 0, FIELD_W, SAMPLE_H);
+    sampleBuffer.getPixels(rawPixels, 0, SAMPLE_W, 0, 0, SAMPLE_W, SAMPLE_H);
     boolean anyOpaque = false;
-    for (int x = 0; x < FIELD_W; x++) {
-      // Blend row 0 & row 1 lightly to keep exact seam color while suppressing 1px aliasing.
-      int c0 = rawPixels[x];
-      int c1 = rawPixels[FIELD_W + x];
-      if (Color.alpha(c0) > 0 || Color.alpha(c1) > 0) {
-        anyOpaque = true;
+    for (int x = 0; x < SAMPLE_W; x++) {
+      long rSum = 0, gSum = 0, bSum = 0;
+      for (int y = 0; y < SAMPLE_H; y++) {
+        int c = rawPixels[y * SAMPLE_W + x];
+        if (Color.alpha(c) > 0) {
+          anyOpaque = true;
+        }
+        rSum += (c >> 16) & 0xff;
+        gSum += (c >> 8) & 0xff;
+        bSum += c & 0xff;
       }
-      int r = ((((c0 >> 16) & 0xff) * 3) + ((c1 >> 16) & 0xff) + 2) >> 2;
-      int g = ((((c0 >> 8) & 0xff) * 3) + ((c1 >> 8) & 0xff) + 2) >> 2;
-      int b = (((c0 & 0xff) * 3) + (c1 & 0xff) + 2) >> 2;
-      sharpRow[x] = 0xff000000 | (r << 16) | (g << 8) | b;
+      rowColors[x] = 0xff000000
+        | (((int) ((rSum + SAMPLE_H / 2) / SAMPLE_H)) << 16)
+        | (((int) ((gSum + SAMPLE_H / 2) / SAMPLE_H)) << 8)
+        | ((int) ((bSum + SAMPLE_H / 2) / SAMPLE_H));
     }
     if (!anyOpaque) {
       return;
     }
     int fallback = hasExplicitHeaderColor ? explicitHeaderColor : Theme.getColor(ColorId.filling);
-    int nextDominant = MiniAppBubbleMath.blendDominantColor(sharpRow, fallback);
-    MiniAppBubbleMath.buildVerticalExtensionField(sharpRow, FIELD_W, FIELD_H, nextDominant, fieldPixels);
-    if (fieldBitmap == null || fieldBitmap.isRecycled()) {
-      fieldBitmap = Bitmap.createBitmap(FIELD_W, FIELD_H, Bitmap.Config.ARGB_8888);
-    }
-    fieldBitmap.setPixels(fieldPixels, 0, FIELD_W, 0, 0, FIELD_W, FIELD_H);
+    int detected = MiniAppBubbleMath.blendDominantColor(rowColors, fallback);
+    boolean firstSample = !hasSample;
     hasSample = true;
-    dominantColor = nextDominant;
-    invalidate();
-    notifyUpdated();
+    if (firstSample) {
+      cancelColorAnimator();
+      currentColor = targetColor = detected;
+      lastGradientHeight = -1;
+      invalidate();
+      notifyUpdated();
+    } else if (colorDistance(detected, targetColor) > 10) {
+      animateToColor(detected);
+    }
+  }
+
+  private static int colorDistance (int a, int b) {
+    return Math.abs(((a >> 16) & 0xff) - ((b >> 16) & 0xff))
+      + Math.abs(((a >> 8) & 0xff) - ((b >> 8) & 0xff))
+      + Math.abs((a & 0xff) - (b & 0xff));
+  }
+
+  private void animateToColor (int newTarget) {
+    if (newTarget == targetColor) {
+      return;
+    }
+    targetColor = newTarget;
+    cancelColorAnimator();
+    final int start = currentColor;
+    ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+    anim.setDuration(COLOR_TRANSITION_MS);
+    anim.setInterpolator(AnimatorUtils.DECELERATE_INTERPOLATOR);
+    anim.addUpdateListener(a -> {
+      float t = (Float) a.getAnimatedValue();
+      currentColor = MiniAppBubbleMath.lerpColor(start, newTarget, t);
+      lastGradientHeight = -1;
+      invalidate();
+      notifyUpdated();
+    });
+    colorAnimator = anim;
+    anim.start();
+  }
+
+  private void cancelColorAnimator () {
+    if (colorAnimator != null) {
+      colorAnimator.cancel();
+      colorAnimator = null;
+    }
   }
 
   private void notifyUpdated () {
@@ -191,33 +226,44 @@ public final class MiniAppHeaderBackdropView extends View {
     drawContent(canvas, 1f);
   }
 
-  /** Draws the continuous pixel-to-dominant gradient without allocating a saveLayer. */
+  /** Draws the smooth velvety vertical gradient of {@code currentColor} + subtle bottom hairline. */
   public void drawContent (Canvas canvas, float opacity) {
     int w = getWidth();
     int h = getHeight();
     if (w <= 0 || h <= 0 || opacity <= 0.005f) {
       return;
     }
-    if (hasSample && fieldBitmap != null && !fieldBitmap.isRecycled()) {
-      dstRect.set(0, 0, w, h);
-      fieldPaint.setAlpha(Math.round(255f * opacity));
-      canvas.drawBitmap(fieldBitmap, null, dstRect, fieldPaint);
-      fieldPaint.setAlpha(255);
-    } else {
-      fieldPaint.setColor(dominantColor | 0xff000000);
-      fieldPaint.setAlpha(Math.round(255f * opacity));
-      canvas.drawRect(0f, 0f, w, h, fieldPaint);
-      fieldPaint.setAlpha(255);
+    int base = currentColor | 0xff000000;
+    boolean isDarkSurface = GlassPalette.luminance(base) < 0.35;
+    int topTone = isDarkSurface
+      ? MiniAppBubbleMath.lerpColor(base, Color.BLACK, 0.14f)
+      : MiniAppBubbleMath.lerpColor(base, Color.BLACK, 0.04f);
+
+    if (lastGradientHeight != h || lastGradientColor != base) {
+      lastGradientHeight = h;
+      lastGradientColor = base;
+      gradientPaint.setShader(new LinearGradient(
+        0f, 0f, 0f, h,
+        topTone,
+        base,
+        Shader.TileMode.CLAMP
+      ));
     }
+    gradientPaint.setAlpha(Math.round(255f * opacity));
+    canvas.drawRect(0f, 0f, w, h, gradientPaint);
+    gradientPaint.setAlpha(255);
+
+    // Subtle hairline at the WebView seam so scrolling content always terminates cleanly.
+    int hairline = isDarkSurface ? 0x1cffffff : 0x14000000;
+    dividerPaint.setColor(ColorUtils.alphaColor(opacity, hairline));
+    float y = h - dividerPaint.getStrokeWidth() * 0.5f;
+    canvas.drawLine(0f, y, w, y, dividerPaint);
   }
 
   public void release () {
     released = true;
     onUpdatedListener = null;
-    if (fieldBitmap != null) {
-      fieldBitmap.recycle();
-      fieldBitmap = null;
-    }
+    cancelColorAnimator();
     if (sampleBuffer != null) {
       sampleBuffer.recycle();
       sampleBuffer = null;

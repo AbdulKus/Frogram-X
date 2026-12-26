@@ -12,6 +12,7 @@ import android.graphics.drawable.Drawable;
 import android.widget.ImageView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.theme.ColorId;
@@ -22,8 +23,9 @@ import org.thunderdog.challegram.tool.Screen;
 import me.vkryl.core.ColorUtils;
 
 /**
- * Floating circular blue glass button anchored above the chat composer's GIF/emoji button
+ * Floating circular frosted blue glass button anchored above the chat composer's GIF/emoji button
  * for bots that expose a Mini App menu button or main Web App.
+ * Reuses {@link ChatGlassDrawable} to blur the live wallpaper and messages underneath.
  */
 public final class BotMiniAppButton extends ImageView {
   public static final float SIZE_DP = 44f;
@@ -32,6 +34,7 @@ public final class BotMiniAppButton extends ImageView {
   private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final GlassRippleDrawable ripple;
+  private @Nullable ChatGlassDrawable glass;
   private int lastShaderHeight = -1;
   private boolean lastDark;
 
@@ -52,10 +55,58 @@ public final class BotMiniAppButton extends ImageView {
     setFocusable(true);
   }
 
+  public void setGlassDrawable (@Nullable ChatGlassDrawable glass) {
+    if (this.glass != null && this.glass != glass) {
+      this.glass.release();
+    }
+    this.glass = glass;
+    if (glass != null) {
+      glass.setVeilAlpha(Theme.isDark() ? 0.24f : 0.30f);
+      updateGlassBounds(getWidth(), getHeight());
+    }
+    invalidate();
+  }
+
+  public void invalidateBackdrop () {
+    if (glass != null) {
+      glass.invalidateBackdrop();
+    }
+  }
+
+  public void release () {
+    if (glass != null) {
+      glass.release();
+      glass = null;
+    }
+  }
+
   public void applyTheme () {
     ripple.setColor(ColorStateList.valueOf(ColorUtils.alphaColor(0.28f, Color.WHITE)));
+    if (glass != null) {
+      glass.setVeilAlpha(Theme.isDark() ? 0.24f : 0.30f);
+      glass.invalidateBackdrop();
+    }
     lastShaderHeight = -1;
     invalidate();
+  }
+
+  private void updateGlassBounds (int w, int h) {
+    if (glass != null && w > 0 && h > 0) {
+      float pad = Screen.dp(0.5f);
+      int l = Math.round(pad);
+      int t = Math.round(pad);
+      int r = Math.max(l + 1, Math.round(w - pad));
+      int b = Math.max(t + 1, Math.round(h - pad));
+      glass.setRadius(Math.min(r - l, b - t) * 0.5f);
+      glass.setBounds(l, t, r, b);
+    }
+  }
+
+  @Override
+  protected void onSizeChanged (int w, int h, int oldw, int oldh) {
+    super.onSizeChanged(w, h, oldw, oldh);
+    updateGlassBounds(w, h);
+    lastShaderHeight = -1;
   }
 
   @Override
@@ -71,29 +122,35 @@ public final class BotMiniAppButton extends ImageView {
     float r = Math.min(cx, cy) - Screen.dp(0.5f);
     boolean dark = Theme.isDark();
 
-    // Translucent Telegram-blue glass body. On monochrome dark themes (e.g. Night Black)
-    // fillingPositive is neutral gray/white, so fall back to classic Telegram blue.
+    // 1. Live frosted blur of the chat wallpaper and messages beneath the button.
+    if (glass != null) {
+      glass.draw(canvas);
+    }
+
+    // 2. Translucent Telegram-blue glass tint layered over the blurred backdrop.
+    //    On monochrome dark themes (e.g. Night Black) fillingPositive is neutral gray/white,
+    //    so fall back to classic Telegram blue.
     int accent = Theme.getColor(ColorId.fillingPositive);
     float[] hsv = new float[3];
     Color.colorToHSV(accent, hsv);
     if (hsv[1] < 0.25f) {
       accent = 0xff3390ec;
     }
-    int topBlue = ColorUtils.fromToArgb(accent, Color.WHITE, dark ? 0.14f : 0.18f);
-    int botBlue = ColorUtils.fromToArgb(accent, Color.BLACK, dark ? 0.12f : 0.06f);
-    float bodyAlpha = dark ? 0.84f : 0.88f;
+    int topBlue = ColorUtils.fromToArgb(accent, Color.WHITE, dark ? 0.14f : 0.16f);
+    int botBlue = ColorUtils.fromToArgb(accent, Color.BLACK, dark ? 0.14f : 0.08f);
+    float tintAlpha = glass != null ? (dark ? 0.62f : 0.68f) : (dark ? 0.84f : 0.88f);
     if (lastShaderHeight != h || lastDark != dark) {
       lastShaderHeight = h;
       lastDark = dark;
       fillPaint.setShader(new LinearGradient(
         0f, cy - r, 0f, cy + r,
-        ColorUtils.alphaColor(bodyAlpha, topBlue),
-        ColorUtils.alphaColor(bodyAlpha, botBlue),
+        ColorUtils.alphaColor(tintAlpha, topBlue),
+        ColorUtils.alphaColor(tintAlpha, botBlue),
         Shader.TileMode.CLAMP
       ));
       sheenPaint.setShader(new LinearGradient(
-        0f, cy - r, 0f, cy + r * 0.3f,
-        new int[] { 0x48ffffff, 0x10ffffff, 0x00ffffff },
+        0f, cy - r, 0f, cy + r * 0.35f,
+        new int[] { 0x4affffff, 0x12ffffff, 0x00ffffff },
         new float[] { 0f, 0.45f, 1f },
         Shader.TileMode.CLAMP
       ));
@@ -101,8 +158,8 @@ public final class BotMiniAppButton extends ImageView {
     canvas.drawCircle(cx, cy, r, fillPaint);
     canvas.drawCircle(cx, cy, r, sheenPaint);
 
-    // Crisp translucent glass rim (no offset hard shadow circle underneath).
-    borderPaint.setColor(dark ? 0x50ffffff : 0x66ffffff);
+    // 3. Clean translucent glass rim (no hard offset shadow circle underneath).
+    borderPaint.setColor(dark ? 0x58ffffff : 0x72ffffff);
     canvas.drawCircle(cx, cy, r - Screen.dp(0.42f), borderPaint);
 
     super.onDraw(canvas);

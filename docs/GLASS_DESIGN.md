@@ -502,20 +502,19 @@ This is the reference for new and existing floating UI. Shared implementation:
   plus a `2dp` rounded loading pill inset `20dp` along the bottom edge. At rest
   (`scrollY == 0`), the WebView starts below the floating pill so top and bottom
   fixed controls remain fully reachable, while `MiniAppHeaderBackdropView`
-  samples a thin strip of the live WebView top edge asynchronously via GPU
-  `PixelCopy` (Android 8+, never calling software `WebView.draw()` on the UI
-  thread so WebGL/game mini-apps stay smooth and artifact-free). It builds a
-  `192×24` field matching the page's top edge 1:1 at the seam, progressively
-  blurring horizontally (`soft -> wide`) and melting smoothly into a calm
-  dominant tone behind the translucent floating glass pill (`0.30` dark veil,
-  luminance-adaptive `0.38..0.62` light veil) and status bar (no opaque
-  status-bar scrim). The WebView stays strictly pinned below the header so
-  inner-scrolling games/SPAs never slide behind the status bar or trigger
+  renders a velvety vertical gradient of the mini-app's calm header color
+  (no opaque status-bar scrim, subtle `0.5dp` seam hairline). It prefers the
+  bot's explicit `web_app_set_header_color`; otherwise it runs a single
+  one-shot GPU `PixelCopy` (`24×4`) on load/screen change — never per scroll
+  frame — and cross-fades smoothly (`260ms`) into the new tone with zero lag
+  or Chromium tile glitches. The WebView stays strictly pinned below the header
+  so inner-scrolling games/SPAs never slide behind the status bar or trigger
   Chromium relayout churn. In bot chats that expose a `BotMenuButton` URL or
   `hasMainWebApp`, a standalone `44dp` circular translucent blue glass button
-  (`BotMiniAppButton`, `baseline_apps_24`, clean rim with no hard offset
-  shadow) floats `8dp` above the composer's GIF/emoji button on the start edge
-  (mirrored in RTL). The bottom `MainButton` uses `16dp` rounded corners. Open and close animate the rounded card and scale/reveal the
+  (`BotMiniAppButton`, `baseline_apps_24`, frosted `ChatGlassDrawable` backdrop
+  blurring wallpaper/messages under a translucent blue glass tint, clean rim
+  with no hard offset shadow) floats `8dp` above the composer's GIF/emoji
+  button on the start edge (mirrored in RTL). The bottom `MainButton` uses `16dp` rounded corners. Open and close animate the rounded card and scale/reveal the
   header pill via `MiniAppBubbleMath`; minimize and restore continuously morph
   the clipped card and header shell between full screen and a `52dp` circular
   bot-avatar bubble (with `AvatarPlaceholder` monogram fallback) docked on
