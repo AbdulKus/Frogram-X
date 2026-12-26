@@ -79,7 +79,25 @@ public class MiniAppBubbleDriver {
     // Adaptive light veil is airy on bright headers and protective on dark headers.
     float lightBright = MiniAppBubbleMath.miniAppLightVeil(0.9f);
     float lightDark = MiniAppBubbleMath.miniAppLightVeil(0.05f);
-    assert lightBright < lightDark && lightBright <= 0.46f && lightDark >= 0.64f : "light veil range";
+    assert lightBright < lightDark && lightBright <= 0.40f && lightDark >= 0.58f : "light veil range";
+
+    // Real-time vertical extension field matches bottom row 1:1 and blurs upward into dominant tone.
+    int fw = 32, fh = 16;
+    int[] sharp = new int[fw];
+    for (int x = 0; x < fw; x++) {
+      sharp[x] = x < fw / 2 ? 0xffff0000 : 0xff0000ff;
+    }
+    int[] field = new int[fw * fh];
+    int domColor = MiniAppBubbleMath.blendDominantColor(sharp, 0xff000000);
+    MiniAppBubbleMath.buildVerticalExtensionField(sharp, fw, fh, domColor, field);
+    assert field[(fh - 1) * fw] == 0xffff0000 : "seam left pixel exact";
+    assert field[(fh - 1) * fw + fw - 1] == 0xff0000ff : "seam right pixel exact";
+    int topLeft = field[0];
+    int topRight = field[fw - 1];
+    assert Math.abs(((topLeft >> 16) & 0xff) - ((topRight >> 16) & 0xff)) <= 2 : "top melts to uniform dominant color";
+    assert Math.abs(((topLeft >> 16) & 0xff) - 127) <= 2 : "top dominant red";
+    int midRowLeft = field[(fh / 2) * fw + fw / 2 - 1];
+    assert ((midRowLeft >> 16) & 0xff) > 40 && (midRowLeft & 0xff) > 40 : "mid row smoothly blends colors";
 
     // LRU eviction picks oldest minimized session without reordering bubble stack.
     boolean[] minimized = {true, true, false, true};

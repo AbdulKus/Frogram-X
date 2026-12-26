@@ -3558,6 +3558,19 @@ public class TdlibUi extends Handler {
     });
   }
 
+  public void openMainWebApp (TdlibDelegate context, long chatId, long botUserId) {
+    if (botUserId == 0) {
+      return;
+    }
+    withMiniAppConfirmation(context, botUserId, () -> tdlib.send(
+      new TdApi.GetMainWebApp(chatId, botUserId, "", miniAppParameters(new TdApi.WebAppOpenModeFullSize())),
+      (mainWebApp, error) -> {
+        if (error != null) UI.showError(error);
+        else showMiniApp(context, botUserId, null, mainWebApp.url, 0, null);
+      }
+    ));
+  }
+
   public void openInlineWebApp (TdlibDelegate context, long chatId, long botUserId, String url, @Nullable TdApi.MessageTopic topicId) {
     if (botUserId == 0 || StringUtils.isEmpty(url)) {
       return;

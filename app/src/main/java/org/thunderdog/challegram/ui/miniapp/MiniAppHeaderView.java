@@ -92,7 +92,7 @@ public class MiniAppHeaderView extends FrameLayoutFix implements FactorAnimator.
 
     glass = new GlassPageHeader(backdropContent, this, backdropLayer);
     glass.setStatusBarScrimEnabled(false);
-    glass.setVeilAlpha(Theme.isDark() ? 0.36f : MiniAppBubbleMath.miniAppLightVeil(0.95f));
+    glass.setVeilAlpha(Theme.isDark() ? 0.30f : MiniAppBubbleMath.miniAppLightVeil(0.95f));
 
     shellContent = new FrameLayoutFix(context) {
       @Override
@@ -302,7 +302,7 @@ public class MiniAppHeaderView extends FrameLayoutFix implements FactorAnimator.
   }
 
   public void updateBackdropLuminance (float luminance) {
-    glass.setVeilAlpha(Theme.isDark() ? 0.36f : MiniAppBubbleMath.miniAppLightVeil(luminance));
+    glass.setVeilAlpha(Theme.isDark() ? 0.30f : MiniAppBubbleMath.miniAppLightVeil(luminance));
     glass.invalidateBackdrop();
     invalidate();
   }
@@ -312,7 +312,7 @@ public class MiniAppHeaderView extends FrameLayoutFix implements FactorAnimator.
     currentSubtitleColor = Theme.getColor(ColorId.glassTextSecondary);
     currentIconColor = Theme.getColor(ColorId.glassIcon);
     currentRippleColor = ColorUtils.alphaColor(0.14f, Theme.getColor(ColorId.glassActive));
-    glass.setVeilAlpha(Theme.isDark() ? 0.36f : MiniAppBubbleMath.miniAppLightVeil(0.95f));
+    glass.setVeilAlpha(Theme.isDark() ? 0.30f : MiniAppBubbleMath.miniAppLightVeil(0.95f));
     applyCurrentColors();
     glass.invalidateBackdrop();
     invalidate();

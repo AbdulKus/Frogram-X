@@ -1019,6 +1019,11 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
     @Nullable ValueAnimator revealAnimator;
 
     private final Runnable delayedSampleRunnable;
+    private final Runnable realtimeTickRunnable;
+    private long realtimeUntilMs;
+    private boolean realtimeRunning;
+    private long lastAmbientTickMs;
+    private final Runnable ambientRefreshRunnable;
 
     MiniAppSession (Tdlib tdlib, long botUserId, long launchId, @Nullable String displayTitle, MiniAppController controller) {
       this.tdlib = tdlib;
@@ -1027,10 +1032,76 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
       this.displayTitle = displayTitle;
       this.controller = controller;
       this.delayedSampleRunnable = () -> {
-        if (!isClosing && backdropView != null && this.controller.getWebView() != null) {
+        if (!isClosing && !isMinimized && backdropView != null && this.controller.getWebView() != null) {
           backdropView.sampleFromWebView(this.controller.getWebView(), true);
         }
       };
+      this.realtimeTickRunnable = new Runnable() {
+        @Override
+        public void run () {
+          if (isClosing || isMinimized || backdropView == null) {
+            realtimeRunning = false;
+            return;
+          }
+          WebView wv = MiniAppSession.this.controller.getWebView();
+          if (wv != null) {
+            backdropView.sampleFromWebView(wv, false);
+          }
+          if (headerView != null) {
+            headerView.invalidateBackdrop();
+          }
+          if (SystemClock.uptimeMillis() < realtimeUntilMs) {
+            backdropView.postOnAnimation(this);
+          } else {
+            realtimeRunning = false;
+          }
+        }
+      };
+      this.ambientRefreshRunnable = new Runnable() {
+        @Override
+        public void run () {
+          if (isClosing || isMinimized || backdropView == null) {
+            return;
+          }
+          long now = SystemClock.uptimeMillis();
+          if (!realtimeRunning && now - lastAmbientTickMs >= 110L) {
+            lastAmbientTickMs = now;
+            WebView wv = MiniAppSession.this.controller.getWebView();
+            if (wv != null && revealOffset > 0.5f) {
+              backdropView.sampleFromWebView(wv, false);
+            }
+          }
+          backdropView.postDelayed(this, 140L);
+        }
+      };
+    }
+
+    void startRealtimeBackdropPulse (long durationMs) {
+      if (isClosing || isMinimized || backdropView == null) {
+        return;
+      }
+      long target = SystemClock.uptimeMillis() + Math.max(120L, durationMs);
+      if (target > realtimeUntilMs) {
+        realtimeUntilMs = target;
+      }
+      if (!realtimeRunning) {
+        realtimeRunning = true;
+        backdropView.postOnAnimation(realtimeTickRunnable);
+      }
+    }
+
+    void startAmbientLoop () {
+      if (backdropView == null || isClosing || isMinimized) return;
+      backdropView.removeCallbacks(ambientRefreshRunnable);
+      backdropView.postDelayed(ambientRefreshRunnable, 140L);
+    }
+
+    void stopAmbientLoop () {
+      if (backdropView == null) return;
+      realtimeRunning = false;
+      backdropView.removeCallbacks(realtimeTickRunnable);
+      backdropView.removeCallbacks(ambientRefreshRunnable);
+      backdropView.removeCallbacks(delayedSampleRunnable);
     }
 
     int headerHeightPx () {
@@ -1081,8 +1152,11 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
           if (headerView != null) {
             headerView.invalidateBackdrop();
           }
+          startRealtimeBackdropPulse(320L);
           if (scrollY > 0 && revealOffset > 0.5f && !webHost.isDraggingReveal()) {
             animateRevealTo(0f);
+          } else if (scrollY == 0 && revealOffset < headerHeightPx() - 0.5f && !webHost.isDraggingReveal() && oldScrollY > 0) {
+            animateRevealTo(headerHeightPx());
           }
         });
       }
@@ -1108,6 +1182,7 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
 
       syncHeaderInsetLayout();
       applyBottomInset(lastImeInset > 0 ? lastImeInset : lastBottomInset);
+      startAmbientLoop();
     }
 
     void syncHeaderInsetLayout () {
@@ -1219,6 +1294,8 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
       if (wv != null) {
         backdropView.sampleFromWebView(wv, force);
         if (force) {
+          startRealtimeBackdropPulse(520L);
+          startAmbientLoop();
           backdropView.postDelayed(delayedSampleRunnable, 260L);
           if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
             try {
@@ -1355,11 +1432,12 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
         morphAnimator = null;
       }
       cancelRevealAnimator();
+      stopAmbientLoop();
     }
 
     void detachAndDestroy () {
       if (backdropView != null) {
-        backdropView.removeCallbacks(delayedSampleRunnable);
+        stopAmbientLoop();
         backdropView.release();
       }
       if (cardContainer != null && cardContainer.getParent() instanceof ViewGroup) {
@@ -1423,6 +1501,18 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
 
     @Override public void onPageContentReady () {
       scheduleBackdropSample(true);
+    }
+
+    @Override public void onPageScrollChanged (int scrollTop, boolean canScrollDown) {
+      if (isClosing || isMinimized) {
+        return;
+      }
+      startRealtimeBackdropPulse(280L);
+      if (scrollTop > 0 && revealOffset > 0.5f && !webHost.isDraggingReveal()) {
+        animateRevealTo(0f);
+      } else if (scrollTop == 0 && revealOffset < headerHeightPx() - 0.5f && !webHost.isDraggingReveal()) {
+        animateRevealTo(headerHeightPx());
+      }
     }
   }
 
@@ -1491,6 +1581,7 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
         return super.dispatchTouchEvent(ev);
       }
       if (action == MotionEvent.ACTION_MOVE) {
+        session.startRealtimeBackdropPulse(400L);
         float y = ev.getY();
         float x = ev.getX();
         float dy = y - lastY;
@@ -1535,6 +1626,7 @@ public class MiniAppOverlayController implements BaseActivity.ActivityListener, 
         return super.dispatchTouchEvent(ev);
       }
       if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+        session.startRealtimeBackdropPulse(600L);
         boolean wasDragging = draggingReveal;
         draggingReveal = false;
         cancelledChild = false;

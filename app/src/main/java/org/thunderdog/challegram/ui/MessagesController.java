@@ -1084,6 +1084,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
         .top(topBar, this::getTopBarSurfaceHeight).player(floatingPlayerView, playerGlass)
         .bottomSurface(composerGlassView, inputGlass).bottom(replyBarView).bottom(bottomWrap).bottom(bottomBar)
         .bottom(emojiButton).bottom(sendAsFileButton).bottom(attachButtons).bottom(sendButton).bottom(messageSenderButton)
+        .bottom(botMiniAppButton)
         .bottom(reactionsButtonWrap).bottom(mentionButtonWrap).bottom(scrollToBottomButtonWrap)
         .bottom(goToNextFoundMessageButtonBadge).bottom(goToPrevFoundMessageButtonBadge)
         .bottom(searchControlsLayout).freeze(inputGlass);
@@ -1129,6 +1130,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
   private TextFormattingLayout textFormattingLayout;
   private AttachLinearLayout attachButtons;
   private ImageView emojiButton;
+  private @Nullable org.thunderdog.challegram.widget.BotMiniAppButton botMiniAppButton;
+  private @Nullable String botMenuButtonUrl;
+  private @Nullable String botMenuButtonText;
+  private boolean botHasMainWebApp;
+  private boolean botMiniAppVisible;
   private SendAsFileButton sendAsFileButton;
   private TooltipOverlayView.TooltipInfo sendAsFileTooltip;
   private VoiceVideoButtonView recordButton;
@@ -1909,6 +1915,25 @@ public class MessagesController extends ViewController<MessagesController.Argume
     emojiButton.setOnClickListener(this);
     emojiButton.setLayoutParams(params);
 
+    int miniAppSize = Screen.dp(org.thunderdog.challegram.widget.BotMiniAppButton.SIZE_DP);
+    RelativeLayout.LayoutParams miniAppParams = new RelativeLayout.LayoutParams(miniAppSize, miniAppSize);
+    miniAppParams.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+    if (Lang.rtl()) {
+      miniAppParams.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+      miniAppParams.rightMargin = Screen.dp(13.5f);
+    } else {
+      miniAppParams.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
+      miniAppParams.leftMargin = Screen.dp(13.5f);
+    }
+    botMiniAppButton = new org.thunderdog.challegram.widget.BotMiniAppButton(context);
+    botMiniAppButton.setVisibility(View.GONE);
+    botMiniAppButton.setAlpha(0f);
+    botMiniAppButton.setScaleX(0.8f);
+    botMiniAppButton.setScaleY(0.8f);
+    botMiniAppButton.setOnClickListener(v -> openBotMiniApp());
+    addThemeInvalidateListener(botMiniAppButton);
+    botMiniAppButton.setLayoutParams(miniAppParams);
+
     params = new RelativeLayout.LayoutParams(Screen.dp(55f), Screen.dp(49f));
     params.addRule(RelativeLayout.ALIGN_PARENT_TOP);
     if (Lang.rtl()) {
@@ -2302,6 +2327,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
     if (previewMode == PREVIEW_MODE_NONE) {
       contentView.addView(emojiButton);
+      if (botMiniAppButton != null) {
+        contentView.addView(botMiniAppButton);
+      }
       contentView.addView(sendAsFileButton);
       contentView.addView(attachButtons);
       contentView.addView(sendButton);
@@ -4059,6 +4087,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     if (isUpdate) {
       updateInputHint();
     }
+    updateBotMiniAppButton();
     if (isInForceTouchMode()) {
       setInputVisible(false, false);
       return;
@@ -9345,6 +9374,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       float minTop = bottomWrap.getTop() + (inputView != null ? inputView.getTop() : 0) - getKeyboardOffset();
       sendAsFileButton.setTranslationY(Math.max(minTop, y - Screen.dp(49f)));
     }
+    updateBotMiniAppButtonPosition();
     if (sendAsFileTooltip != null && sendAsFileTooltip.isVisible()) {
       sendAsFileTooltip.reposition();
     }
@@ -13177,11 +13207,89 @@ public class MessagesController extends ViewController<MessagesController.Argume
     }
   }
 
+  private void openBotMiniApp () {
+    if (chat == null) {
+      return;
+    }
+    long botUserId = TD.getUserId(chat);
+    if (botUserId == 0) {
+      return;
+    }
+    if (!StringUtils.isEmpty(botMenuButtonUrl)) {
+      tdlib.ui().openInlineWebApp(this, getChatId(), botUserId, botMenuButtonUrl, getMessageTopicId());
+    } else if (botHasMainWebApp) {
+      tdlib.ui().openMainWebApp(this, getChatId(), botUserId);
+    }
+  }
+
+  private void updateBotMiniAppButton () {
+    if (botMiniAppButton == null) {
+      return;
+    }
+    botMenuButtonUrl = null;
+    botMenuButtonText = null;
+    botHasMainWebApp = false;
+    if (chat != null && tdlib.isBotChat(chat)) {
+      long botUserId = TD.getUserId(chat);
+      TdApi.User user = tdlib.cache().user(botUserId);
+      TdApi.UserFullInfo userFull = tdlib.cache().userFull(botUserId);
+      TdApi.BotMenuButton menuButton = userFull != null && userFull.botInfo != null ? userFull.botInfo.menuButton : null;
+      if (menuButton != null && !StringUtils.isEmpty(menuButton.url)) {
+        botMenuButtonUrl = menuButton.url;
+        botMenuButtonText = menuButton.text;
+      }
+      if (user != null && user.type != null && user.type.getConstructor() == TdApi.UserTypeBot.CONSTRUCTOR) {
+        botHasMainWebApp = ((TdApi.UserTypeBot) user.type).hasMainWebApp;
+      }
+    }
+    botMiniAppButton.setContentDescription(!StringUtils.isEmpty(botMenuButtonText) ? botMenuButtonText : Lang.getString(R.string.MiniApp));
+    updateBotMiniAppButtonPosition();
+  }
+
+  private void updateBotMiniAppButtonPosition () {
+    if (botMiniAppButton == null) {
+      return;
+    }
+    boolean canShow = (!StringUtils.isEmpty(botMenuButtonUrl) || botHasMainWebApp)
+      && previewMode == PREVIEW_MODE_NONE
+      && !isInForceTouchMode()
+      && !inPreviewSearchMode()
+      && !inSearchMode()
+      && !inSelectMode()
+      && bottomWrap != null
+      && bottomWrap.getVisibility() == View.VISIBLE;
+
+    float barTop = bottomWrap != null
+      ? bottomWrap.getTop() + (inputView != null ? inputView.getTop() : 0) - getKeyboardOffset() - Screen.dp(newChatInput ? 6f : 0f)
+      : 0f;
+    if (replyBarView != null && replyBarVisible.getFloatValue() > 0.01f && replyBarView.getVisibility() == View.VISIBLE) {
+      barTop = Math.min(barTop, replyBarView.getTop() + replyBarView.getTranslationY());
+    }
+    float size = Screen.dp(org.thunderdog.challegram.widget.BotMiniAppButton.SIZE_DP);
+    botMiniAppButton.setTranslationY(barTop - Screen.dp(8f) - size);
+
+    if (canShow != botMiniAppVisible) {
+      botMiniAppVisible = canShow;
+      botMiniAppButton.animate().cancel();
+      if (canShow) {
+        botMiniAppButton.setVisibility(View.VISIBLE);
+        botMiniAppButton.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160L).start();
+      } else {
+        botMiniAppButton.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(140L).withEndAction(() -> {
+          if (!botMiniAppVisible && botMiniAppButton != null) {
+            botMiniAppButton.setVisibility(View.GONE);
+          }
+        }).start();
+      }
+    }
+  }
+
   @Override
   public void onUserFullUpdated (final long userId, final TdApi.UserFullInfo userFull) {
     tdlib.ui().post(() -> {
       if (chat != null && TD.getUserId(chat) == userId) {
         updateBottomBar(true);
+        updateBotMiniAppButton();
       }
     });
   }

@@ -121,7 +121,89 @@ public final class MiniAppBubbleMath {
    */
   public static float miniAppLightVeil (float backdropLuminance) {
     float t = clamp(backdropLuminance / 0.65f, 0f, 1f);
-    return lerp(0.68f, 0.44f, t);
+    return lerp(0.62f, 0.38f, t);
+  }
+
+  /** Smooths a horizontal row of ARGB colors with a symmetric clamped box blur of the given radius. */
+  public static int[] smoothHorizontalColorsRadius (int[] source, int radius, int passes) {
+    if (source == null || source.length == 0) {
+      return new int[0];
+    }
+    int n = source.length;
+    int rClamped = Math.max(1, Math.min(radius, n));
+    int[] cur = new int[n];
+    System.arraycopy(source, 0, cur, 0, n);
+    int[] next = new int[n];
+    for (int p = 0; p < passes; p++) {
+      for (int i = 0; i < n; i++) {
+        int rSum = 0, gSum = 0, bSum = 0, count = 0;
+        int start = Math.max(0, i - rClamped);
+        int end = Math.min(n - 1, i + rClamped);
+        for (int j = start; j <= end; j++) {
+          int c = cur[j];
+          rSum += (c >> 16) & 0xff;
+          gSum += (c >> 8) & 0xff;
+          bSum += c & 0xff;
+          count++;
+        }
+        next[i] = 0xff000000 | ((rSum / count) << 16) | ((gSum / count) << 8) | (bSum / count);
+      }
+      int[] tmp = cur;
+      cur = next;
+      next = tmp;
+    }
+    return cur;
+  }
+
+  /** Linearly blends two opaque ARGB colors. */
+  public static int lerpColor (int a, int b, float t) {
+    float x = clamp(t, 0f, 1f);
+    int r = Math.round(((a >> 16) & 0xff) * (1f - x) + ((b >> 16) & 0xff) * x);
+    int g = Math.round(((a >> 8) & 0xff) * (1f - x) + ((b >> 8) & 0xff) * x);
+    int bl = Math.round((a & 0xff) * (1f - x) + (b & 0xff) * x);
+    return 0xff000000 | (r << 16) | (g << 8) | bl;
+  }
+
+  /**
+   * Builds a seamless vertical color-extension field from a real-time top-edge pixel row:
+   * - bottom row (adjacent to the WebView) matches the page pixel-for-pixel (no hard seam),
+   * - lower/middle rows progressively blur horizontally (soft -> wide),
+   * - top row (behind the status bar) melts smoothly into the calm dominant average tone.
+   */
+  public static void buildVerticalExtensionField (int[] sharpRow, int fieldW, int fieldH, int dominantColor, int[] outPixels) {
+    if (sharpRow == null || sharpRow.length < fieldW || fieldW <= 0 || fieldH <= 0 || outPixels.length < fieldW * fieldH) {
+      return;
+    }
+    int softRadius = Math.max(2, fieldW / 28);
+    int wideRadius = Math.max(6, fieldW / 8);
+    int[] softRow = smoothHorizontalColorsRadius(sharpRow, softRadius, 2);
+    int[] wideRow = smoothHorizontalColorsRadius(softRow, wideRadius, 2);
+    int dom = dominantColor | 0xff000000;
+    float denom = Math.max(1f, fieldH - 1f);
+    for (int y = 0; y < fieldH; y++) {
+      // u = 0 at the very top (status bar), u = 1 at the exact WebView top boundary.
+      float u = y / denom;
+      int rowOffset = y * fieldW;
+      if (u >= 0.72f) {
+        // Bottom 28%: exact pixel-for-pixel match melting quickly into soft horizontal blur.
+        float t = smooth((1f - u) / 0.28f);
+        for (int x = 0; x < fieldW; x++) {
+          outPixels[rowOffset + x] = lerpColor(sharpRow[x] | 0xff000000, softRow[x], t);
+        }
+      } else if (u >= 0.34f) {
+        // Middle 38%: soft blur melting into wide ambient blur.
+        float t = smooth((0.72f - u) / 0.38f);
+        for (int x = 0; x < fieldW; x++) {
+          outPixels[rowOffset + x] = lerpColor(softRow[x], wideRow[x], t);
+        }
+      } else {
+        // Top 34%: wide ambient blur melting into the single calm dominant color.
+        float t = smooth((0.34f - u) / 0.34f);
+        for (int x = 0; x < fieldW; x++) {
+          outPixels[rowOffset + x] = lerpColor(wideRow[x], dom, t);
+        }
+      }
+    }
   }
 
   /** Smooths a horizontal row of ARGB colors with clamped edges so colors blend seamlessly. */
