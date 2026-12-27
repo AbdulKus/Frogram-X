@@ -57,7 +57,7 @@ final class MessageDialogStyle {
     panel.addScrollable(panel.label(message, 15, Theme.getColor(ColorId.glassText), false), 10, 180);
     LinearLayout buttons = new LinearLayout(owner.context());
     buttons.setBaselineAligned(false);
-    TextView cancel = panel.button(Lang.getString(R.string.Cancel), Theme.getColor(ColorId.glassIcon), false, panel::dismiss);
+    TextView cancel = panel.button(Lang.getString(R.string.Cancel), Theme.getColor(ColorId.glassText), false, panel::dismiss);
     TextView confirm = panel.button(action, Theme.getColor(destructive ? ColorId.textNegative : ColorId.glassActive), false, () -> {
       panel.dismiss();
       if (!owner.isDestroyed()) onConfirm.run();

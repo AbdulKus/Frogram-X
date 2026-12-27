@@ -181,7 +181,7 @@ public final class GlassDialogStyle {
     int titleColor = theme.getColor(ColorId.text);
     int messageColor = theme.getColor(ColorId.glassText);
     int positiveColor = actionColor(theme);
-    int secondaryColor = theme.getColor(ColorId.glassIcon);
+    int secondaryColor = theme.getColor(ColorId.glassText);
     WeakHashMap<TextView, Integer> glassLabels = new WeakHashMap<>();
 
     View titleView = dialog.findViewById(android.R.id.title);
@@ -208,7 +208,6 @@ public final class GlassDialogStyle {
       if (!(buttonView instanceof TextView)) continue;
       TextView button = (TextView) buttonView;
       int color = which == DialogInterface.BUTTON_POSITIVE ? positiveColor : secondaryColor;
-      if (calendar) color = theme.getColor(ColorId.glassText);
       styleButton(button, color, false);
       button.setMinWidth(Screen.dp(calendar ? 48 : 64));
       if (calendar) {

@@ -953,7 +953,7 @@ public class MediaLayout extends FrameLayoutFix implements
     if (!inSpecificMode() || mode == MODE_AVATAR_PICKER || mode == MODE_CUSTOM_ADAPTER) {
       if (bottomBar != null) {
         if (floatingStyle) {
-          float slideY = (1f - bottomBarFactor) * (bottomBar.getFloatingCapsuleHeight() + bottomBar.getFloatingBottomMargin() + Screen.dp(12f));
+          float slideY = (1f - factor) * (bottomBar.getFloatingCapsuleHeight() + bottomBar.getFloatingBottomMargin() + Screen.dp(12f));
           if (currentController != null) {
             currentController.onUpdateBottomBarFactor(bottomBarFactor, counterFactor, slideY);
             if (currentController.contentView != null) currentController.contentView.invalidate();
@@ -1662,13 +1662,23 @@ public class MediaLayout extends FrameLayoutFix implements
 
   private void prepareCounter () {
     if (counterView == null && bottomBar != null) {
+      final int sideInset = floatingStyle ? Screen.dp(GlassStyle.SIDE_DP) : 0;
+      final int capsuleHeight = floatingStyle ? bottomBar.getFloatingCapsuleHeight() : Screen.dp(53f);
+      final int verticalGravity = floatingStyle ? Gravity.BOTTOM : Gravity.TOP;
+      final int childHeight = floatingStyle ? capsuleHeight : ViewGroup.LayoutParams.MATCH_PARENT;
+      final int textStartMargin = sideInset + Screen.dp(56f + (floatingStyle ? 10f : 18f));
+      final int textEndMargin = sideInset + Screen.dp(56f);
+
       FrameLayoutFix.LayoutParams params;
-      params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(53f), Gravity.LEFT | Gravity.TOP);
-      params.leftMargin = Screen.dp(56f + 18f);
-      params.rightMargin = Screen.dp(56f);
+      params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, capsuleHeight, Gravity.LEFT | verticalGravity);
+      params.leftMargin = textStartMargin;
+      params.rightMargin = textEndMargin;
       counterView = new CounterHeaderView(getContext());
       counterView.setFactorChangeListener(v -> checkCounterHint());
       counterView.initDefault(ColorId.text);
+      if (floatingStyle) {
+        counterView.setTextTop(Screen.dp(33f));
+      }
       themeListeners.addThemeInvalidateListener(counterView);
       counterView.setSuffix(Lang.plural(R.string.SelectedSuffix, 1), false);
       counterView.setLayoutParams(params);
@@ -1676,10 +1686,14 @@ public class MediaLayout extends FrameLayoutFix implements
 
       needGroupMedia = !Settings.instance().rememberAlbumSetting() || Settings.instance().needGroupMedia();
 
-      params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(53f), Gravity.LEFT | Gravity.TOP);
-      params.leftMargin = Screen.dp(56f + 18f);
-      params.rightMargin = Screen.dp(56f);
-      params.topMargin = Screen.dp(28f);
+      params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, floatingStyle ? Screen.dp(24f) : capsuleHeight, Gravity.LEFT | verticalGravity);
+      params.leftMargin = textStartMargin;
+      params.rightMargin = textEndMargin;
+      if (floatingStyle) {
+        params.bottomMargin = Screen.dp(4f);
+      } else {
+        params.topMargin = Screen.dp(28f);
+      }
       counterHintView = new NoScrollTextView(getContext());
       counterHintView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f);
       counterHintView.setTextColor(Theme.textDecentColor());
@@ -1701,7 +1715,9 @@ public class MediaLayout extends FrameLayoutFix implements
       sendButton.setId(R.id.btn_send);
       sendButton.getSlowModeCounterController(tdlib()).setCurrentChat(getTargetChatId());
       themeListeners.addThemeFilterListener(sendButton, ColorId.chatSendButton);
-      sendButton.setLayoutParams(FrameLayoutFix.newParams(Screen.dp(55f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT));
+      params = FrameLayoutFix.newParams(Screen.dp(55f), childHeight, Gravity.RIGHT | verticalGravity);
+      params.rightMargin = sideInset;
+      sendButton.setLayoutParams(params);
       Views.setClickable(sendButton);
       sendButton.setOnClickListener(this);
       bottomBar.addView(sendButton);
@@ -1742,8 +1758,8 @@ public class MediaLayout extends FrameLayoutFix implements
         return true;
       }, themeListeners, null).attachToView(sendButton);
 
-      params = FrameLayoutFix.newParams(Screen.dp(55f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT);
-      params.rightMargin = Screen.dp(55f);
+      params = FrameLayoutFix.newParams(Screen.dp(55f), childHeight, Gravity.RIGHT | verticalGravity);
+      params.rightMargin = sideInset + Screen.dp(55f);
       hotMediaView = new ImageView(getContext()) {
         @Override
         public boolean onTouchEvent (MotionEvent e) {
@@ -1760,8 +1776,8 @@ public class MediaLayout extends FrameLayoutFix implements
       hotMediaView.setLayoutParams(params);
       bottomBar.addView(hotMediaView);
 
-      params = FrameLayoutFix.newParams(Screen.dp(55f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT);
-      params.rightMargin = allowSpoiler ? Screen.dp(55f) + Screen.dp(48f) : Screen.dp(55f);
+      params = FrameLayoutFix.newParams(Screen.dp(55f), childHeight, Gravity.RIGHT | verticalGravity);
+      params.rightMargin = sideInset + (allowSpoiler ? Screen.dp(55f) + Screen.dp(48f) : Screen.dp(55f));
       groupMediaView = new ImageView(getContext()) {
         @Override
         public boolean onTouchEvent (MotionEvent e) {
@@ -1790,7 +1806,9 @@ public class MediaLayout extends FrameLayoutFix implements
       closeButton.setOnClickListener(this);
       closeButton.setColor(Theme.iconColor());
       themeListeners.addThemeColorListener(closeButton, ColorId.icon);
-      closeButton.setLayoutParams(FrameLayoutFix.newParams(Screen.dp(56f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.LEFT));
+      params = FrameLayoutFix.newParams(Screen.dp(56f), childHeight, Gravity.LEFT | verticalGravity);
+      params.leftMargin = sideInset;
+      closeButton.setLayoutParams(params);
       bottomBar.addView(closeButton);
 
       counterView.setAlpha(0f);
@@ -1833,7 +1851,8 @@ public class MediaLayout extends FrameLayoutFix implements
         hotMediaView.setAlpha(allowSpoiler ? counterFactor : 0f);
       }
       if (groupMediaView != null) {
-        Views.setRightMargin(groupMediaView, allowSpoiler ? Screen.dp(55f) + Screen.dp(48f) : Screen.dp(55f));
+        int sideInset = floatingStyle ? Screen.dp(GlassStyle.SIDE_DP) : 0;
+        Views.setRightMargin(groupMediaView, sideInset + (allowSpoiler ? Screen.dp(55f) + Screen.dp(48f) : Screen.dp(55f)));
       }
     }
   }

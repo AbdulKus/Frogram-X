@@ -27,6 +27,10 @@ class GlassDialogStyleTest(unittest.TestCase):
         self.assertIn('owner.context().getWindow()', msg_dialog)
         self.assertIn('GlassDialogStyle.styleAlertDialog', base)
         self.assertIn('showAlert(new AlertDialog.Builder', mini)
+        # Secondary/Cancel buttons must use crisp glassText, not dim glassIcon which reads as disabled.
+        self.assertIn('int secondaryColor = theme.getColor(ColorId.glassText);', style)
+        self.assertIn('int secondaryColor = Theme.getColor(ColorId.glassText);', update)
+        self.assertIn('Theme.getColor(ColorId.glassText), false, panel::dismiss', msg_dialog)
 
         # Compile and run the real actionColor, dialogWidth, buttonTextColor and applyLabels logic.
         palette_body = '\n'.join(palette.splitlines()[3:])

@@ -66,7 +66,7 @@ public final class AppUpdateDialog implements AppUpdater.Listener {
     int windowWidth = GlassDialogStyle.dialogWidth(activity, 420f, 32f);
     glassLabels.clear();
     int actionColor = Theme.getColor(UpdateIconView.actionColorId());
-    int secondaryColor = Theme.getColor(ColorId.glassIcon);
+    int secondaryColor = Theme.getColor(ColorId.glassText);
     LinearLayout content = new LinearLayout(activity);
     content.setOrientation(LinearLayout.VERTICAL);
     content.setLayoutDirection(Lang.rtl() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
