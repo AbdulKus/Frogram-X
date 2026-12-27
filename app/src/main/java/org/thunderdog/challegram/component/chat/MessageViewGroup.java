@@ -90,7 +90,7 @@ public class MessageViewGroup extends ViewGroup implements Destroyable, AttachDe
   private boolean glassBitmapDirty = true;
   private boolean glassContentInvalidated;
   private float glassBitmapTranslation;
-  private static final long GLASS_CONTENT_REFRESH_MS = 150L;
+  private static final long GLASS_CONTENT_REFRESH_MS = 50L;
   private long lastGlassBitmapTime;
   private final Runnable finishGlassContentRefresh = () -> {
     if (glassContentInvalidated && isAttachedToWindow()) {

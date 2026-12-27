@@ -1,4 +1,4 @@
-"""Checks that horizontal message swipes update glass backdrops every frame without 150ms throttling."""
+"""Checks that horizontal message swipes update glass backdrops every frame while idle animations run at 20 FPS (50ms)."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,7 +14,7 @@ SWIPE_HELPER = ROOT / "app/src/main/java/org/thunderdog/challegram/component/cha
 
 
 class GlassSwipeSmoothnessTest(unittest.TestCase):
-    def test_horizontal_swipe_bypasses_150ms_idle_throttle_while_idle_keeps_it(self):
+    def test_horizontal_swipe_bypasses_idle_throttle_while_idle_keeps_20fps(self):
         mv = MESSAGE_VIEW.read_text(encoding="utf-8")
         mvg = MESSAGE_GROUP.read_text(encoding="utf-8")
         helper = TOUCH_HELPER.read_text(encoding="utf-8")
@@ -31,6 +31,8 @@ class GlassSwipeSmoothnessTest(unittest.TestCase):
         ):
             self.assertIn(expr, src)
 
+        self.assertIn("private static final long GLASS_CONTENT_REFRESH_MS = 50L;", mv)
+        self.assertIn("private static final long GLASS_CONTENT_REFRESH_MS = 50L;", mvg)
         self.assertIn("public void onSwipeChanged (", helper)
         self.assertIn("mCallback.onSwipeChanged(mRecyclerView, viewHolder, mDx, mDy, mActionState, true);", helper)
         self.assertIn("mCallback.onSwipeChanged(mRecyclerView, mViewHolder, mX, mY, mActionState, false);", helper)
@@ -53,7 +55,7 @@ class GlassSwipeSmoothnessTest(unittest.TestCase):
 FIXTURE = r"""
 public class GlassSwipeRegression {
   static void check(boolean ok, String msg) { if (!ok) throw new AssertionError(msg); }
-  static final long GLASS_CONTENT_REFRESH_MS = 150L;
+  static final long GLASS_CONTENT_REFRESH_MS = 50L;
   static class Row {
     Object glassBitmap = new Object();
     boolean navigating;
@@ -78,17 +80,17 @@ public class GlassSwipeRegression {
   public static void main(String[] args) {
     Row r = new Row();
     check(r.step(1000L, 4f, true), "initial swipe frame must draw immediately");
-    check(r.step(1016L, 12f, true), "16ms swipe frame must bypass 150ms throttle");
-    check(r.step(1033L, 24f, true), "33ms swipe frame must bypass 150ms throttle");
-    check(!r.step(1050L, 24f, true), "stationary idle invalidation must still throttle within 150ms");
-    check(!r.step(1150L, 24f, true), "still inside 150ms cooldown from t=1033");
-    check(r.step(1184L, 24f, false), "cooldown expires at +150ms with no new swipe");
-    check(r.step(1200L, 0f, true), "snap-back to 0 must update immediately");
+    check(r.step(1016L, 12f, true), "16ms swipe frame must bypass 50ms throttle");
+    check(r.step(1033L, 24f, true), "33ms swipe frame must bypass 50ms throttle");
+    check(!r.step(1050L, 24f, true), "stationary idle invalidation must still throttle within 50ms");
+    check(!r.step(1070L, 24f, true), "still inside 50ms cooldown from t=1033");
+    check(r.step(1084L, 24f, false), "cooldown expires at +50ms with no new swipe");
+    check(r.step(1100L, 0f, true), "snap-back to 0 must update immediately");
     r.navigating = true;
-    check(r.step(1216L, 0f, true), "new photo must reach glass during page motion");
-    check(!r.step(1232L, 0f, false), "unchanged rows must reuse captures");
+    check(r.step(1116L, 0f, true), "new photo must reach glass during page motion");
+    check(!r.step(1132L, 0f, false), "unchanged rows must reuse captures");
     r.navigating = false;
-    check(!r.step(1248L, 0f, true), "restore idle budget after navigation");
+    check(!r.step(1148L, 0f, true), "restore idle budget after navigation");
     System.out.println("Glass swipe smoothness passed");
   }
 }

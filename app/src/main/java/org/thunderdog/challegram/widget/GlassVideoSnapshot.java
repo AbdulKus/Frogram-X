@@ -2,79 +2,66 @@ package org.thunderdog.challegram.widget;
 
 import android.graphics.Bitmap;
 import android.graphics.SurfaceTexture;
-import android.os.Build;
 import android.os.Handler;
-import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.view.PixelCopy;
-import android.view.Surface;
 import android.view.TextureView;
 
-/** Asynchronous, double-buffered video samples for software glass captures. */
-public final class GlassVideoSnapshot {
-  private final Handler handler = new Handler(Looper.getMainLooper());
-  private HandlerThread copyThread;
-  private Handler copyHandler;
-  private SurfaceTexture source;
-  private Surface surface;
-  private Bitmap frame, spare;
-  private long generation, capturedRevision = -1, lastRequestTime;
-  private boolean pending;
-  private Runnable retry;
-  private int retryCount;
+import androidx.annotation.Nullable;
 
-  /** UI thread only. Drawing always uses the completed sample, never waits for the GPU. */
+/** Rate-limited (20 FPS) live TextureView frame sampler for software glass captures. */
+public final class GlassVideoSnapshot {
+  static final int SAMPLE_SIZE = 96;
+  static final long REFRESH_INTERVAL_MS = 50L;
+
+  private final Handler handler = new Handler(Looper.getMainLooper());
+  private SurfaceTexture source;
+  private Bitmap frame;
+  private boolean hasFrame;
+  private long capturedRevision = -1, lastCaptureTime;
+  private Runnable retry;
+
+  /** UI thread only. Captures a tiny sample from the active TextureView at most every 50ms. */
+  @Nullable
   public Bitmap frame (TextureView texture, long revision, Runnable onReady) {
     SurfaceTexture nextSource = texture.getSurfaceTexture();
-    if (Build.VERSION.SDK_INT < 24 || !texture.isAvailable() || nextSource == null) return null;
+    if (!texture.isAvailable() || nextSource == null || texture.getWidth() <= 0 || texture.getHeight() <= 0) {
+      return hasFrame ? frame : null;
+    }
     if (source != nextSource) {
       reset();
       source = nextSource;
-      surface = new Surface(source);
+    }
+    if (hasFrame && capturedRevision == revision) {
+      cancelRetry();
+      return frame;
     }
     long now = SystemClock.uptimeMillis();
-    if (pending || capturedRevision == revision) return frame;
-    long remaining = 33L - (now - lastRequestTime);
-    if (lastRequestTime != 0 && remaining > 0) {
+    long remaining = REFRESH_INTERVAL_MS - (now - lastCaptureTime);
+    if (hasFrame && lastCaptureTime != 0 && remaining > 0) {
       requestRetry(onReady, remaining);
       return frame;
     }
     cancelRetry();
-    if (spare == null) spare = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
-    Bitmap destination = spare;
-    long requestGeneration = generation;
-    Surface requestSurface = surface;
-    pending = true;
-    lastRequestTime = now;
-    Runnable request = () -> {
-      try {
-        PixelCopy.request(requestSurface, destination, result -> {
-          if (requestGeneration != generation) return;
-          pending = false;
-          if (result == PixelCopy.SUCCESS) {
-            spare = frame;
-            frame = destination;
-            capturedRevision = revision;
-            retryCount = 0;
-            onReady.run();
-          } else if (retryCount++ < 2) {
-            requestRetry(onReady, 34L);
-          }
-        }, handler);
-      } catch (IllegalArgumentException | IllegalStateException ignored) {
-        // Decoder/PiP transitions can remove the source before the copy starts.
-        handler.post(() -> { if (requestGeneration == generation) pending = false; });
-      }
-    };
-    // PixelCopy on some Android versions performs readback before returning.
-    if (copyThread == null) {
-      copyThread = new HandlerThread("GlassVideoCopy");
-      copyThread.start();
-      copyHandler = new Handler(copyThread.getLooper());
+    if (frame == null) {
+      frame = Bitmap.createBitmap(SAMPLE_SIZE, SAMPLE_SIZE, Bitmap.Config.ARGB_8888);
     }
-    copyHandler.post(request);
-    return frame;
+    try {
+      // TextureView.getBitmap reads the current frame from TextureView's own SurfaceTexture
+      // consumer, avoiding the stale-buffer / failure trap of PixelCopy on a wrapped Surface.
+      Bitmap copied = texture.getBitmap(frame);
+      if (copied != null) {
+        frame = copied;
+        hasFrame = true;
+        capturedRevision = revision;
+        lastCaptureTime = now;
+      }
+    } catch (Throwable ignored) {
+      // Decoder/PiP teardown can detach the layer mid-draw; retry on the next tick.
+      lastCaptureTime = now;
+      requestRetry(onReady, REFRESH_INTERVAL_MS);
+    }
+    return hasFrame ? frame : null;
   }
 
   private void requestRetry (Runnable onReady, long delay) {
@@ -95,18 +82,11 @@ public final class GlassVideoSnapshot {
   }
 
   public void reset () {
-    generation++;
     cancelRetry();
-    retryCount = 0;
-    if (surface != null) surface.release();
-    if (copyThread != null) copyThread.quitSafely();
-    copyThread = null;
-    copyHandler = null;
     source = null;
-    surface = null;
-    pending = false;
-    frame = spare = null;
+    frame = null;
+    hasFrame = false;
     capturedRevision = -1;
-    lastRequestTime = 0;
+    lastCaptureTime = 0;
   }
 }
