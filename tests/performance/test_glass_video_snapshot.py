@@ -7,9 +7,23 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SNAPSHOT = ROOT / 'app/src/main/java/org/thunderdog/challegram/widget/GlassVideoSnapshot.java'
+MESSAGE_GROUP = ROOT / 'app/src/main/java/org/thunderdog/challegram/component/chat/MessageViewGroup.java'
 
 
 class GlassVideoSnapshotTest(unittest.TestCase):
+    def test_message_view_group_draws_muted_video_for_glass(self):
+        src = MESSAGE_GROUP.read_text(encoding='utf-8')
+        draw_fn = src.split('private void drawGlassContents (Canvas canvas) {', 1)[1].split('public MessageOverlayView getOverlayView', 1)[0]
+        self.assertIn('!canvas.isHardwareAccelerated()', draw_fn)
+        self.assertIn('videoPlayerView.getVisibility() == VISIBLE', draw_fn)
+        self.assertIn('videoPlayerView.getAlpha() > 0f', draw_fn)
+        self.assertIn('videoGlassClip.addOval(left, top, left + videoPlayerView.getWidth(), top + videoPlayerView.getHeight()', draw_fn)
+        self.assertIn('videoPlayerView.getMutedVideoView().drawForGlass(canvas);', draw_fn)
+        self.assertIn('void drawForGlass (Canvas c) {', src)
+        # Background video must draw after messageView thumbnail and before overlayView badges.
+        self.assertLess(draw_fn.index('messageView.onDraw(canvas);'), draw_fn.index('videoPlayerView.getMutedVideoView().drawForGlass(canvas);'))
+        self.assertLess(draw_fn.index('videoPlayerView.getMutedVideoView().drawForGlass(canvas);'), draw_fn.index('overlayView.onDraw(canvas);'))
+
     def test_uses_texture_view_bitmap_at_20fps_with_caching_and_retry(self):
         src = SNAPSHOT.read_text(encoding='utf-8')
         self.assertIn('static final int SAMPLE_SIZE = 96;', src)

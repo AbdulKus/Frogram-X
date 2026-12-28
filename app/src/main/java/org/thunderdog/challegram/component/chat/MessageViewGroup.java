@@ -18,6 +18,7 @@ import android.annotation.TargetApi;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
@@ -87,6 +88,7 @@ public class MessageViewGroup extends ViewGroup implements Destroyable, AttachDe
   private Canvas glassCanvas;
   private final android.graphics.Paint glassBitmapPaint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
   private final android.graphics.RectF glassBitmapDst = new android.graphics.RectF();
+  private final Path videoGlassClip = new Path();
   private boolean glassBitmapDirty = true;
   private boolean glassContentInvalidated;
   private float glassBitmapTranslation;
@@ -204,6 +206,19 @@ public class MessageViewGroup extends ViewGroup implements Destroyable, AttachDe
   private void drawGlassContents (Canvas canvas) {
     messageView.getMessage().drawBackground(messageView, canvas);
     messageView.onDraw(canvas);
+    if (!canvas.isHardwareAccelerated() && videoPlayerView != null && videoPlayerView.getVisibility() == VISIBLE &&
+        videoPlayerView.getParent() == this && videoPlayerView.getAlpha() > 0f &&
+        videoPlayerView.getWidth() > 0 && videoPlayerView.getHeight() > 0) {
+      int save = canvas.save();
+      float left = videoPlayerView.getX();
+      float top = videoPlayerView.getY();
+      videoGlassClip.reset();
+      videoGlassClip.addOval(left, top, left + videoPlayerView.getWidth(), top + videoPlayerView.getHeight(), Path.Direction.CW);
+      canvas.clipPath(videoGlassClip);
+      canvas.translate(left, top);
+      videoPlayerView.getMutedVideoView().drawForGlass(canvas);
+      canvas.restoreToCount(save);
+    }
     if (overlayView != null && overlayView.getParent() == this) overlayView.onDraw(canvas);
   }
 
@@ -480,6 +495,10 @@ class MutedVideoView extends View implements AttachDelegate, Destroyable {
   protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
     super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     receiver.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight());
+  }
+
+  void drawForGlass (Canvas c) {
+    receiver.draw(c);
   }
 
   @Override
