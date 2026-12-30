@@ -3,8 +3,11 @@ package org.thunderdog.challegram.navigation;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -196,9 +199,9 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
         org.thunderdog.challegram.tool.Paints.fillingPaint(org.thunderdog.challegram.theme.Theme.getColor(ColorId.background)));
     }
 
-    private void drawBackdrop (Canvas canvas, RectF area, boolean playerSurface) {
+    private void drawBackdrop (Canvas canvas, RectF area, boolean playerSurface, float expandLeft, float expandRight) {
       ChatGlassDrawable drawable = playerSurface ? playerGlass : glass;
-      if (drawable != null) drawable.drawNavigationBackdrop(canvas, area, page.getTranslationX(), page.getWidth(), page.getAlpha());
+      if (drawable != null) drawable.drawNavigationBackdrop(canvas, area, page.getTranslationX(), page.getWidth(), page.getAlpha(), expandLeft, expandRight);
     }
 
     private void restore () {
@@ -273,6 +276,14 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
   private final RectF shell = new RectF(), playerBounds = new RectF(), playerContentBounds = new RectF();
   private final Path clip = new Path();
   private final Paint status = new Paint(Paint.ANTI_ALIAS_FLAG);
+  private static final float SEAM_FEATHER_DP = 24f;
+  private static final float[] SEAM_STOPS = {0f, .25f, .5f, .75f, 1f};
+  private static final int[] SEAM_COLORS_LTR = {0x00000000, 0x26000000, 0x80000000, 0xd9000000, 0xffffffff};
+  private static final int[] SEAM_COLORS_RTL = {0xffffffff, 0xd9000000, 0x80000000, 0x26000000, 0x00000000};
+  private final Paint seamMaskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final Matrix seamMaskMatrix = new Matrix();
+  private final PorterDuffXfermode seamDstIn = new PorterDuffXfermode(PorterDuff.Mode.DST_IN);
+  private LinearGradient seamShaderLtr, seamShaderRtl;
   private Scene from, to;
   private ViewController<?> fromController, toController;
   private boolean forward;
@@ -514,8 +525,35 @@ public final class GlassNavigationTransition extends View implements ViewTreeObs
 
   private void drawBackdrops (Canvas canvas, RectF area, boolean playerSurface) {
     // The right-hand page stays in front both while opening and while closing.
-    (forward ? from : to).drawBackdrop(canvas, area, playerSurface);
-    (forward ? to : from).drawBackdrop(canvas, area, playerSurface);
+    Scene back = forward ? from : to;
+    Scene front = forward ? to : from;
+    float frontX = front.page.getTranslationX();
+    float backX = back.page.getTranslationX();
+    boolean frontIsRight = frontX >= backX;
+    float seamX = frontIsRight ? frontX : frontX + front.page.getWidth();
+    float feather = Math.min(Screen.dp(SEAM_FEATHER_DP), Math.min(seamX - area.left, area.right - seamX));
+    if (feather <= 0f || front.page.getAlpha() <= 0f || back.page.getAlpha() <= 0f) {
+      back.drawBackdrop(canvas, area, playerSurface, 0f, 0f);
+      front.drawBackdrop(canvas, area, playerSurface, 0f, 0f);
+      return;
+    }
+    back.drawBackdrop(canvas, area, playerSurface, frontIsRight ? 0f : feather, frontIsRight ? feather : 0f);
+    int layer = canvas.saveLayer(area, null);
+    front.drawBackdrop(canvas, area, playerSurface, frontIsRight ? feather : 0f, frontIsRight ? 0f : feather);
+    LinearGradient shader = frontIsRight ? seamShaderLtr : seamShaderRtl;
+    if (shader == null) {
+      shader = new LinearGradient(0f, 0f, 1f, 0f,
+        frontIsRight ? SEAM_COLORS_LTR : SEAM_COLORS_RTL, SEAM_STOPS, Shader.TileMode.CLAMP);
+      if (frontIsRight) seamShaderLtr = shader; else seamShaderRtl = shader;
+    }
+    seamMaskMatrix.setScale(feather * 2f, 1f);
+    seamMaskMatrix.postTranslate(seamX - feather, 0f);
+    shader.setLocalMatrix(seamMaskMatrix);
+    seamMaskPaint.setShader(shader);
+    seamMaskPaint.setXfermode(seamDstIn);
+    canvas.drawRect(area, seamMaskPaint);
+    seamMaskPaint.setXfermode(null);
+    canvas.restoreToCount(layer);
   }
 
   public void finish () {

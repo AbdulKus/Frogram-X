@@ -377,9 +377,13 @@ public final class ChatGlassDrawable extends Drawable implements View.OnAttachSt
   }
 
   public void drawNavigationBackdrop (Canvas canvas, RectF bounds, float pageX, int pageWidth, float opacity) {
+    drawNavigationBackdrop(canvas, bounds, pageX, pageWidth, opacity, 0f, 0f);
+  }
+
+  public void drawNavigationBackdrop (Canvas canvas, RectF bounds, float pageX, int pageWidth, float opacity, float expandLeft, float expandRight) {
     if (bounds.isEmpty() || opacity <= 0f) return;
     int save = canvas.save();
-    canvas.clipRect(pageX, bounds.top, pageX + pageWidth, bounds.bottom);
+    canvas.clipRect(pageX - expandLeft, bounds.top, pageX + pageWidth + expandRight, bounds.bottom);
     paint.setShader(null);
     paint.setColor(Color.WHITE);
     paint.setAlpha(Math.round(opacity * 255f));
